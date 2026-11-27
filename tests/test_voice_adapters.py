@@ -1177,3 +1177,70 @@ def test_edge_pyav_decodes_encoded_sine_mp3() -> None:
     pcm = voice_adapters._decode_mp3_with_pyav(buf.getvalue())
     assert len(pcm) > 0
     assert len(pcm) % 2 == 0
+
+
+async def test_edge_decoder_path_rejects_oversized_mp3_buffer(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr("artemis.channels.voice.adapters.shutil.which", lambda _cmd: None)
+    monkeypatch.setattr("artemis.channels.voice.adapters._EDGE_MP3_MAX_BYTES", 10)
+
+    class Communicate:
+        def __init__(self, _text, _voice):
+            pass
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"x" * 6}
+            yield {"type": "audio", "data": b"x" * 6}
+
+    edge_module = ModuleType("edge_tts")
+    edge_module.Communicate = Communicate
+    monkeypatch.setitem(sys.modules, "edge_tts", edge_module)
+    synth = EdgeTTSynthesizer(
+        VoiceConfig(
+            tts_backend="edge",
+            allow_cloud_tts_text=True,
+            edge_voice="tr-TR-EmelNeural",
+            ffmpeg="missing-ffmpeg-binary",
+        ),
+        AuditLog(tmp_path / "audit.jsonl"),
+        mp3_decoder=lambda data: b"\x00\x00",
+    )
+    with pytest.raises(RuntimeError, match="beklenenden büyük"):
+        async for _chunk in synth.stream("merhaba", asyncio.Event()):
+            pass
+
+
+def test_pyav_decoder_rejects_oversized_pcm(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from artemis.channels.voice import adapters
+
+    class Container:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def decode(self, audio=0):
+            return iter([object(), object(), object()])
+
+    class Resampler:
+        def __init__(self, **_kwargs):
+            pass
+
+        def resample(self, frame):
+            if frame is None:
+                return []
+            return [SimpleNamespace(planes=[b"\x00" * 100], samples=50)]
+
+    fake_av = SimpleNamespace(
+        open=lambda *_a, **_k: Container(),
+        AudioResampler=Resampler,
+        FFmpegError=type("FFmpegError", (Exception,), {}),
+    )
+    monkeypatch.setitem(sys.modules, "av", fake_av)
+    monkeypatch.setattr(adapters, "_EDGE_PCM_MAX_BYTES", 150)
+    with pytest.raises(RuntimeError, match="beklenenden büyük"):
+        adapters._decode_mp3_with_pyav(b"mp3")
+    monkeypatch.setattr(adapters, "_EDGE_PCM_MAX_BYTES", 10_000)
+    assert len(adapters._decode_mp3_with_pyav(b"mp3")) == 300

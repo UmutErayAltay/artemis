@@ -835,6 +835,13 @@ class EmaSynthesizer:
         return None
 
 
+# Bellek sınırları: kaynak TLS üzerinden Microsoft Edge TTS; PyAV ise faster-whisper'ın da süreç
+# içinde kullandığı aynı FFmpeg kitaplığı, bu yüzden süreç içi çözme kabul edildi. Yine de hatalı
+# ya da kötü niyetli bir yanıt belleği şişirmesin diye hem MP3 hem PCM tamponu sınırlıdır.
+_EDGE_MP3_MAX_BYTES = 8 * 1024 * 1024
+_EDGE_PCM_MAX_BYTES = 24000 * 2 * 600  # 10 dakikalık 24 kHz mono s16
+
+
 def _ffmpeg_available(ffmpeg_cmd: str) -> bool:
     """Yapılandırılmış ffmpeg yolunun dosya olarak veya PATH'te bulunduğunu doğrular."""
     cmd = ffmpeg_cmd.strip()
@@ -869,16 +876,23 @@ def _decode_mp3_with_pyav(mp3_bytes: bytes) -> bytes:
         return b""
     pyav_errors = _pyav_error_types() + (OSError, ValueError, RuntimeError)
     pcm = bytearray()
+    too_big = False
     try:
         with av.open(io.BytesIO(mp3_bytes), format="mp3") as container:
             resampler = av.AudioResampler(format="s16", layout="mono", rate=24000)
             for frame in container.decode(audio=0):
                 for resampled in resampler.resample(frame):
                     pcm.extend(bytes(resampled.planes[0])[: resampled.samples * 2])
-            for resampled in resampler.resample(None):
-                pcm.extend(bytes(resampled.planes[0])[: resampled.samples * 2])
+                if len(pcm) > _EDGE_PCM_MAX_BYTES:
+                    too_big = True
+                    break
+            else:
+                for resampled in resampler.resample(None):
+                    pcm.extend(bytes(resampled.planes[0])[: resampled.samples * 2])
     except pyav_errors as error:
         raise RuntimeError("PyAV MP3 çözümleyemedi.") from error
+    if too_big or len(pcm) > _EDGE_PCM_MAX_BYTES:
+        raise RuntimeError("Edge sesi beklenenden büyük; durduruldu.")
     return bytes(pcm)
 
 
@@ -1012,6 +1026,8 @@ class EdgeTTSynthesizer:
                     return
                 if packet.get("type") == "audio":
                     buf.extend(packet["data"])
+                    if len(buf) > _EDGE_MP3_MAX_BYTES:
+                        raise RuntimeError("Edge sesi beklenenden büyük; durduruldu.")
         except edge_errors as error:
             raise RuntimeError("Edge TTS akışı başarısız oldu.") from error
         if cancelled.is_set() or not buf:
