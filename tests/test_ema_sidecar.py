@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 import artemis.channels.voice.adapters as voice_adapters
-from artemis.channels.voice import ema_sidecar
+from artemis.channels.voice import ema_sidecar, ema_synthesizer
 from artemis.channels.voice.adapters import (
     EMA_NOT_INSTALLED_MSG,
     EmaSynthesizer,
@@ -270,7 +270,7 @@ async def test_sidecar_close_kills_unresponsive_process(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     script, log_dir = _write_fake_sidecar(tmp_path)
-    monkeypatch.setattr(voice_adapters, "_EMA_CLOSE_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(ema_synthesizer, "_EMA_CLOSE_TIMEOUT_SECONDS", 0.2)
     synth = EmaSynthesizer(
         VoiceConfig(tts_backend="ema"),
         sidecar_cmd=(sys.executable, str(script), str(log_dir), "--hang-quit"),

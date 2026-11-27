@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 import artemis.channels.voice.adapters as voice_adapters
-from artemis.channels.voice import ema_addon, silero
+from artemis.channels.voice import ema_addon, ema_synthesizer, silero
 from artemis.channels.voice.model_health import (
     EMA_ENTRY_ID,
     clean_voice_model,
@@ -268,7 +268,7 @@ def test_settings_ema_combo_states_and_manager_sync(
     monkeypatch.setattr(stt_catalog, "installed_path", lambda _n: None)
     monkeypatch.setattr(voice_adapters.importlib.util, "find_spec", lambda _name: None)
     monkeypatch.setattr(
-        voice_adapters,
+        ema_synthesizer,
         "ema_sidecar_executable",
         lambda d=None: ema_sidecar_executable(addon_dir if d is None else d),
     )
