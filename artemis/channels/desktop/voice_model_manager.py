@@ -13,10 +13,14 @@ from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QCheckBox,
+    QFileDialog,
     QFrame,
+    QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -27,10 +31,13 @@ from artemis.channels.desktop.page_kit import PathHint
 from artemis.channels.desktop.thread_shutdown import DETACHED, shutdown_thread, start_unparented
 from artemis.channels.voice.ema_addon import EMA_APPROX_SIZE_MB
 from artemis.channels.voice.model_health import (
+    _PIPER_VOICE_RE,
     VoiceModelEntry,
     clean_voice_model,
+    download_piper_voice_by_id,
     download_voice_model,
     format_size_bytes,
+    import_piper_voice_files,
     inventory_voice_models,
     summarize_health,
     verify_voice_model,
@@ -41,6 +48,8 @@ _DETACHED = DETACHED
 
 InventoryFn = Callable[[Path], list[VoiceModelEntry]]
 EntryOpFn = Callable[[str, Path], VoiceModelEntry]
+PiperImportFn = Callable[[Path, Path, bool], VoiceModelEntry]
+PiperIdDownloadFn = Callable[[str, Path], VoiceModelEntry]
 
 
 def _status_badge(status: str) -> str:
@@ -139,6 +148,8 @@ class VoiceModelManagerWidget(QFrame):
         verify_fn: EntryOpFn | None = None,
         download_fn: EntryOpFn | None = None,
         clean_fn: EntryOpFn | None = None,
+        import_piper_fn: PiperImportFn | None = None,
+        download_piper_id_fn: PiperIdDownloadFn | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("card")
@@ -149,6 +160,12 @@ class VoiceModelManagerWidget(QFrame):
         self._custom_download_fn: EntryOpFn | None = download_fn
         self._download_fn: EntryOpFn = download_fn or download_voice_model
         self._clean_fn: EntryOpFn = clean_fn or clean_voice_model
+        self._import_piper_fn: PiperImportFn = import_piper_fn or (
+            lambda src, cfg, ow: import_piper_voice_files(src, cfg, overwrite=ow)
+        )
+        self._download_piper_id_fn: PiperIdDownloadFn = download_piper_id_fn or (
+            lambda vid, cfg: download_piper_voice_by_id(vid, cfg)
+        )
         self._all_entries: list[VoiceModelEntry] = []
         self._entries: list[VoiceModelEntry] = []  # listede görünenler (satır dizini = satır)
         self._thread: _ModelOpThread | None = None
@@ -234,6 +251,32 @@ class VoiceModelManagerWidget(QFrame):
                 self.clean_button,
             )
         )
+
+        self.import_piper_button = QPushButton(t("Dosyadan Piper sesi ekle…"))
+        self.import_piper_button.setAccessibleName(t("Dosyadan Piper sesi ekle…"))
+        self.import_piper_button.setToolTip(
+            t("Yerel .onnx ve .onnx.json Piper ses dosyalarını modeller klasörüne kopyalar.")
+        )
+        self.import_piper_button.clicked.connect(self._on_import_piper_clicked)
+        layout.addLayout(button_row(self.import_piper_button))
+
+        piper_id_row = QHBoxLayout()
+        piper_id_row.setSpacing(8)
+        self.piper_id_input = QLineEdit()
+        self.piper_id_input.setMaxLength(128)
+        self.piper_id_input.setPlaceholderText(t("ör. de_DE-thorsten-medium"))
+        self.piper_id_input.setAccessibleName(t("Piper ses kimliği"))
+        self.piper_id_input.returnPressed.connect(lambda: self.trigger_download_piper_id())
+        self.piper_id_download_button = QPushButton(t("Piper ses kimliği ile indir"))
+        self.piper_id_download_button.setToolTip(
+            t("Resmi Piper ses kimliğiyle Hugging Face üzerinden ses indirir.")
+        )
+        self.piper_id_download_button.clicked.connect(
+            lambda: self.trigger_download_piper_id()
+        )
+        piper_id_row.addWidget(self.piper_id_input, 1)
+        piper_id_row.addWidget(self.piper_id_download_button)
+        layout.addLayout(piper_id_row)
 
         self.status_label = meta_label("")
         self.status_label.setAccessibleName(t("Ses modeli işlem durumu"))
@@ -385,6 +428,9 @@ class VoiceModelManagerWidget(QFrame):
         entry = self.selected_entry()
         self.refresh_button.setEnabled(not busy)
         self.verify_all_button.setEnabled(not busy and bool(self._all_entries))
+        self.import_piper_button.setEnabled(not busy and not self._demo)
+        self.piper_id_input.setEnabled(not busy and not self._demo)
+        self.piper_id_download_button.setEnabled(not busy and not self._demo)
         downloading = busy and self._current_op == "download"
         self.cancel_button.setVisible(downloading)
         self.cancel_button.setEnabled(downloading and not self._cancel_event.is_set())
@@ -573,6 +619,69 @@ class VoiceModelManagerWidget(QFrame):
             return entries, msg
 
         return self._start_task("clean", t("Model temizleniyor…"), _work)
+
+    def _on_import_piper_clicked(self) -> None:
+        if self._demo:
+            return
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            t("Piper ses dosyası seç"),
+            "",
+            t("Piper ses modeli (*.onnx)"),
+        )
+        if not chosen:
+            return
+        onnx_path = Path(chosen)
+        models_dir = self._config_path.parent / "models"
+        dest_onnx = models_dir / f"{onnx_path.stem}.onnx"
+        dest_json = models_dir / f"{onnx_path.stem}.onnx.json"
+        overwrite = False
+        if dest_onnx.exists() or dest_json.exists():
+            answer = QMessageBox.question(
+                self,
+                t("Üzerine yaz"),
+                t("Bu Piper sesi zaten kurulu ({voice_id}). Üzerine yazılsın mı?").format(
+                    voice_id=onnx_path.stem
+                ),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            overwrite = True
+        self.trigger_import_piper(onnx_path, overwrite=overwrite)
+
+    def trigger_import_piper(self, onnx_source: Path, *, overwrite: bool = False) -> bool:
+        if self._demo:
+            return False
+        src = Path(onnx_source)
+
+        def _work() -> tuple[list[VoiceModelEntry], str]:
+            imported = self._import_piper_fn(src, self._config_path, overwrite)
+            entries = self._inventory_fn(self._config_path)
+            msg = t("{label} eklendi ve kullanıma hazır.").format(label=t(imported.label))
+            return entries, msg
+
+        return self._start_task("import_piper", t("Piper sesi ekleniyor…"), _work)
+
+    def trigger_download_piper_id(self, voice_id: str | None = None) -> bool:
+        if self._demo:
+            return False
+        raw = self.piper_id_input.text() if voice_id is None else voice_id
+        cleaned = raw.strip()
+        if _PIPER_VOICE_RE.fullmatch(cleaned) is None:
+            self.status_label.setText(
+                t("Geçersiz Piper ses kimliği (ör. de_DE-thorsten-medium).")
+            )
+            return False
+
+        def _work() -> tuple[list[VoiceModelEntry], str]:
+            downloaded = self._download_piper_id_fn(cleaned, self._config_path)
+            entries = self._inventory_fn(self._config_path)
+            msg = t("{label} indirildi ve hazır.").format(label=t(downloaded.label))
+            return entries, msg
+
+        return self._start_task("download_piper_id", t("Model indiriliyor…"), _work)
 
     def _on_task_done(
         self, generation: int, op: str, entries: object, message: str

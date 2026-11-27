@@ -51,6 +51,7 @@ _PIPER_VOICE_RE = re.compile(
     r"^(?P<lang_family>[a-z]{2})_(?P<lang_region>[A-Z]{2})-"
     r"(?P<voice_name>[a-zA-Z0-9_]+)-(?P<voice_quality>[a-zA-Z0-9_]+)$"
 )
+_PIPER_STEM_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")
 _PIPER_URL_TEMPLATE = (
     "https://huggingface.co/rhasspy/piper-voices/resolve/main/"
     "{lang_family}/{lang_code}/{voice_name}/{voice_quality}/"
@@ -1065,32 +1066,52 @@ def _validate_downloaded_payload(
         )
 
 
-def _write_verified_piper_pair(
-    onnx_dest: Path,
-    onnx_bytes: bytes,
-    expected_onnx_sha256: str | None,
-    json_dest: Path,
-    json_bytes: bytes,
-    expected_json_sha256: str | None,
-) -> None:
-    """ONNX ve JSON yüklerini önce doğrular, sonra iki aşamada atomik yazar."""
-    _validate_downloaded_payload(json_dest.name, json_bytes, expected_json_sha256)
-    try:
-        parsed = json.loads(json_bytes.decode("utf-8"))
-    except (UnicodeError, json.JSONDecodeError) as exc:
-        raise ValueError("İndirilen Piper yapılandırması geçersiz JSON.") from exc
-    if not isinstance(parsed, dict):
-        raise ValueError("İndirilen Piper yapılandırması geçersiz JSON.")
-    _validate_downloaded_payload(onnx_dest.name, onnx_bytes, expected_onnx_sha256)
+def _validate_piper_voice_stem(stem: str) -> str:
+    cleaned = stem.strip()
+    if not cleaned or ".." in cleaned or _PIPER_STEM_RE.fullmatch(cleaned) is None:
+        raise ValueError(f"Geçersiz Piper ses dosya adı: {stem!r}")
+    return cleaned
 
+
+def _validate_piper_config_json(raw_bytes: bytes) -> dict[str, Any]:
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Piper yapılandırması geçerli JSON değil.") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("Piper yapılandırması JSON nesnesi olmalı.")
+    audio = parsed.get("audio")
+    if not isinstance(audio, dict):
+        raise ValueError("Piper yapılandırmasında audio bölümü eksik.")
+    sample_rate = audio.get("sample_rate")
+    if isinstance(sample_rate, bool) or not isinstance(sample_rate, int) or sample_rate <= 0:
+        raise ValueError("Piper yapılandırmasında geçerli audio.sample_rate bulunamadı.")
+    return parsed
+
+
+def build_piper_voice_spec(voice_id: str) -> PiperVoiceSpec:
+    """Küratörlü veya resmi bir Piper ses kimliği için indirme tanımını döndürür."""
+    cleaned = voice_id.strip()
+    if cleaned in PIPER_VOICE_CATALOG:
+        return PIPER_VOICE_CATALOG[cleaned]
+    return _build_piper_spec(cleaned, cleaned, 0)
+
+
+def _atomic_write_piper_pair(
+    onnx_dest: Path,
+    json_dest: Path,
+    write_onnx_part: Callable[[Path], Any],
+    write_json_part: Callable[[Path], Any],
+) -> None:
+    """ONNX ve JSON hedeflerini geçici parçalar ve yedek geri alma ile atomik yazar."""
     onnx_dest.parent.mkdir(parents=True, exist_ok=True)
     json_part = json_dest.with_name(f"{json_dest.name}.part")
     onnx_part = onnx_dest.with_name(f"{onnx_dest.name}.part")
     json_bak = json_dest.with_name(f"{json_dest.name}.bak")
     had_json = json_dest.is_file()
     try:
-        json_part.write_bytes(json_bytes)
-        onnx_part.write_bytes(onnx_bytes)
+        write_json_part(json_part)
+        write_onnx_part(onnx_part)
         if had_json:
             shutil.copyfile(json_dest, json_bak)
         os.replace(json_part, json_dest)
@@ -1108,6 +1129,135 @@ def _write_verified_piper_pair(
         for tmp_file in (json_part, onnx_part, json_bak):
             with contextlib.suppress(OSError):
                 tmp_file.unlink(missing_ok=True)
+
+
+def _write_verified_piper_pair(
+    onnx_dest: Path,
+    onnx_bytes: bytes,
+    expected_onnx_sha256: str | None,
+    json_dest: Path,
+    json_bytes: bytes,
+    expected_json_sha256: str | None,
+) -> None:
+    """ONNX ve JSON yüklerini önce doğrular, sonra iki aşamada atomik yazar."""
+    _validate_downloaded_payload(json_dest.name, json_bytes, expected_json_sha256)
+    _validate_piper_config_json(json_bytes)
+    _validate_downloaded_payload(onnx_dest.name, onnx_bytes, expected_onnx_sha256)
+    _atomic_write_piper_pair(
+        onnx_dest,
+        json_dest,
+        lambda p: p.write_bytes(onnx_bytes),
+        lambda p: p.write_bytes(json_bytes),
+    )
+
+
+def import_piper_voice_files(
+    onnx_source: Path,
+    config_path: Path,
+    *,
+    piper_models_dir: Path | None = None,
+    overwrite: bool = False,
+    whisper_installed: WhisperInstalledFn = stt_catalog.installed_path,
+    piper_pins: PiperPinMap | None = None,
+    whisper_sha256: WhisperShaMap | None = None,
+    silero_dir: Path = silero.SILERO_MODEL_DIR,
+    dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
+    hf_cache_roots: Sequence[Path] | None = None,
+) -> VoiceModelEntry:
+    """Kullanıcının yerel `.onnx` + `.onnx.json` Piper ses çiftini doğrulayıp kopyalar."""
+    src_onnx = Path(onnx_source)
+    if not src_onnx.is_file() or src_onnx.suffix.casefold() != ".onnx":
+        raise ValueError("Geçerli bir .onnx Piper ses dosyası seçin.")
+    if src_onnx.stat().st_size <= 0:
+        raise ValueError("Seçilen .onnx dosyası boş.")
+    voice_id = _validate_piper_voice_stem(src_onnx.stem)
+
+    src_json = Path(f"{src_onnx}.json")
+    if not src_json.is_file():
+        raise FileNotFoundError(
+            f"Eşleşen .onnx.json dosyası bulunamadı: {src_json.name}"
+        )
+    json_bytes = src_json.read_bytes()
+    _validate_piper_config_json(json_bytes)
+
+    target_dir = piper_models_dir or (config_path.parent / "models")
+    onnx_dest = target_dir / f"{voice_id}.onnx"
+    json_dest = target_dir / f"{voice_id}.onnx.json"
+    if not overwrite and (onnx_dest.exists() or json_dest.exists()):
+        raise FileExistsError(f"Bu Piper sesi zaten kurulu: {voice_id}")
+
+    if not (_same_path(src_onnx, onnx_dest) and _same_path(src_json, json_dest)):
+        _atomic_write_piper_pair(
+            onnx_dest,
+            json_dest,
+            lambda p: shutil.copyfile(src_onnx, p),
+            lambda p: p.write_bytes(json_bytes),
+        )
+
+    return _find_entry(
+        f"piper:{voice_id}",
+        config_path,
+        None,
+        whisper_installed=whisper_installed,
+        piper_models_dir=piper_models_dir,
+        piper_pins=piper_pins,
+        whisper_sha256=whisper_sha256,
+        silero_dir=silero_dir,
+        dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
+        hf_cache_roots=hf_cache_roots,
+    )
+
+
+def download_piper_voice_by_id(
+    voice_id: str,
+    config_path: Path,
+    settings: Settings | None = None,
+    *,
+    url_fetcher: UrlFetchFn | None = None,
+    piper_models_dir: Path | None = None,
+    piper_pins: PiperPinMap | None = None,
+    whisper_installed: WhisperInstalledFn = stt_catalog.installed_path,
+    whisper_sha256: WhisperShaMap | None = None,
+    silero_dir: Path = silero.SILERO_MODEL_DIR,
+    dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
+    hf_cache_roots: Sequence[Path] | None = None,
+) -> VoiceModelEntry:
+    """Resmi Piper ses kimliğiyle (örn. `de_DE-thorsten-medium`) ses çiftini indirir."""
+    spec = build_piper_voice_spec(voice_id)
+    target_dir = piper_models_dir or (config_path.parent / "models")
+    fetcher = url_fetcher or _default_url_fetch
+    pinned = piper_pins.get(spec.voice_id) if piper_pins else None
+    exp_onnx = pinned[0] if pinned is not None else spec.onnx_sha256
+    exp_json = pinned[1] if pinned is not None else spec.json_sha256
+
+    onnx_bytes = fetcher(spec.onnx_url)
+    json_bytes = fetcher(spec.json_url)
+    onnx_dest = target_dir / f"{spec.voice_id}.onnx"
+    json_dest = target_dir / f"{spec.voice_id}.onnx.json"
+    _write_verified_piper_pair(
+        onnx_dest,
+        onnx_bytes,
+        exp_onnx,
+        json_dest,
+        json_bytes,
+        exp_json,
+    )
+    return _find_entry(
+        f"piper:{spec.voice_id}",
+        config_path,
+        settings,
+        whisper_installed=whisper_installed,
+        piper_models_dir=piper_models_dir,
+        piper_pins=piper_pins,
+        whisper_sha256=whisper_sha256,
+        silero_dir=silero_dir,
+        dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
+        hf_cache_roots=hf_cache_roots,
+    )
 
 
 def download_voice_model(
