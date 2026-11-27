@@ -150,17 +150,81 @@ jobs:
           Write-Host $msg
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Signing Status`n- $msg"
 
+      - name: Build EMA sidecar add-on
+        shell: pwsh
+        run: |
+          python -m venv .venv-ema
+          & ".venv-ema/Scripts/python.exe" -m pip install --upgrade pip
+          & ".venv-ema/Scripts/python.exe" -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          & ".venv-ema/Scripts/python.exe" -m pip install ema-lightning==1.1.2 pyinstaller==6.11.1
+          & ".venv-ema/Scripts/python.exe" -m PyInstaller packaging/ema_sidecar.spec --noconfirm --clean --distpath dist --workpath build/pyinstaller-ema
+
+      - name: Pre-download EMA model files and verify licenses
+        shell: pwsh
+        env:
+          HF_HOME: ${{ github.workspace }}/dist/artemis-ema/hf
+          HF_HUB_DISABLE_SYMLINKS_WARNING: '1'
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/artemis-ema/hf" | Out-Null
+          & ".venv-ema/Scripts/python.exe" -c "from huggingface_hub import hf_hub_download; [hf_hub_download('canberkkkkkk/ema-lightning', f) for f in ('config.json', 'ema.pt', 'decoder.pt')]"
+          if (-not (Test-Path "dist/artemis-ema/licenses") -and (Test-Path "dist/artemis-ema/_internal/licenses")) {
+            Copy-Item -Recurse -Force "dist/artemis-ema/_internal/licenses" "dist/artemis-ema/licenses"
+          }
+          foreach ($lic in @("ema-lightning-LICENSE.txt", "normalizer-tr-LICENSE.txt", "torch-LICENSE.txt")) {
+            if (-not (Test-Path (Join-Path "dist/artemis-ema/licenses" $lic))) {
+              throw "Eksik EMA eklenti lisansı: $lic"
+            }
+          }
+
+      - name: Smoke test EMA sidecar
+        shell: pwsh
+        run: |
+          python scripts/smoke_test_ema_sidecar.py dist/artemis-ema/artemis-ema.exe
+
+      - name: Upload unsigned EMA sidecar for SignPath
+        id: upload_unsigned_ema
+        if: ${{ steps.signing.outputs.signpath == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: artemis-ema-unsigned-${{ env.APP_VERSION }}
+          path: dist/artemis-ema/artemis-ema.exe
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Sign EMA sidecar via SignPath
+        if: ${{ steps.signing.outputs.signpath == 'true' }}
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: default
+          connector-url: https://githubactions.signpath.io
+          github-artifact-id: ${{ steps.upload_unsigned_ema.outputs.artifact-id }}
+          output-artifact-directory: dist/artemis-ema
+          wait-for-completion: true
+
+      - name: Package EMA sidecar archive
+        shell: pwsh
+        run: |
+          python -c "import os, pathlib, zipfile; src = pathlib.Path('dist/artemis-ema'); dst = pathlib.Path('dist/installer') / f'Artemis-EMA-{os.environ[\"APP_VERSION\"]}.zip'; dst.parent.mkdir(parents=True, exist_ok=True); zf = zipfile.ZipFile(dst, 'w', compression=zipfile.ZIP_DEFLATED); [zf.write(p, p.relative_to(src).as_posix()) for p in sorted(src.rglob('*')) if p.is_file()]; zf.close()"
+
       - name: Generate SHA256SUMS.txt manifest
         shell: pwsh
         run: |
           $installerName = "Artemis-Setup-$env:APP_VERSION.exe"
-          $installerPath = Join-Path "dist/installer" $installerName
-          if (-not (Test-Path -Path $installerPath)) {
-            throw "Kurucu bulunamadı: $installerPath"
+          $emaName = "Artemis-EMA-$env:APP_VERSION.zip"
+          $lines = foreach ($name in @($installerName, $emaName)) {
+            $assetPath = Join-Path "dist/installer" $name
+            if (-not (Test-Path -Path $assetPath)) {
+              throw "Sürüm varlığı bulunamadı: $assetPath"
+            }
+            $hash = (Get-FileHash -Path $assetPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
           }
-          $hash = (Get-FileHash -Path $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $manifestPath = "dist/installer/SHA256SUMS.txt"
-          [IO.File]::WriteAllText($manifestPath, "$hash  $installerName`n", [Text.UTF8Encoding]::new($false))
+          [IO.File]::WriteAllText($manifestPath, (($lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
           Get-Content -Path $manifestPath
 
       - name: Upload installer artifacts
@@ -169,6 +233,7 @@ jobs:
           name: artemis-windows-${{ env.APP_VERSION }}
           path: |
             dist/installer/Artemis-Setup-*.exe
+            dist/installer/Artemis-EMA-*.zip
             dist/installer/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -192,6 +257,7 @@ jobs:
           name: Artemis ${{ needs.build.outputs.version }}
           files: |
             release-assets/Artemis-Setup-*.exe
+            release-assets/Artemis-EMA-*.zip
             release-assets/SHA256SUMS.txt
           generate_release_notes: true
           body: |
