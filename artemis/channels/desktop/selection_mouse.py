@@ -19,7 +19,93 @@ from dataclasses import dataclass
 from typing import Any
 
 from artemis.channels.desktop.selection_uia import probe_uia_selection
+from artemis.channels.voice.game_mode import fullscreen_app_active
 from artemis.computer.actions import process_block_reason
+from artemis.computer.planner import is_fullscreen_on_monitor
+
+_DESKTOP_SHELL_CLASSES = frozenset({"Progman", "WorkerW"})
+_MONITOR_DEFAULTTONEAREST = 2
+_FULLSCREEN_CACHE_SECONDS = 1.0
+
+
+def is_fullscreen_window_rect(
+    window_class: str,
+    rect: tuple[int, int, int, int],
+    monitor: tuple[int, int, int, int],
+) -> bool:
+    """Masaüstü kabuğu dışındaki pencere monitörü tam kaplıyorsa True döner."""
+    if window_class in _DESKTOP_SHELL_CLASSES:
+        return False
+    return is_fullscreen_on_monitor(rect, monitor)
+
+
+def is_foreground_fullscreen() -> bool:
+    """Ön plandaki pencere tam ekran oyun/uygulama ise True; Windows dışı her zaman False."""
+    if sys.platform != "win32":
+        return False
+    if fullscreen_app_active():
+        return True
+    import ctypes
+    from ctypes import wintypes
+
+    class _MonitorInfo(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("rcMonitor", wintypes.RECT),
+            ("rcWork", wintypes.RECT),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    # Kenarlıksız tam ekran oyunlar QUNS_BUSY bildirmeyebilir; ön plan pencere ve monitör
+    # dikdörtgenlerini karşılaştırarak ikincil güvenli tam ekran kontrolü yapılır.
+    try:
+        loader_name = "WinDLL"
+        user32: Any = getattr(ctypes, loader_name)("user32", use_last_error=True)
+        vp = ctypes.c_void_p
+        user32.GetForegroundWindow.restype = vp
+        user32.GetClassNameW.argtypes = [vp, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetClassNameW.restype = ctypes.c_int
+        user32.GetWindowRect.argtypes = [vp, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.MonitorFromWindow.argtypes = [vp, wintypes.DWORD]
+        user32.MonitorFromWindow.restype = vp
+        user32.GetMonitorInfoW.argtypes = [vp, ctypes.POINTER(_MonitorInfo)]
+        user32.GetMonitorInfoW.restype = wintypes.BOOL
+
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return False
+        buf = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, buf, len(buf))
+        if buf.value in _DESKTOP_SHELL_CLASSES:
+            return False
+        win_rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(win_rect)):
+            return False
+        hmon = user32.MonitorFromWindow(hwnd, _MONITOR_DEFAULTTONEAREST)
+        if not hmon:
+            return False
+        mon_info = _MonitorInfo()
+        mon_info.cbSize = ctypes.sizeof(_MonitorInfo)
+        if not user32.GetMonitorInfoW(hmon, ctypes.byref(mon_info)):
+            return False
+    except (OSError, AttributeError, ctypes.ArgumentError):
+        return False
+
+    rect = (
+        int(win_rect.left),
+        int(win_rect.top),
+        int(win_rect.right),
+        int(win_rect.bottom),
+    )
+    rc = mon_info.rcMonitor
+    monitor = (
+        int(rc.left),
+        int(rc.top),
+        int(rc.right - rc.left),
+        int(rc.bottom - rc.top),
+    )
+    return is_fullscreen_window_rect(buf.value, rect, monitor)
 
 
 @dataclass(frozen=True)
@@ -58,6 +144,8 @@ class SelectionMouseWatcher:
         settle_delay: float = 0.05,
         read_mouse: Callable[[], MouseSnapshot] | None = None,
         probe_selection: Callable[[], tuple[str | None, bool, bool]] | None = None,
+        is_fullscreen: Callable[[], bool] | None = None,
+        fullscreen_cache_seconds: float = _FULLSCREEN_CACHE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._on_candidate = on_candidate
@@ -68,6 +156,8 @@ class SelectionMouseWatcher:
         self._settle_delay = max(0.0, float(settle_delay))
         self._read_mouse = read_mouse or self._read_mouse_default
         self._probe_selection = probe_selection or probe_uia_selection
+        self._is_fullscreen = is_fullscreen or is_foreground_fullscreen
+        self._fullscreen_cache_seconds = max(0.0, float(fullscreen_cache_seconds))
         self._clock = clock
 
         self._prev_down = False
@@ -75,6 +165,7 @@ class SelectionMouseWatcher:
         self._down_time = 0.0
         self._down_hwnd = 0
         self._last_click: tuple[float, int, int, int] | None = None
+        self._fullscreen_cache: tuple[float, int, bool] | None = None
 
         self._cached_hwnd = 0
         self._cached_exe = ""
@@ -152,6 +243,10 @@ class SelectionMouseWatcher:
         if not (is_drag or is_dbl):
             return
 
+        # Tam ekran oyun/uygulamalarda seçim yoklaması ve pano dokunuşu hiç yapılmaz.
+        if self._check_fullscreen(now, snap.hwnd):
+            return
+
         if settle and self._settle_delay > 0 and self._stop_event.wait(self._settle_delay):
             return
 
@@ -166,6 +261,20 @@ class SelectionMouseWatcher:
             self._on_candidate(
                 SelectionCandidate(snap.x, snap.y, snap.hwnd, pre_text=None)
             )
+
+    def _check_fullscreen(self, now: float, hwnd: int) -> bool:
+        """Tam ekran sonucunu kısa süre önbellekler (her tıklamada Win32 yoklamaz)."""
+        if self._fullscreen_cache is not None:
+            cached_t, cached_hwnd, cached_val = self._fullscreen_cache
+            if (
+                cached_hwnd == hwnd
+                and self._fullscreen_cache_seconds > 0
+                and 0.0 <= (now - cached_t) < self._fullscreen_cache_seconds
+            ):
+                return cached_val
+        result = bool(self._is_fullscreen())
+        self._fullscreen_cache = (now, hwnd, result)
+        return result
 
     def _run(self) -> None:
         while not self._stop_event.wait(self._poll_interval):
