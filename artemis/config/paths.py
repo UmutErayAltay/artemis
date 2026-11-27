@@ -30,6 +30,41 @@ def user_config_dir(
     return base / "artemis"
 
 
+def ema_addon_dir(
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+    windows: bool | None = None,
+) -> Path:
+    """İsteğe bağlı EMA ses motoru yan süreç eklentisinin kurulduğu klasör (ADR 0091)."""
+    actual_env = os.environ if env is None else env
+    actual_home = Path.home() if home is None else Path(home)
+    is_windows = (sys.platform == "win32") if windows is None else windows
+    if is_windows:
+        localappdata = actual_env.get("LOCALAPPDATA")
+        base = Path(localappdata) if localappdata else actual_home / "AppData" / "Local"
+        return base / "Artemis" / "engines" / "ema"
+    xdg_data = actual_env.get("XDG_DATA_HOME")
+    base = Path(xdg_data) if xdg_data else actual_home / ".local" / "share"
+    return base / "artemis" / "engines" / "ema"
+
+
+def ema_sidecar_executable(
+    addon_dir: Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+    windows: bool | None = None,
+) -> Path:
+    """EMA ses motoru yan süreç yürütülebilir dosya yolu (Windows `.exe`, diğerleri ikili)."""
+    is_windows = (sys.platform == "win32") if windows is None else windows
+    base = (
+        ema_addon_dir(env=env, home=home, windows=is_windows)
+        if addon_dir is None
+        else Path(addon_dir)
+    )
+    return base / ("artemis-ema.exe" if is_windows else "artemis-ema")
+
+
 def bundled_example_config() -> Path:
     """Depo kökündeki veya dondurulmuş paketin içindeki `config.example.yaml` yolu."""
     if getattr(sys, "frozen", False):

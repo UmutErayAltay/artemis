@@ -559,7 +559,7 @@ async def test_piper_uses_local_model_and_yields_api_pcm(monkeypatch, tmp_path):
     assert loaded["kwargs"]["use_cuda"] is False
 
 
-async def test_ema_prepares_and_converts_float_chunks(monkeypatch):
+async def test_ema_prepares_and_converts_float_chunks(monkeypatch, tmp_path):
     created = []
 
     class FakeEMA:
@@ -580,7 +580,7 @@ async def test_ema_prepares_and_converts_float_chunks(monkeypatch):
     fake_module.EMA = FakeEMA
     monkeypatch.setitem(sys.modules, "ema_lightning", fake_module)
 
-    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"))
+    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=tmp_path)
     synth.prepare()
     chunks = [chunk async for chunk in synth.stream("merhaba", asyncio.Event())]
 
@@ -596,7 +596,7 @@ async def test_ema_prepares_and_converts_float_chunks(monkeypatch):
     assert [chunk async for chunk in synth.stream("iptal", cancelled)] == []
 
 
-def test_ema_missing_module_reports_install_hint(monkeypatch):
+def test_ema_missing_module_reports_install_hint(monkeypatch, tmp_path):
     original_import = voice_adapters.importlib.import_module
 
     def missing_import(name):
@@ -605,11 +605,11 @@ def test_ema_missing_module_reports_install_hint(monkeypatch):
         return original_import(name)
 
     monkeypatch.setattr(voice_adapters.importlib, "import_module", missing_import)
-    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"))
+    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=tmp_path)
 
     with pytest.raises(RuntimeError) as error:
         synth.prepare()
-    assert str(error.value) == "EMA TTS kurulu değil; `pip install .[ema]`."
+    assert str(error.value) == voice_adapters.EMA_NOT_INSTALLED_MSG
 
 
 class FailingSpeech:
