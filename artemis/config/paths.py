@@ -1,12 +1,15 @@
 """Kullanıcı başına config ve paketlenmiş örnek dosya yolları (ADR 0075)."""
 
 import contextlib
+import logging
 import os
-import shutil
+import re
 import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def user_config_dir(
@@ -59,8 +62,23 @@ def default_config_path(
     return user_config_dir(env=env, home=home, windows=windows) / "config.yaml"
 
 
-def ensure_config(path: Path) -> bool:
-    """Hedef config yoksa örnek dosyayı kopyalar; var olan dosyanın üzerine asla yazmaz."""
+def _is_user_config(
+    path: Path, env: Mapping[str, str] | None, home: Path | None, windows: bool | None
+) -> bool:
+    return path.parent == user_config_dir(env=env, home=home, windows=windows)
+
+
+def ensure_config(
+    path: Path,
+    *,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+    windows: bool | None = None,
+) -> bool:
+    """Hedef config yoksa örnek dosyayı kopyalar; var olan dosyanın üzerine asla yazmaz.
+
+    Kullanıcı klasörüne kopyalanırken `../models/` → `models/` olur: indirici modelleri
+    `<config klasörü>/models` altına kaydeder; `../models` burada yanlış yeri gösterirdi."""
     if path.exists():
         return False
     example = bundled_example_config()
@@ -75,7 +93,10 @@ def ensure_config(path: Path) -> bool:
     os.close(fd)
     temp = Path(temp_name)
     try:
-        shutil.copyfile(example, temp)
+        data = example.read_bytes()
+        if _is_user_config(path, env, home, windows):
+            data = data.replace(b"../models/", b"models/")
+        temp.write_bytes(data)
         try:
             os.link(temp, path)
         except FileExistsError:
@@ -83,7 +104,6 @@ def ensure_config(path: Path) -> bool:
         except OSError:
             # FAT32/exFAT gibi sabit bağ desteklemeyen dosya sistemlerinde 'xb' ile
             # atomik oluşturmaya düş; yarım kalan dosyayı bırakmamak için hatada sil.
-            data = temp.read_bytes()
             try:
                 with path.open("xb") as out:
                     out.write(data)
@@ -95,4 +115,49 @@ def ensure_config(path: Path) -> bool:
                 raise
     finally:
         temp.unlink(missing_ok=True)
+    return True
+
+
+_LEGACY_MODEL_LINE = re.compile(r"^(\s*[A-Za-z_][\w-]*:\s*[\"']?)\.\./models/")
+
+
+def repair_user_model_paths(
+    path: Path,
+    *,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+    windows: bool | None = None,
+) -> bool:
+    """Eski kurulumların `../models/` değerlerini `models/` yapar (yalnız kullanıcı config'i).
+
+    Eski kopya `%APPDATA%/models` klasörünü gösteriyordu; indirici `Artemis/models` kullanır.
+    Yalnız `../models` yoksa ve `models` varsa dokunulur; yorum ve diğer satırlar korunur."""
+    if not path.is_file() or not _is_user_config(path, env, home, windows):
+        return False
+    if (path.parent.parent / "models").exists() or not (path.parent / "models").is_dir():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    lines = text.splitlines(keepends=True)
+    fixed = [_LEGACY_MODEL_LINE.sub(r"\g<1>models/", line) for line in lines]
+    if fixed == lines:
+        return False
+    backup = path.with_name(path.name + ".bak-models")
+    try:
+        if not backup.exists():
+            backup.write_bytes(path.read_bytes())
+        fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+        os.close(fd)
+        temp = Path(temp_name)
+        try:
+            temp.write_bytes("".join(fixed).encode("utf-8"))
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Model yolları onarılamadı (config yazılamadı).")
+        return False
+    logger.info("Config model yolları models/ olarak onarıldı; yedek: %s", backup.name)
     return True
