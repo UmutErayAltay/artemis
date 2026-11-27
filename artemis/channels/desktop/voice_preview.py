@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +64,7 @@ PREVIEW_SAMPLE_TR = "Merhaba, ben Artemis. Ses önizlemesi hazır."
 PREVIEW_SAMPLE_EN = "Hello, I am Artemis. Voice preview is ready."
 
 _DETACHED = DETACHED
+logger = logging.getLogger(__name__)
 
 
 def discover_piper_voices(config_path: Path, configured_model: Path | None = None) -> list[str]:
@@ -254,6 +257,8 @@ class VoicePreviewThread(QThread):
         self._sink_factory = sink_factory
 
     def run(self) -> None:
+        # BaseException dahil her yolda GUI tek sonuç almalı (durum etiketi takılı kalmasın).
+        reported = False
         try:
             asyncio.run(
                 run_voice_preview(
@@ -266,12 +271,31 @@ class VoicePreviewThread(QThread):
                 )
             )
         except (ValueError, OSError, RuntimeError, ImportError) as error:
+            reported = True
+            logger.warning("Ses önizleme başarısız (%s).", type(error).__name__)
             self.failed.emit(str(error) or type(error).__name__)
+        except Exception as error:  # noqa: BLE001 - İşçi sınırı: beklenmeyen hata da GUI'ye bildirilir.
+            reported = True
+            logger.warning(
+                "Ses önizleme beklenmeyen hatayla durdu (%s).", type(error).__name__
+            )
+            self.failed.emit(
+                t("Ses önizleme başarısız ({error_type}).").format(
+                    error_type=type(error).__name__
+                )
+            )
         else:
+            reported = True
             if self.isInterruptionRequested():
                 self.done.emit(t("Önizleme durduruldu."))
             else:
                 self.done.emit(t("Önizleme tamamlandı."))
+        finally:
+            if not reported:
+                exc_type = sys.exc_info()[0]
+                self.failed.emit(
+                    exc_type.__name__ if exc_type else t("Ses önizlenemedi.")
+                )
 
 
 def _resolve_cloud_paid_override(
@@ -355,7 +379,20 @@ def validate_preview_request(
             panel.config_path, piper_voice, loaded.voice.piper_model, loaded.voice.piper_config
         )
         if piper_model is None or not piper_model.is_file():
-            return None, None, None, t("Piper ses dosyası (.onnx) bulunamadı.")
+            voice_label = piper_voice or (
+                loaded.voice.piper_model.stem
+                if loaded.voice.piper_model is not None
+                else "Piper"
+            )
+            return (
+                None,
+                None,
+                None,
+                t(
+                    "Piper sesi ({voice}) kurulu değil; "
+                    "Ses > Modeller ve ölçüm sekmesinden indirebilirsin."
+                ).format(voice=voice_label),
+            )
 
     paid_override: bool | None = None
     if backend == "cloud":
@@ -456,6 +493,7 @@ def build_voice_output_controls(panel: SettingsPanel, speech: QVBoxLayout) -> No
     speech.addLayout(preview_row)
 
     panel.tts_preview_thread = None
+    panel._tts_preview_reported = True
     panel.tts_preview_button.clicked.connect(panel._toggle_voice_preview)
     panel.tts_combo.currentIndexChanged.connect(panel._sync_voice_output_controls)
     panel.tts_cloud_consent.toggled.connect(panel._sync_voice_output_controls)
@@ -504,6 +542,7 @@ def toggle_voice_preview(
     thread.finished.connect(panel._voice_preview_finished)
     thread.finished.connect(thread.deleteLater)
     panel.tts_preview_thread = thread
+    panel._tts_preview_reported = False
     panel.tts_preview_status.setText(t("Ses önizleniyor…"))
     sync_voice_output_controls(panel)
     thread.start()

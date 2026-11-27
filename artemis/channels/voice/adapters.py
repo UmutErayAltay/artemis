@@ -10,12 +10,14 @@ import logging
 import math
 import os
 import queue
+import shutil
 import subprocess
 import threading
 import unicodedata
 import wave
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
+from pathlib import Path
 from time import monotonic
 from typing import Any, Protocol
 
@@ -833,16 +835,70 @@ class EmaSynthesizer:
         return None
 
 
-class EdgeTTSynthesizer:
-    """Edge MP3 akışını sabit ffmpeg argv ile PCM'e çevirir."""
+def _ffmpeg_available(ffmpeg_cmd: str) -> bool:
+    """Yapılandırılmış ffmpeg yolunun dosya olarak veya PATH'te bulunduğunu doğrular."""
+    cmd = ffmpeg_cmd.strip()
+    if not cmd:
+        return False
+    if Path(cmd).is_file():
+        return True
+    return shutil.which(cmd) is not None
 
-    def __init__(self, config: VoiceConfig, audit: AuditLog) -> None:
+
+def _pyav_error_types() -> tuple[type[Exception], ...]:
+    """PyAV içe aktarıldığında FFmpegError tabanını güvenli biçimde döndürür."""
+    try:
+        av = importlib.import_module("av")
+    except ImportError:
+        return ()
+    candidates: list[type[Exception]] = []
+    for obj in (av, getattr(av, "error", None)):
+        err = getattr(obj, "FFmpegError", None)
+        if isinstance(err, type) and issubclass(err, Exception) and err not in candidates:
+            candidates.append(err)
+    return tuple(candidates)
+
+
+def _decode_mp3_with_pyav(mp3_bytes: bytes) -> bytes:
+    """Edge MP3 baytlarını ffmpeg olmadan PyAV ile 24 kHz tek kanallı s16le PCM'e çözer."""
+    try:
+        av = importlib.import_module("av")
+    except ImportError as error:
+        raise RuntimeError("Edge sesi için ffmpeg ya da PyAV gerekli.") from error
+    if not mp3_bytes:
+        return b""
+    pyav_errors = _pyav_error_types() + (OSError, ValueError, RuntimeError)
+    pcm = bytearray()
+    try:
+        with av.open(io.BytesIO(mp3_bytes), format="mp3") as container:
+            resampler = av.AudioResampler(format="s16", layout="mono", rate=24000)
+            for frame in container.decode(audio=0):
+                for resampled in resampler.resample(frame):
+                    pcm.extend(bytes(resampled.planes[0])[: resampled.samples * 2])
+            for resampled in resampler.resample(None):
+                pcm.extend(bytes(resampled.planes[0])[: resampled.samples * 2])
+    except pyav_errors as error:
+        raise RuntimeError("PyAV MP3 çözümleyemedi.") from error
+    return bytes(pcm)
+
+
+class EdgeTTSynthesizer:
+    """Edge MP3 akışını ffmpeg ile, yoksa süreç içi PyAV ile PCM'e çevirir."""
+
+    def __init__(
+        self,
+        config: VoiceConfig,
+        audit: AuditLog,
+        *,
+        mp3_decoder: Callable[[bytes], bytes] | None = None,
+    ) -> None:
         if not config.allow_cloud_tts_text:
             raise ValueError("Edge TTS için allow_cloud_tts_text açık olmalı.")
         if not config.edge_voice:
             raise ValueError("voice.edge_voice açıkça ayarlanmalı.")
         self.config = config
         self.audit = audit
+        self._mp3_decoder = mp3_decoder
         self._process: asyncio.subprocess.Process | None = None
 
     async def stream(self, text: str, cancelled: asyncio.Event) -> AsyncIterator[PCMChunk]:
@@ -862,6 +918,10 @@ class EdgeTTSynthesizer:
             communicate = edge_tts.Communicate(text, self.config.edge_voice)
         except edge_errors as error:
             raise RuntimeError("Edge TTS yanıt vermedi.") from error
+        if not _ffmpeg_available(self.config.ffmpeg):
+            async for chunk in self._stream_with_decoder(communicate, edge_errors, cancelled):
+                yield chunk
+            return
         process = await self._start_process()
         self._process = process
         if process.stdin is None or process.stdout is None:
@@ -930,6 +990,43 @@ class EdgeTTSynthesizer:
                 logger.warning("Edge TTS akışı temizlenemedi (%s).", type(error).__name__)
             await self._stop(process)
             self._process = None
+
+    async def _stream_with_decoder(
+        self,
+        communicate: Any,
+        edge_errors: tuple[type[Exception], ...],
+        cancelled: asyncio.Event,
+    ) -> AsyncIterator[PCMChunk]:
+        """ffmpeg yokken MP3 paketlerini toplayıp süreç içi çözücüyle 4096 B PCM üretir."""
+        decoder = self._mp3_decoder
+        if decoder is None:
+            try:
+                importlib.import_module("av")
+            except ImportError as error:
+                raise RuntimeError("Edge sesi için ffmpeg ya da PyAV gerekli.") from error
+            decoder = _decode_mp3_with_pyav
+        buf = bytearray()
+        try:
+            async for packet in communicate.stream():
+                if cancelled.is_set():
+                    return
+                if packet.get("type") == "audio":
+                    buf.extend(packet["data"])
+        except edge_errors as error:
+            raise RuntimeError("Edge TTS akışı başarısız oldu.") from error
+        if cancelled.is_set() or not buf:
+            return
+        pcm = await asyncio.to_thread(decoder, bytes(buf))
+        if cancelled.is_set() or not pcm:
+            return
+        # Yarım örnek (tek bayt) oynatıcıyı bozar; hizalı bölümden dilimle.
+        pcm = pcm[: len(pcm) - (len(pcm) & 1)]
+        for offset in range(0, len(pcm), 4096):
+            if cancelled.is_set():
+                return
+            chunk = pcm[offset : offset + 4096]
+            if chunk:
+                yield PCMChunk(chunk, 24000, 1, 2)
 
     async def _start_process(self) -> asyncio.subprocess.Process:
         async def create() -> asyncio.subprocess.Process:

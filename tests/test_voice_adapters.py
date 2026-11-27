@@ -708,6 +708,7 @@ async def test_edge_stream_yields_pcm_before_remote_stream_finishes(monkeypatch,
         return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
+    monkeypatch.setattr("artemis.channels.voice.adapters.shutil.which", lambda _cmd: "/fake/ffmpeg")
 
     class Communicate:
         def __init__(self, _text, _voice):
@@ -782,6 +783,7 @@ async def test_edge_exception_family_normalizes_for_local_fallback(monkeypatch, 
         return Process()
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
+    monkeypatch.setattr("artemis.channels.voice.adapters.shutil.which", lambda _cmd: "/fake/ffmpeg")
 
     class Communicate:
         def __init__(self, _text, _voice):
@@ -854,6 +856,7 @@ async def test_edge_cancel_does_not_cancel_windows_pipe_closed_future(monkeypatc
         return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
+    monkeypatch.setattr("artemis.channels.voice.adapters.shutil.which", lambda _cmd: "/fake/ffmpeg")
 
     class Communicate:
         def __init__(self, *_args):
@@ -1039,6 +1042,7 @@ async def test_edge_stream_aligns_odd_byte_stdout_reads(monkeypatch, tmp_path):
         return Process()
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
+    monkeypatch.setattr("artemis.channels.voice.adapters.shutil.which", lambda _cmd: "/fake/ffmpeg")
 
     class Communicate:
         def __init__(self, _text, _voice):
@@ -1062,3 +1066,114 @@ async def test_edge_stream_aligns_odd_byte_stdout_reads(monkeypatch, tmp_path):
     assert chunks
     assert all(chunk.pcm and len(chunk.pcm) % 2 == 0 for chunk in chunks)
     assert b"".join(chunk.pcm for chunk in chunks) == expected
+
+
+async def test_edge_falls_back_to_in_process_decoder_when_ffmpeg_missing(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setattr("artemis.channels.voice.adapters.shutil.which", lambda _cmd: None)
+
+    async def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("ffmpeg bulunamadığında alt süreç başlatılmamalı")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fail_if_called)
+
+    class Communicate:
+        def __init__(self, _text, _voice):
+            pass
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"mp3-1"}
+            yield {"type": "WordBoundary", "data": b"ignore"}
+            yield {"type": "audio", "data": b"mp3-2"}
+
+    edge_module = ModuleType("edge_tts")
+    edge_module.Communicate = Communicate
+    monkeypatch.setitem(sys.modules, "edge_tts", edge_module)
+
+    decoded_inputs: list[bytes] = []
+
+    def fake_decoder(data: bytes) -> bytes:
+        decoded_inputs.append(data)
+        return b"\x01\x02" * 2500 + b"\xff"  # 5001 bayt -> son tek bayt atılır
+
+    synth = EdgeTTSynthesizer(
+        VoiceConfig(
+            tts_backend="edge",
+            allow_cloud_tts_text=True,
+            edge_voice="tr-TR-EmelNeural",
+            ffmpeg="missing-ffmpeg-binary",
+        ),
+        AuditLog(tmp_path / "audit.jsonl"),
+        mp3_decoder=fake_decoder,
+    )
+    chunks = [chunk async for chunk in synth.stream("merhaba", asyncio.Event())]
+    assert decoded_inputs == [b"mp3-1mp3-2"]
+    assert len(chunks) == 2
+    assert len(chunks[0].pcm) == 4096
+    assert len(chunks[1].pcm) == 904
+    assert all(len(c.pcm) % 2 == 0 for c in chunks)
+    assert all((c.sample_rate, c.channels, c.sample_width) == (24000, 1, 2) for c in chunks)
+
+    # İptal işaretliyse akış durdurulur.
+    cancelled = asyncio.Event()
+    cancelled.set()
+    assert [chunk async for chunk in synth.stream("iptal", cancelled)] == []
+
+
+async def test_edge_raises_clear_error_when_ffmpeg_and_pyav_missing(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr("artemis.channels.voice.adapters.shutil.which", lambda _cmd: None)
+
+    class Communicate:
+        def __init__(self, _text, _voice):
+            pass
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"mp3"}
+
+    edge_module = ModuleType("edge_tts")
+    edge_module.Communicate = Communicate
+    original_import = voice_adapters.importlib.import_module
+
+    def fake_import(name):
+        if name == "edge_tts":
+            return edge_module
+        if name == "av":
+            raise ImportError("no av")
+        return original_import(name)
+
+    monkeypatch.setattr(voice_adapters.importlib, "import_module", fake_import)
+    synth = EdgeTTSynthesizer(
+        VoiceConfig(
+            tts_backend="edge",
+            allow_cloud_tts_text=True,
+            edge_voice="tr-TR-EmelNeural",
+            ffmpeg="missing-ffmpeg-binary",
+        ),
+        AuditLog(tmp_path / "audit.jsonl"),
+    )
+    with pytest.raises(RuntimeError, match="Edge sesi için ffmpeg ya da PyAV gerekli"):
+        await anext(synth.stream("merhaba", asyncio.Event()))
+
+
+def test_edge_pyav_decodes_encoded_sine_mp3() -> None:
+    av = pytest.importorskip("av")
+    if "mp3" not in av.codecs_available and "libmp3lame" not in av.codecs_available:
+        pytest.skip("PyAV mp3 kodlayıcı içermiyor")
+    import io
+
+    samples = (np.sin(2 * np.pi * 440.0 * np.arange(4800) / 24000.0) * 16000).astype("<i2")
+    buf = io.BytesIO()
+    with av.open(buf, mode="w", format="mp3") as out:
+        stream = out.add_stream("mp3", rate=24000)
+        stream.layout = "mono"
+        frame = av.AudioFrame.from_ndarray(samples.reshape(1, -1), format="s16", layout="mono")
+        frame.sample_rate = 24000
+        for packet in stream.encode(frame):
+            out.mux(packet)
+        for packet in stream.encode(None):
+            out.mux(packet)
+
+    pcm = voice_adapters._decode_mp3_with_pyav(buf.getvalue())
+    assert len(pcm) > 0
+    assert len(pcm) % 2 == 0
