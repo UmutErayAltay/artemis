@@ -87,3 +87,17 @@ Pakete dahil model (BSD-2-Clause) ve lisans bildirimi için
 
 Pakete dahil model ve lisans bildirimi için
 [`artemis/channels/voice/models/dfn3/NOTICE`](artemis/channels/voice/models/dfn3/NOTICE) dosyasına bakın.
+
+## İsteğe bağlı EMA ses motoru eklentisi (`Artemis-EMA-*.zip`)
+
+Ana Windows kurucusuna dahil değildir; kullanıcı *Ayarlar > Ses > Modeller ve ölçüm* içinden
+**Kur** düğmesine bastığında ayrı yan süreç arşivi olarak indirilir ve lisans metinlerini eklenti
+klasöründeki `licenses/` altında taşır (`ADR 0091`):
+
+- **EMA Lightning 1.1.2** (`ema-lightning`, kod ve model ağırlıkları) — **Apache-2.0**
+  (<https://huggingface.co/canberkkkkkk/ema-lightning>). Modelin sesi VoxCPM2 ile üretilmiş
+  sentetik bir sestir (Apache-2.0); yapay zekâ tarafından üretilen konuşma olduğu dinleyicilere
+  açıkça bildirilmelidir.
+- **normalizer-tr** — **Apache-2.0** (Türkçe metin normalleştirme).
+- **PyTorch (CPU sürümü)** (`torch`) — **BSD-3-Clause** (<https://pytorch.org/>); yalnızca
+  isteğe bağlı EMA yan süreç eklentisinde bulunur.

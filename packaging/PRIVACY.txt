@@ -26,10 +26,13 @@ explicitly configure or trigger an external service.
 - Speech-to-Text defaults to local Faster-Whisper (voice.stt_mode: local).
 - Text-to-Speech defaults to local Piper TTS (voice.tts_backend: piper;
   voice.allow_cloud_tts_text: false).
-- Voice models are downloaded only when you explicitly click Download in the
-  Model Health Manager. Exception: if you turn on live transcript or the KWS
-  wake word, their model is downloaded automatically from Hugging Face at a
-  pinned revision. Raw audio and screenshots are never saved to disk.
+- Voice models and optional voice engine add-ons (including the local EMA
+  add-on from GitHub Releases, SHA-256 verified, and user-requested Piper
+  voice IDs from Hugging Face) are downloaded only when you explicitly click
+  Install/Download in the Model Health Manager (EMA runs offline thereafter).
+  Exception: if you turn on live transcript or the KWS wake word, their model
+  is downloaded automatically from Hugging Face at a pinned revision. Raw audio
+  and screenshots are never saved to disk.
 
 4. Explicit Network Actions Only
 - Web search queries DuckDuckGo only when the web_search tool is invoked.

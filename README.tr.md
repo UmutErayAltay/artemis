@@ -30,7 +30,7 @@ Neler var:
   ([ADR 0078](docs/adr/0078-yikici-oge-kapisi-ve-siki-kurallar.md)).
   Medya tuşları ve kaydırıcı/video çubuğunda orana göre tıklama (`click_element` + `ratio`) vardır.
 - **Ses:** "artemis" uyandırma sözcüğü, yerel Türkçe STT (faster-whisper), isteğe bağlı bulut/karma
-  tanıma (Groq, xAI), Piper/Edge/EMA TTS, gürültü engelleme. **Bulut konuşma sesi:** OpenRouter'daki
+  tanıma (Groq, xAI), Piper/Edge/EMA TTS, gürültü engelleme; *Ayarlar > Ses > Modeller ve ölçüm* altından SHA-256 doğrulamalı isteğe bağlı yerel EMA eklenti kurulumu, yerel `.onnx` Piper sesi içe aktarma ve resmi Piper ses kimliği ile indirme ([ADR 0091](docs/adr/0091-ses-motoru-eklentisi-ema.md)). **Bulut konuşma sesi:** OpenRouter'daki
   konuşma modelleri (ör. HeyGen, ElevenLabs) ve Gemini TTS; destekleyen modellerde `[laugh]` gibi
   duygu etiketleri ([ADR 0074](docs/adr/0074-bulut-konusma-sesi.md)). Oyun modu tam ekranda büyük
   STT modelini bırakır, hafif yerel model (Small) devralır; bulut hedefinde Small CPU'da yalnız
