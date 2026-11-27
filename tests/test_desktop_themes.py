@@ -158,3 +158,10 @@ def test_stylesheet_urls_are_quoted_for_paths_with_spaces() -> None:
     for name in THEMES:
         urls = re.findall(r"url\(([^)]*)\)", stylesheet(name))
         assert urls and all(u.startswith('"') and u.endswith('"') for u in urls), name
+
+
+def test_dark_palette_is_cool_graphite_not_warm() -> None:
+    for token in ("bg", "surface", "soft", "nav", "border"):
+        value = THEMES["dark"][token]
+        red, blue = int(value[1:3], 16), int(value[5:7], 16)
+        assert red <= blue, (token, value)
