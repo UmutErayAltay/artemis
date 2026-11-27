@@ -23,11 +23,23 @@ import yaml
 from pydantic import ValidationError
 
 from artemis.channels.voice import denoise, silero, stt_catalog
+from artemis.channels.voice.ema_addon import (
+    EMA_APPROX_SIZE_MB,
+    CancelFn,
+    ProgressFn,
+    StreamFetchFn,
+    install_ema_addon,
+    remove_ema_addon,
+)
 from artemis.config.model_paths import DEFAULT_NOISE_MODEL_DIR
+from artemis.config.paths import ema_addon_dir, ema_sidecar_executable
 from artemis.config.settings import Settings, load_settings
 
-ModelFamily = Literal["whisper", "piper", "silero", "dfn3"]
+ModelFamily = Literal["whisper", "piper", "silero", "dfn3", "ema"]
 ModelStatus = Literal["ok", "missing", "corrupt"]
+
+EMA_ENTRY_ID = "ema:addon"
+EMA_ENTRY_LABEL = "EMA ses motoru (Türkçe, yerel)"
 
 CURATED_PIPER_VOICES: tuple[str, ...] = (
     "tr_TR-dfki-medium",
@@ -793,6 +805,76 @@ def _dfn3_entry(settings: Settings, dfn3_dir: Path | None) -> VoiceModelEntry:
     )
 
 
+def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
+    resolved_dir = ema_addon_dir() if ema_dir is None else Path(ema_dir)
+    exe = ema_sidecar_executable(resolved_dir)
+    active = settings.voice.tts_backend == "ema"
+
+    if exe.is_file():
+        try:
+            exe_size = exe.stat().st_size
+        except OSError:
+            exe_size = 0
+        if exe_size > 0:
+            size_bytes = _dir_size_bytes(resolved_dir)
+            detail = "Etkin · Kurulu." if active else "Kurulu."
+            return VoiceModelEntry(
+                id=EMA_ENTRY_ID,
+                family="ema",
+                name="ema",
+                label=EMA_ENTRY_LABEL,
+                path=resolved_dir,
+                size_bytes=size_bytes,
+                status="ok",
+                integrity="ok",
+                bundled=False,
+                can_download=False,
+                can_clean=True,
+                active=active,
+                detail=detail,
+                language="tr",
+            )
+
+    has_files = False
+    if resolved_dir.is_dir():
+        with contextlib.suppress(OSError):
+            has_files = any(resolved_dir.iterdir())
+    if has_files:
+        return VoiceModelEntry(
+            id=EMA_ENTRY_ID,
+            family="ema",
+            name="ema",
+            label=EMA_ENTRY_LABEL,
+            path=resolved_dir,
+            size_bytes=_dir_size_bytes(resolved_dir),
+            status="corrupt",
+            integrity="corrupt",
+            bundled=False,
+            can_download=True,
+            can_clean=True,
+            active=active,
+            detail="EMA eklenti dosyaları eksik veya bozuk.",
+            language="tr",
+        )
+
+    return VoiceModelEntry(
+        id=EMA_ENTRY_ID,
+        family="ema",
+        name="ema",
+        label=EMA_ENTRY_LABEL,
+        path=None,
+        size_bytes=0,
+        status="missing",
+        integrity="missing",
+        bundled=False,
+        can_download=True,
+        can_clean=False,
+        active=active,
+        detail=f"Kurulu değil (~{EMA_APPROX_SIZE_MB} MB).",
+        language="tr",
+    )
+
+
 def inventory_voice_models(
     config_path: Path,
     settings: Settings | None = None,
@@ -803,14 +885,16 @@ def inventory_voice_models(
     whisper_sha256: WhisperShaMap | None = None,
     silero_dir: Path = silero.SILERO_MODEL_DIR,
     dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
     hf_cache_roots: Sequence[Path] | None = None,
 ) -> list[VoiceModelEntry]:
-    """Dört ses modeli ailesinin (Whisper, Piper, Silero VAD, DFN3) envanterini çıkarır."""
+    """Beş ses modeli ailesinin (Whisper, Piper, Silero VAD, DFN3, EMA) envanterini çıkarır."""
     loaded = _safe_load_settings(config_path, settings)
     cache_roots = tuple(hf_cache_roots) if hf_cache_roots is not None else _default_hf_cache_roots()
     entries: list[VoiceModelEntry] = []
     entries.append(_silero_entry(loaded, silero_dir))
     entries.append(_dfn3_entry(loaded, dfn3_dir))
+    entries.append(_ema_entry(loaded, ema_dir))
     entries.extend(
         _piper_entries(
             config_path,
@@ -869,6 +953,7 @@ def verify_voice_model(
     whisper_sha256: WhisperShaMap | None = None,
     silero_dir: Path = silero.SILERO_MODEL_DIR,
     dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
     hf_cache_roots: Sequence[Path] | None = None,
 ) -> VoiceModelEntry:
     """Seçili ses modelinin bütünlüğünü ve SHA-256 özetini doğrular."""
@@ -882,6 +967,7 @@ def verify_voice_model(
         whisper_sha256=whisper_sha256,
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
         hf_cache_roots=hf_cache_roots,
     )
     # Whisper model.bin açıkça doğrulanırken SHA manifesti yoksa da dosya özetini hesapla.
@@ -893,6 +979,29 @@ def verify_voice_model(
         and (entry.path / "model.bin").is_file()
     ):
         digest = _sha256_file(entry.path / "model.bin")
+        return VoiceModelEntry(
+            id=entry.id,
+            family=entry.family,
+            name=entry.name,
+            label=entry.label,
+            path=entry.path,
+            size_bytes=entry.size_bytes,
+            status="ok",
+            integrity="sha256_ok",
+            bundled=entry.bundled,
+            can_download=entry.can_download,
+            can_clean=entry.can_clean,
+            active=entry.active,
+            detail=f"SHA-256 hesaplandı ({digest[:12]}…).",
+            language=entry.language,
+        )
+    if (
+        entry.family == "ema"
+        and entry.status == "ok"
+        and entry.path is not None
+        and ema_sidecar_executable(entry.path).is_file()
+    ):
+        digest = _sha256_file(ema_sidecar_executable(entry.path))
         return VoiceModelEntry(
             id=entry.id,
             family=entry.family,
@@ -1014,9 +1123,14 @@ def download_voice_model(
     whisper_sha256: WhisperShaMap | None = None,
     silero_dir: Path = silero.SILERO_MODEL_DIR,
     dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
+    ema_version: str | None = None,
+    ema_stream_fetcher: StreamFetchFn | None = None,
+    progress: ProgressFn | None = None,
+    cancelled: CancelFn | None = None,
     hf_cache_roots: Sequence[Path] | None = None,
 ) -> VoiceModelEntry:
-    """İndirilebilir Whisper veya Piper ses modelini atomik olarak indirir."""
+    """İndirilebilir Whisper, Piper veya EMA ses modelini atomik olarak indirir."""
     entry = _find_entry(
         entry_id,
         config_path,
@@ -1027,6 +1141,7 @@ def download_voice_model(
         whisper_sha256=whisper_sha256,
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
         hf_cache_roots=hf_cache_roots,
     )
     if entry.bundled:
@@ -1059,6 +1174,15 @@ def download_voice_model(
             json_bytes,
             exp_json,
         )
+    elif entry.family == "ema":
+        install_ema_addon(
+            addon_dir=ema_dir,
+            version=ema_version,
+            url_fetcher=url_fetcher,
+            stream_fetcher=ema_stream_fetcher,
+            progress=progress,
+            cancelled=cancelled,
+        )
     else:
         raise ValueError(f"Bu model türü indirilemez: {entry.family}")
 
@@ -1072,6 +1196,7 @@ def download_voice_model(
         whisper_sha256=whisper_sha256,
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
         hf_cache_roots=hf_cache_roots,
     )
 
@@ -1087,9 +1212,10 @@ def clean_voice_model(
     whisper_sha256: WhisperShaMap | None = None,
     silero_dir: Path = silero.SILERO_MODEL_DIR,
     dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
     hf_cache_roots: Sequence[Path] | None = None,
 ) -> VoiceModelEntry:
-    """Yalnız indirilebilir önbellek/model dosyalarını siler; paket içi/özel yolları korur."""
+    """Yalnız indirilebilir önbellek/model/eklenti dosyalarını siler; özel yolları korur."""
     cache_roots = tuple(hf_cache_roots) if hf_cache_roots is not None else _default_hf_cache_roots()
     entry = _find_entry(
         entry_id,
@@ -1101,6 +1227,7 @@ def clean_voice_model(
         whisper_sha256=whisper_sha256,
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
         hf_cache_roots=cache_roots,
     )
     if entry.bundled:
@@ -1120,6 +1247,8 @@ def clean_voice_model(
         json_sibling = Path(f"{entry.path}.json")
         entry.path.unlink(missing_ok=True)
         json_sibling.unlink(missing_ok=True)
+    elif entry.family == "ema":
+        remove_ema_addon(addon_dir=ema_dir)
     else:
         raise ValueError("Bu model türü temizlenemez.")
 
@@ -1133,5 +1262,6 @@ def clean_voice_model(
         whisper_sha256=whisper_sha256,
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
         hf_cache_roots=cache_roots,
     )

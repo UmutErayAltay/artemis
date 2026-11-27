@@ -30,6 +30,7 @@ from artemis.channels.voice.adapters import (
     EmaSynthesizer,
     PiperSynthesizer,
     SoundDeviceSink,
+    is_ema_available,
 )
 from artemis.channels.voice.cloud_tts import CloudSpeechSynthesizer
 from artemis.config.settings import (
@@ -371,6 +372,13 @@ def validate_preview_request(
         )
     if backend == "edge" and not edge_voice:
         return None, None, None, t("Önce bir Edge ses kimliği seç veya yaz.")
+    if backend == "ema" and not is_ema_available():
+        return (
+            None,
+            None,
+            None,
+            t("EMA ses motoru kurulu değil; Ayarlar > Ses > Modeller ve ölçüm'den indir."),
+        )
 
     piper_model: Path | None = None
     piper_config: Path | None = None

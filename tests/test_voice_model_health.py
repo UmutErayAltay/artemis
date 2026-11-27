@@ -100,11 +100,12 @@ def test_inventory_covers_all_four_families_with_sizes_and_statuses(
         piper_pins={"tr_TR-dfki-medium": (None, None)},
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=tmp_path / "ema",
         hf_cache_roots=(hf_cache,),
     )
     by_id = {e.id: e for e in entries}
 
-    assert {"whisper", "piper", "silero", "dfn3"} == {e.family for e in entries}
+    assert {"whisper", "piper", "silero", "dfn3", "ema"} == {e.family for e in entries}
     assert by_id["silero:vad"].status == "ok"
     assert by_id["silero:vad"].bundled is True
     assert by_id["silero:vad"].can_clean is False
@@ -128,7 +129,7 @@ def test_inventory_covers_all_four_families_with_sizes_and_statuses(
     summary = summarize_health(entries)
     assert summary.ok_count == 4
     assert summary.corrupt_count == 0
-    assert summary.missing_count >= 7
+    assert summary.missing_count >= 8
 
 
 def test_corrupt_sha_and_missing_detection_across_families(tmp_path: Path) -> None:
@@ -357,6 +358,7 @@ def test_widget_offline_operations_bundled_protection_and_demo_mode(
         },
         "silero_dir": silero_dir,
         "dfn3_dir": dfn3_dir,
+        "ema_dir": tmp_path / "ema",
         "hf_cache_roots": (hf_cache,),
     }
     widget = VoiceModelManagerWidget(
@@ -447,6 +449,7 @@ def test_widget_finish_detaches_running_thread(
             piper_models_dir=tmp_path / "models",
             silero_dir=silero_dir,
             dfn3_dir=dfn3_dir,
+            ema_dir=tmp_path / "ema",
             hf_cache_roots=(),
         )
 
@@ -460,6 +463,7 @@ def test_widget_finish_detaches_running_thread(
             piper_models_dir=tmp_path / "models",
             silero_dir=silero_dir,
             dfn3_dir=dfn3_dir,
+            ema_dir=tmp_path / "ema",
             hf_cache_roots=(),
         )
 
@@ -717,6 +721,7 @@ def test_model_op_thread_and_widget_emit_failed_on_httpx_error(
         "piper_models_dir": piper_dir,
         "silero_dir": silero_dir,
         "dfn3_dir": dfn3_dir,
+        "ema_dir": tmp_path / "ema",
         "hf_cache_roots": (),
     }
 

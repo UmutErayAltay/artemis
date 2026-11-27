@@ -855,6 +855,7 @@ class SettingsPanel(QWidget):
             self._populate_stt_choices(
                 voice_settings_section.selected_stt_name(self, settings.voice.stt_model)
             )
+            voice_settings_section.sync_ema_tts_option(self)
             self.applications = dict(settings.applications)
             self._refresh_applications()
             # Yenileme kaydedilmiş değeri gösterir; `quiet` bağ canlı durumu değiştirmez.

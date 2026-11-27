@@ -2,8 +2,13 @@
   "Bozuk": "Corrupt",
   "Doğrula": "Verify",
   "Doğrulama tamamlandı: {corrupt} bozuk model bulundu.": "Verification complete: {corrupt} corrupt model(s) found.",
+  "EMA ses motoru (Türkçe, yerel)": "EMA voice engine (Turkish, local)",
   "Eksik": "Missing",
+  "Etkin · Kurulu.": "Active · Installed.",
   "Konum: yerel diskte yok": "Location: not on local disk",
+  "Kur": "Install",
+  "Kurulu değil (~{mb} MB).": "Not installed (~{mb} MB).",
+  "Kurulu.": "Installed.",
   "Kurulu modellerin SHA-256 ve bütünlük denetimini arka planda çalıştırır.": "Runs SHA-256 and integrity verification for installed models in the background.",
   "Listeden bir ses modeli seç.": "Select a voice model from the list.",
   "Model doğrulanıyor…": "Verifying model…",
@@ -38,5 +43,7 @@
   "{label} indirildi ve hazır.": "{label} downloaded and ready.",
   "{ok}/{total} hazır · Eksik: {missing} · Bozuk: {corrupt} · Disk: {size}": "{ok}/{total} ready · Missing: {missing} · Corrupt: {corrupt} · Disk: {size}",
   "İndirilen model dosyalarını diskten temizler.": "Deletes downloaded model files from disk.",
+  "İndiriliyor: {done} MB": "Downloading: {done} MB",
+  "İndirmeyi iptal et": "Cancel download",
   "İşlem başarısız: {error}": "Operation failed: {error}"
 }

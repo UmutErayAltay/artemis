@@ -1,6 +1,7 @@
 {
   "({skipped} bozuk/uyumsuz dosya atlandı)": "({skipped} corrupt/incompatible files skipped)",
   "Bas-konuş (Push-to-Talk)": "Push-to-Talk",
+  "EMA ses motoru kurulu değil; Ayarlar > Ses > Modeller ve ölçüm'den indir.": "EMA voice engine is not installed; install it from Settings > Voice > Models & metrics.",
   "Bas-konuş için genel kısayol (ör. ctrl+alt+v; boş bırakılırsa kapalı).": "Global shortcut for push-to-talk (e.g. ctrl+alt+v; leave empty to disable).",
   "Bas-konuş kısayolu": "Push-to-talk shortcut",
   "Bas-konuş kısayolu ({text}) başka bir programda kayıtlı.": "Push-to-talk shortcut ({text}) is registered by another application.",

@@ -84,6 +84,8 @@
   "E-posta göndermeye izin ver": "Allow sending emails",
   "EMA (yerel, Türkçe)": "EMA (local, Turkish)",
   "EMA (yerel, Türkçe) · kurulu değil": "EMA (local, Turkish) · not installed",
+  "EMA (yerel, Türkçe) · kurulu değil (Modeller ve ölçüm'den kur)": "EMA (local, Turkish) · not installed (install from Models & metrics)",
+  "EMA ses motorunu Ayarlar > Ses > Modeller ve ölçüm sekmesinden kurabilirsin.": "You can install the EMA voice engine from Settings > Voice > Models & metrics.",
   "Edge (bulut): yanıt metni konuşmaya çevrilmek üzere internete, bir bulut hizmetine gider. Piper ve EMA bu bilgisayarda çalışır, metin dışarı çıkmaz. Ses yeniden başlayınca uygulanır.": "Edge (cloud): response text is sent over the internet to a cloud service for speech synthesis. Piper and EMA run locally on this computer; text never leaves your device. Takes effect when voice restarts.",
   "Edge · Emel (bulut, internet gerekir)": "Edge · Emel (cloud, internet required)",
   "Ekran görüntüsü · görsel model gerekir": "Screenshot · requires vision model",

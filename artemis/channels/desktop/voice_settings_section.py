@@ -18,6 +18,7 @@ from artemis.channels.desktop.provider_workers import ConnectionTest
 from artemis.channels.desktop.settings_io import query_device_snapshot, refresh_device_combo
 from artemis.channels.desktop.thread_shutdown import start_unparented
 from artemis.channels.voice import stt_catalog
+from artemis.channels.voice.adapters import is_ema_available
 from artemis.config.settings import EndpointConfig, Settings, load_settings
 from artemis.i18n import t
 
@@ -479,6 +480,36 @@ def toggle_device_detail(panel: SettingsPanel) -> None:
     panel._set_dirty(was_dirty)
 
 
+def sync_ema_tts_option(
+    panel: SettingsPanel, *, available: bool | None = None
+) -> None:
+    """EMA ses motoru açılır liste öğesini paket/eklenti varlığına göre günceller."""
+    ema_index = panel.tts_combo.findData("ema")
+    if ema_index < 0:
+        return
+    is_avail = is_ema_available() if available is None else available
+    text = (
+        t("EMA (yerel, Türkçe)")
+        if is_avail
+        else t("EMA (yerel, Türkçe) · kurulu değil (Modeller ve ölçüm'den kur)")
+    )
+    tip = (
+        ""
+        if is_avail
+        else t("EMA ses motorunu Ayarlar > Ses > Modeller ve ölçüm sekmesinden kurabilirsin.")
+    )
+    was_blocked = panel.tts_combo.blockSignals(True)
+    try:
+        panel.tts_combo.setItemText(ema_index, text)
+        panel.tts_combo.setItemData(ema_index, tip, Qt.ItemDataRole.ToolTipRole)
+        model = panel.tts_combo.model()
+        item = model.item(ema_index) if hasattr(model, "item") else None
+        if item is not None:
+            item.setEnabled(is_avail)
+    finally:
+        panel.tts_combo.blockSignals(was_blocked)
+
+
 def sync_voice_models_from_manager(
     panel: SettingsPanel,
     _sender: object = None,
@@ -490,6 +521,8 @@ def sync_voice_models_from_manager(
     populate_stt_choices(
         panel, selected_stt if isinstance(selected_stt, str) else None
     )
+
+    sync_ema_tts_option(panel)
 
     current_piper = panel.piper_voice_combo.currentText()
     was_blocked = panel.piper_voice_combo.blockSignals(True)
