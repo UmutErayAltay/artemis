@@ -11,6 +11,7 @@ import httpx
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QLabel,
     QListWidget,
@@ -32,7 +33,7 @@ from artemis.channels.voice.model_health import (
     summarize_health,
     verify_voice_model,
 )
-from artemis.i18n import t
+from artemis.i18n import current_language, t
 
 _DETACHED = DETACHED
 
@@ -129,7 +130,8 @@ class VoiceModelManagerWidget(QFrame):
         self._verify_fn: EntryOpFn = verify_fn or verify_voice_model
         self._download_fn: EntryOpFn = download_fn or download_voice_model
         self._clean_fn: EntryOpFn = clean_fn or clean_voice_model
-        self._entries: list[VoiceModelEntry] = []
+        self._all_entries: list[VoiceModelEntry] = []
+        self._entries: list[VoiceModelEntry] = []  # listede görünenler (satır dizini = satır)
         self._thread: _ModelOpThread | None = None
         self._generation = 0
 
@@ -159,6 +161,12 @@ class VoiceModelManagerWidget(QFrame):
         )
         self.verify_all_button.clicked.connect(self.trigger_verify_all)
         layout.addLayout(button_row(self.refresh_button, self.verify_all_button))
+
+        # Varsayılan liste yalnız uygulama dilindekileri gösterir; tercih yalnız oturumluk.
+        self.show_all_check = QCheckBox(t("Tüm dilleri göster"))
+        self.show_all_check.setAccessibleName(t("Tüm dillerdeki ses modellerini göster"))
+        self.show_all_check.toggled.connect(lambda _on: self.apply_entries(self._all_entries))
+        layout.addWidget(self.show_all_check)
 
         self.model_list = QListWidget()
         self.model_list.setAccessibleName(t("Ses modelleri listesi"))
@@ -223,7 +231,17 @@ class VoiceModelManagerWidget(QFrame):
         return super().sizeHint().expandedTo(self.minimumSizeHint())
 
     def entries(self) -> list[VoiceModelEntry]:
-        return list(self._entries)
+        return list(self._all_entries)
+
+    def _is_visible(self, entry: VoiceModelEntry) -> bool:
+        """Dil eşleşen, dilden bağımsız, kurulu ya da yapılandırılmış modeller her zaman görünür."""
+        return (
+            self.show_all_check.isChecked()
+            or entry.language is None
+            or entry.language == current_language()
+            or entry.status != "missing"
+            or entry.active
+        )
 
     def selected_entry(self) -> VoiceModelEntry | None:
         row = self.model_list.currentRow()
@@ -257,8 +275,9 @@ class VoiceModelManagerWidget(QFrame):
         """Hazır envanter listesini sinyal yaymadan arayüze uygular."""
         current = self.selected_entry()
         selected_id = current.id if current is not None else None
-        self._entries = list(entries)
-        summary = summarize_health(self._entries)
+        self._all_entries = list(entries)
+        self._entries = [e for e in self._all_entries if self._is_visible(e)]
+        summary = summarize_health(self._all_entries)
         self.summary_label.setText(
             t(
                 "{ok}/{total} hazır · Eksik: {missing} · Bozuk: {corrupt} · Disk: {size}"
@@ -324,7 +343,7 @@ class VoiceModelManagerWidget(QFrame):
         busy = self._thread is not None and self._thread.isRunning()
         entry = self.selected_entry()
         self.refresh_button.setEnabled(not busy)
-        self.verify_all_button.setEnabled(not busy and bool(self._entries))
+        self.verify_all_button.setEnabled(not busy and bool(self._all_entries))
         if entry is None:
             self.download_button.setEnabled(False)
             self.verify_button.setEnabled(False)
@@ -383,7 +402,7 @@ class VoiceModelManagerWidget(QFrame):
         return self._start_task(op, t("Ses modelleri taranıyor…"), _work)
 
     def trigger_verify_all(self) -> bool:
-        snapshot = list(self._entries)
+        snapshot = list(self._all_entries)
 
         def _work() -> tuple[list[VoiceModelEntry], str]:
             for entry in snapshot:

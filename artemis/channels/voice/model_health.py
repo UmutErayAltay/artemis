@@ -139,6 +139,8 @@ class VoiceModelEntry:
     can_clean: bool
     active: bool
     detail: str
+    # "tr" / "en" / diğer dil kodu; çok dilli veya dilden bağımsız modelde None.
+    language: str | None = None
 
 
 @dataclass(frozen=True)
@@ -557,6 +559,12 @@ def _check_piper_pair(
     )
 
 
+def _piper_language(voice_id: str) -> str | None:
+    """`tr_TR-...` gibi Piper kimliğinden dil kodunu (`tr`) çıkarır."""
+    match = _PIPER_VOICE_RE.match(voice_id)
+    return match.group("lang_family") if match else None
+
+
 def _piper_entries(
     config_path: Path,
     settings: Settings,
@@ -602,6 +610,7 @@ def _piper_entries(
                     can_clean=False,
                     active=is_active,
                     detail=f"Kurulu değil{size_hint}.",
+                    language=_piper_language(voice_id),
                 )
             )
             continue
@@ -632,6 +641,7 @@ def _piper_entries(
                 can_clean=is_managed,
                 active=is_active,
                 detail=detail,
+                language=_piper_language(voice_id),
             )
         )
     return entries
@@ -897,6 +907,7 @@ def verify_voice_model(
             can_clean=entry.can_clean,
             active=entry.active,
             detail=f"SHA-256 hesaplandı ({digest[:12]}…).",
+            language=entry.language,
         )
     return entry
 
