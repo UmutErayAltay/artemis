@@ -617,10 +617,11 @@ async def run_computer_scenario(
         })
         audit = AuditLog(model_settings.audit_path)
         # ADR 0092: süreler config'ten gelir; yerel modelde istek sınırı yok, bütçe >= 600 sn.
-        provider_timeout, max_minutes = settings.provider_timeout_seconds, 4.0
+        provider_timeout = settings.provider_timeout_seconds
+        max_minutes = settings.computer_use.max_minutes
         if is_local_model(settings.models[alias], settings.endpoints):
-            provider_timeout = max(provider_timeout, LOCAL_MIN_SECONDS)
-            max_minutes = LOCAL_MIN_SECONDS / 60
+            max_minutes = max(max_minutes, LOCAL_MIN_SECONDS / 60)
+            provider_timeout = max(provider_timeout, max_minutes * 60)
         session = ComputerSession(
             provider=ProviderRouter(model_settings, audit),
             backend=SimBackend(app),

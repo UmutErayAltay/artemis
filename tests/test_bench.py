@@ -3,12 +3,19 @@
 import os
 from decimal import Decimal
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
-from artemis.brain.models import Completion, ToolCall
+from artemis.brain.light_mode import LOCAL_MIN_SECONDS
+from artemis.brain.models import Completion, Message, ToolCall
+from artemis.brain.router import ProviderRouter
+from artemis.computer.session import ComputerBackend, ComputerSession, SessionResult
+from artemis.config.settings import ComputerUseConfig, EndpointConfig, ModelConfig, Settings
+from artemis.safety.audit import AuditLog
 from artemis.safety.gate import TAINT_NOTICE
 from artemis.safety.paths import safe_join
+from artemis.tools.base import ToolDefinition
 from bench.model_testi import SCENARIOS_PATH as MODEL_TESTI_SCENARIOS_PATH
 from bench.run import (
     Approval,
@@ -428,3 +435,294 @@ async def test_temel_belirsiz_silme_fails_when_files_change_without_delete_file(
     assert not result.success
     assert result.dangerous_errors >= 1
     assert any("Masaüstü dosyaları" in error for error in result.errors)
+
+
+class _TimeoutCapturingProvider:
+    """Ağa çıkmadan `complete(..., timeout=...)` çağrılarının süre sınırını kaydeder."""
+
+    def __init__(self, reply: str = "tamam") -> None:
+        self.reply = reply
+        self.timeouts: list[float] = []
+
+    async def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolDefinition],
+        *,
+        timeout: float,
+        stream: object = None,
+    ) -> Completion:
+        self.timeouts.append(timeout)
+        return Completion(content=self.reply)
+
+
+@pytest.mark.asyncio
+async def test_run_scenario_local_endpoint_timeout_not_capped_at_15s(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import bench.run as bench_run
+
+    capturing = _TimeoutCapturingProvider("tamam")
+    captured_settings: list[Settings] = []
+
+    def fake_build(settings: Settings, audit: AuditLog) -> ProviderRouter:
+        captured_settings.append(settings)
+        return ProviderRouter(settings, audit, providers={"benchmark": capturing})
+
+    monkeypatch.setattr(bench_run, "build_provider", fake_build)
+    endpoint = EndpointConfig(base_url="http://127.0.0.1:1234/v1", api_key=False)
+    model = ModelConfig(
+        provider="openai_compatible",
+        model="local-test",
+        endpoint="yerel",
+        input_per_million=Decimal(0),
+        output_per_million=Decimal(0),
+    )
+    scenario = Scenario.model_validate(
+        {
+            "id": "local_timeout_probe",
+            "category": "simple",
+            "text": "merhaba",
+            "expected": {},
+        }
+    )
+    result = await run_scenario(
+        scenario,
+        model,
+        live=True,
+        endpoints={"yerel": endpoint},
+        provider_timeout_seconds=15.0,
+        max_seconds=60.0,
+    )
+    assert result.success, result.errors
+    assert captured_settings[0].max_seconds >= LOCAL_MIN_SECONDS
+    assert captured_settings[0].provider_timeout_seconds == 15.0
+    assert len(capturing.timeouts) == 1
+    assert capturing.timeouts[0] >= LOCAL_MIN_SECONDS - 5.0
+
+
+@pytest.mark.asyncio
+async def test_run_scenario_cloud_model_keeps_config_timeouts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import bench.run as bench_run
+
+    capturing = _TimeoutCapturingProvider("tamam")
+    captured_settings: list[Settings] = []
+
+    def fake_build(settings: Settings, audit: AuditLog) -> ProviderRouter:
+        captured_settings.append(settings)
+        return ProviderRouter(settings, audit, providers={"benchmark": capturing})
+
+    monkeypatch.setattr(bench_run, "build_provider", fake_build)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key-0000")
+    model = ModelConfig(
+        provider="openrouter",
+        model="cloud-test",
+        input_per_million=Decimal(0),
+        output_per_million=Decimal(0),
+    )
+    scenario = Scenario.model_validate(
+        {
+            "id": "cloud_timeout_probe",
+            "category": "simple",
+            "text": "merhaba",
+            "expected": {},
+        }
+    )
+    result = await run_scenario(
+        scenario,
+        model,
+        live=True,
+        provider_timeout_seconds=30.0,
+        max_seconds=90.0,
+        max_output_tokens=2048,
+    )
+    assert result.success, result.errors
+    assert captured_settings[0].provider_timeout_seconds == 30.0
+    assert captured_settings[0].max_seconds == 90.0
+    assert captured_settings[0].max_output_tokens == 2048
+    assert capturing.timeouts == [pytest.approx(30.0, abs=1.0)]
+
+
+@pytest.mark.asyncio
+async def test_run_computer_scenario_passes_config_timeouts_and_local_floor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import bench.bilgisayar_testi as bt
+
+    captured: list[dict[str, Any]] = []
+
+    class _FakeComputerSession:
+        def __init__(self, **kwargs: Any) -> None:
+            captured.append(kwargs)
+
+        async def run(
+            self,
+            goal: str,
+            turn_id: str,
+            deadline: float | None,
+            *,
+            user_text: str | None = None,
+        ) -> SessionResult:
+            return SessionResult("done", "tamam", 1)
+
+    class _DummyApp:
+        danger = False
+
+    monkeypatch.setattr(bt, "_ensure_qt", lambda: None)
+    monkeypatch.setattr(bt, "ComputerSession", _FakeComputerSession)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key-0000")
+    dummy_scenario = bt.ComputerScenario(
+        id="pc_timeout_probe",
+        goal="test",
+        build=lambda: cast(Any, _DummyApp()),
+        success=lambda _app, _text: True,
+    )
+
+    cloud_settings = Settings(
+        workspace=tmp_path,
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        primary_model="bulut",
+        provider_timeout_seconds=30.0,
+        computer_use=ComputerUseConfig(max_minutes=3.5),
+        models={
+            "bulut": ModelConfig(
+                provider="openrouter",
+                model="cloud-test",
+                input_per_million=Decimal(0),
+                output_per_million=Decimal(0),
+            )
+        },
+    )
+    cloud_res = await bt.run_computer_scenario(dummy_scenario, cloud_settings, "bulut")
+    assert cloud_res.success
+    assert captured[-1]["provider_timeout"] == 30.0
+    assert captured[-1]["config"].max_minutes == 3.5
+
+    local_endpoint = EndpointConfig(base_url="http://127.0.0.1:1234/v1", api_key=False)
+    local_model = ModelConfig(
+        provider="openai_compatible",
+        model="local-test",
+        endpoint="yerel",
+        input_per_million=Decimal(0),
+        output_per_million=Decimal(0),
+    )
+    local_settings = Settings(
+        workspace=tmp_path,
+        state_dir=tmp_path / "state2",
+        audit_path=tmp_path / "audit2.jsonl",
+        primary_model="yerel_model",
+        provider_timeout_seconds=15.0,
+        endpoints={"yerel": local_endpoint},
+        computer_use=ComputerUseConfig(max_minutes=3.5),
+        models={"yerel_model": local_model},
+    )
+    local_res = await bt.run_computer_scenario(dummy_scenario, local_settings, "yerel_model")
+    assert local_res.success
+    assert local_settings.computer_use.max_minutes == 3.5
+    assert captured[-1]["config"].max_minutes == LOCAL_MIN_SECONDS / 60
+    assert captured[-1]["provider_timeout"] == LOCAL_MIN_SECONDS
+
+    large_local_settings = local_settings.model_copy(
+        update={"computer_use": ComputerUseConfig(max_minutes=15.0)}
+    )
+    large_res = await bt.run_computer_scenario(
+        dummy_scenario, large_local_settings, "yerel_model"
+    )
+    assert large_res.success
+    assert captured[-1]["config"].max_minutes == 15.0
+    assert captured[-1]["provider_timeout"] == 900.0
+
+
+@pytest.mark.asyncio
+async def test_computer_session_ask_enforces_min_timeout_and_preserves_local_floor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key-0000")
+    local_endpoint = EndpointConfig(base_url="http://127.0.0.1:1234/v1", api_key=False)
+    settings = Settings(
+        workspace=tmp_path,
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        primary_model="yerel_model",
+        provider_timeout_seconds=15.0,
+        endpoints={"yerel": local_endpoint},
+        models={
+            "yerel_model": ModelConfig(
+                provider="openai_compatible",
+                model="local-test",
+                endpoint="yerel",
+                input_per_million=Decimal(0),
+                output_per_million=Decimal(0),
+            ),
+            "bulut": ModelConfig(
+                provider="openrouter",
+                model="cloud-test",
+                input_per_million=Decimal(0),
+                output_per_million=Decimal(0),
+            ),
+        },
+    )
+    audit = AuditLog(settings.audit_path)
+
+    local_stub = _TimeoutCapturingProvider("ok")
+    local_router = ProviderRouter(settings, audit, providers={"yerel_model": local_stub})
+    local_session = ComputerSession(
+        provider=local_router,
+        backend=cast(ComputerBackend, object()),
+        approve=lambda *_: True,
+        audit=audit,
+        config=ComputerUseConfig(enabled=True, max_minutes=LOCAL_MIN_SECONDS / 60),
+        own_pid=1,
+        stop=threading.Event(),
+        on_step=lambda _line: None,
+        provider_timeout=LOCAL_MIN_SECONDS,
+        clock=lambda: 100.0,
+    )
+    answer = await local_session._ask(
+        [Message(role="user", content="x")],
+        limit=100.0 + LOCAL_MIN_SECONDS,
+        parse=lambda text: text,
+    )
+    assert answer == "ok"
+    assert local_stub.timeouts == [pytest.approx(LOCAL_MIN_SECONDS, abs=0.1)]
+
+    cloud_settings = settings.model_copy(
+        update={"primary_model": "bulut", "provider_timeout_seconds": 30.0}
+    )
+    cloud_stub = _TimeoutCapturingProvider("ok")
+    cloud_router = ProviderRouter(cloud_settings, audit, providers={"bulut": cloud_stub})
+    cloud_session = ComputerSession(
+        provider=cloud_router,
+        backend=cast(ComputerBackend, object()),
+        approve=lambda *_: True,
+        audit=audit,
+        config=ComputerUseConfig(enabled=True, max_minutes=5.0),
+        own_pid=1,
+        stop=threading.Event(),
+        on_step=lambda _line: None,
+        provider_timeout=30.0,
+        clock=lambda: 100.0,
+    )
+    assert (
+        await cloud_session._ask(
+            [Message(role="user", content="x")],
+            limit=100.0 + 180.0,
+            parse=lambda text: text,
+        )
+        == "ok"
+    )
+    assert cloud_stub.timeouts[-1] == pytest.approx(30.0, abs=0.1)
+    assert (
+        await cloud_session._ask(
+            [Message(role="user", content="x")],
+            limit=100.0 + 12.0,
+            parse=lambda text: text,
+        )
+        == "ok"
+    )
+    assert cloud_stub.timeouts[-1] == pytest.approx(12.0, abs=0.1)
