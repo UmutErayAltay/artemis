@@ -125,6 +125,12 @@ def move_verified(source: Path, destination: Path) -> ToolResult:
     """Hedefin üstüne yazmaz; taşıma sonrası iki konumu da denetler."""
     if not source.is_file():
         raise ValueError("Kaynak normal bir dosya olmalı.")
+    if not destination.parent.is_dir():
+        return ToolResult(
+            message=t(
+                "Hedef klasör yok; önce create_directory ile oluştur, sonra tekrar dene."
+            )
+        )
     if destination.exists() or destination.is_symlink():
         raise ValueError("Hedef zaten var; üzerine yazılmadı.")
     source.rename(destination)
@@ -240,6 +246,12 @@ class CreateFile(BaseTool):
         args = cast(CreateArguments, arguments)
         try:
             path = safe_join(context.workspace, args.path, allow_symlinks=False)
+            if not path.parent.is_dir():
+                return ToolResult(
+                    message=t(
+                        "Hedef klasör yok; önce create_directory ile oluştur, sonra tekrar dene."
+                    )
+                )
             with path.open("x", encoding="utf-8", newline="") as stream:
                 stream.write(args.content)
             if path.read_bytes() != args.content.encode("utf-8"):
@@ -397,17 +409,24 @@ class MoveFiles(BaseTool):
         )
 
 
+def _clean_dir(directory: str) -> str:
+    """Yalnız boş dize çalışma kökünü gösterir; baştaki eğik çizgi asla silinmez."""
+    if directory == "" or directory.startswith(("/", "\\")):
+        return directory
+    trimmed = directory.rstrip("/\\")
+    return trimmed if trimmed else directory
+
+
 def _rel(directory: str) -> str:
     """Klasör önekini ('' ya da 'a/b/') dosya adına eklemek için."""
-    directory = directory.strip().replace("\\", "/").strip("/")
-    return f"{directory}/" if directory else ""
+    cleaned = _clean_dir(directory)
+    return cleaned.replace("\\", "/") + "/" if cleaned else ""
 
 
 def _dir_of(context: ToolContext, directory: str) -> Path:
-    rel = _rel(directory)
-    if not rel:
+    if directory == "":
         return context.workspace.resolve()
-    return safe_join(context.workspace, rel.rstrip("/"), allow_symlinks=False)
+    return safe_join(context.workspace, _clean_dir(directory), allow_symlinks=False)
 
 
 def _row(name: str, status: str, message: str) -> dict[str, Any]:
