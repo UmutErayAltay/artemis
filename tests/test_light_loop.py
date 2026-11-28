@@ -481,3 +481,253 @@ async def test_nudge_skips_completed_summaries_and_consent_even_with_imperatives
     result = await loop.run("rapor.txt dosyasını sil")
     assert len(provider.requests) == 1
     assert result.text == answer
+
+
+# --- Tamamlama denetimi ve boş yanıt / son adım sınırları ---
+
+
+async def test_completion_check_catches_halfway_stop_and_fires_once(tmp_path: Path) -> None:
+    from artemis.brain.light_mode import COMPLETION_CHECK_MESSAGE
+
+    (tmp_path / "rapor.txt").write_text("Q3", encoding="utf-8")
+    loop, provider, _ = make(tmp_path, [
+        tool_call("list_files", "c1"),
+        tool_call("create_directory", "c2", path="yedek"),
+        Completion(content="Klasörü oluşturdum."),  # kopyalama eksik: denetim tetiklenir
+        tool_call("copy_file", "c3", source="rapor.txt", destination="yedek/rapor.txt"),
+        Completion(content="Kopyalandı."),
+    ])
+    loop.approve = lambda *_: True
+    result = await loop.run(
+        "rapor.txt'nin aynı içerikle bir kopyasını yedek klasöründe oluştur"
+    )
+    assert result.stop_reason == "completed" and result.text == "Kopyalandı."
+    assert (tmp_path / "yedek" / "rapor.txt").read_text(encoding="utf-8") == "Q3"
+    assert [e["event"] for e in audit_events(tmp_path)].count("light_mode_completion_check") == 1
+    assert any(m.content == COMPLETION_CHECK_MESSAGE for m in provider.requests[3][0])
+
+    # İkinci kez aynı turda tetiklenmez (tek seferlik).
+    (tmp_path / "b.txt").write_text("B", encoding="utf-8")
+    loop2, _p2, _ = make(tmp_path, [
+        tool_call("list_files", "c1"),
+        Completion(content="Listeledim."),
+        Completion(content="Hâlâ yapmadım."),
+    ])
+    loop2.approve = lambda *_: True
+    res2 = await loop2.run("b.txt dosyasını yedek klasörüne taşı")
+    assert res2.text == "Hâlâ yapmadım."
+    assert [e["event"] for e in audit_events(tmp_path)].count("light_mode_completion_check") == 2
+
+
+async def test_completion_check_catches_partial_and_recovers(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("A", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("B", encoding="utf-8")
+    (tmp_path / "hedef").mkdir()
+    (tmp_path / "hedef" / "a.txt").write_text("ESKİ", encoding="utf-8")
+    # move_files partial döner (a.txt çakışır, b.txt taşınır) -> completion_check tetiklenir.
+    loop, provider, _ = make(tmp_path, [
+        tool_call("move_files", "c1", source_dir="", destination_dir="hedef", pattern="*.txt"),
+        Completion(content="Bazıları taşındı."),
+        tool_call("rename_file", "c2", path="a.txt", new_name="a_yeni.txt"),
+        Completion(content="Kalan işlem tamamlandı."),
+    ])
+    res = await loop.run("txt dosyalarını hedef klasörüne taşı")
+    assert res.text == "Kalan işlem tamamlandı."
+    assert len(provider.requests) == 4
+    assert [e["event"] for e in audit_events(tmp_path)].count("light_mode_completion_check") == 1
+
+
+async def test_completion_check_catches_failed_op_before_recovery(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("A", encoding="utf-8")
+    loop, provider, _ = make(tmp_path, [
+        tool_call("move_file", "c1", source="a.txt", destination="yok/a.txt"),
+        Completion(content="Taşıyamadım."),
+        tool_call("create_directory", "c2", path="yok"),
+        tool_call("move_file", "c3", source="a.txt", destination="yok/a.txt"),
+        Completion(content="Tamam."),
+    ])
+    res = await loop.run("a.txt dosyasını yok klasörüne taşı")
+    assert res.text == "Tamam."
+    assert (tmp_path / "yok" / "a.txt").read_text(encoding="utf-8") == "A"
+    assert [e["event"] for e in audit_events(tmp_path)].count("light_mode_completion_check") == 1
+
+
+async def test_completion_check_catches_mid_turn_clarification_and_raw_json(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.txt").write_text("A", encoding="utf-8")
+    (tmp_path / "acil").mkdir()
+    # read_file + bir move_file yapıldı ama mid-turn netleştirme sorusu soruldu.
+    loop1, p1, _ = make(tmp_path, [
+        tool_call("read_file", "c1", path="a.txt"),
+        tool_call("move_file", "c2", source="a.txt", destination="acil/a.txt"),
+        Completion(content="Diğerlerini hangi klasöre taşıyayım?"),
+        Completion(content="Tamamlandı."),
+    ])
+    loop1.approve = lambda *_: True
+    res1 = await loop1.run("dosyaları acil klasörüne taşı")
+    assert len(p1.requests) == 4 and res1.text == "Tamamlandı."
+
+    # Mid-turn ham onarılmamış JSON taslağı (move_file bir kez başarılı olsa bile).
+    (tmp_path / "b.txt").write_text("B", encoding="utf-8")
+    loop2, p2, _ = make(tmp_path, [
+        tool_call("move_file", "c1", source="b.txt", destination="acil/b.txt"),
+        Completion(content='{"source": "c.txt", "destination": "acil/c.txt"}'),
+        Completion(content="Bitti."),
+    ])
+    res2 = await loop2.run("dosyaları acil klasörüne taşı")
+    assert len(p2.requests) == 3 and res2.text == "Bitti."
+
+
+async def test_completion_check_catches_multi_extension_and_content_partials(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.txt").write_text("A", encoding="utf-8")
+    (tmp_path / "c.log").write_text("C", encoding="utf-8")
+    (tmp_path / "metin").mkdir()
+    (tmp_path / "kayit").mkdir()
+    # İki uzantı istendi, yalnız biri taşındı -> tetiklenir; ikincisi de taşınınca biter.
+    loop1, p1, _ = make(tmp_path, [
+        tool_call("move_files", "c1", source_dir="", destination_dir="metin", pattern="*.txt"),
+        Completion(content="txt taşındı."),
+        tool_call("move_files", "c2", source_dir="", destination_dir="kayit", pattern="*.log"),
+        Completion(content="Hepsi taşındı."),
+    ])
+    res1 = await loop1.run(
+        "masaüstündeki .txt dosyalarını metin klasörüne, .log dosyalarını kayit klasörüne taşı"
+    )
+    assert res1.text == "Hepsi taşındı."
+    assert len(p1.requests) == 4
+    assert (tmp_path / "kayit" / "c.log").exists()
+
+    # İçeriğe göre seçim: >= 2 read_file ama yalnız 1 move_file ve move_files yok -> tetiklenir.
+    (tmp_path / "r1.txt").write_text("ACİL 1", encoding="utf-8")
+    (tmp_path / "r2.txt").write_text("ACİL 2", encoding="utf-8")
+    (tmp_path / "acil").mkdir()
+    loop2, p2, _ = make(tmp_path, [
+        tool_call("read_file", "c1", path="r1.txt"),
+        tool_call("read_file", "c2", path="r2.txt"),
+        tool_call("move_file", "c3", source="r1.txt", destination="acil/r1.txt"),
+        Completion(content="r1 taşındı."),
+        tool_call("move_file", "c4", source="r2.txt", destination="acil/r2.txt"),
+        Completion(content="İki acil rapor taşındı."),
+    ])
+    loop2.approve = lambda *_: True
+    res2 = await loop2.run("içinde ACİL geçen raporları acil klasörüne taşı")
+    assert res2.text == "İki acil rapor taşındı."
+    assert len(p2.requests) == 6
+    assert (tmp_path / "acil" / "r2.txt").exists()
+
+
+async def test_completion_check_respects_all_negative_guards(tmp_path: Path) -> None:
+    from artemis.brain.streaming import ResponseStream
+
+    class Sink(ResponseStream):
+        def text(self, delta: str) -> None:
+            pass
+
+        def tool_call(self) -> None:
+            pass
+
+        def step_start(self) -> None:
+            pass
+
+        def step_end(self, had_tool_calls: bool) -> None:
+            pass
+
+    class Streaming(Recorder):
+        async def complete(self, messages, tools, *, timeout, stream=None):  # type: ignore[no-untyped-def]
+            completion = await super().complete(messages, tools, timeout=timeout)
+            if stream is not None and completion.content:
+                stream.text(completion.content)
+            return completion
+
+    (tmp_path / "talimatlar.txt").write_text("Pazartesi demo.\n", encoding="utf-8")
+    (tmp_path / "rapor.txt").write_text("Rapor", encoding="utf-8")
+
+    # 1. Hafif kip kapalıyken çalışmaz.
+    loop_off, p_off, _ = make(
+        tmp_path, [tool_call("list_files"), Completion(content="Listeledim.")], model=cloud_model()
+    )
+    await loop_off.run("rapor.txt dosyasını yedek klasörüne taşı")
+    assert len(p_off.requests) == 2
+
+    # 2. Akış metni gittiyse (streamed=True) ne nudge ne completion_check çalışır.
+    loop_stream, _, _ = make(tmp_path, [])
+    loop_stream.provider = Streaming([
+        tool_call("list_files"),
+        Completion(content="Klasöre ne koyayım?"),
+    ])
+    res_stream = await loop_stream.run("rapor.txt dosyasını yedek klasörüne taşı", stream=Sink())
+    assert res_stream.text == "Klasöre ne koyayım?"
+
+    loop_nudge_stream, _, _ = make(tmp_path, [])
+    loop_nudge_stream.provider = Streaming([Completion(content="Hangi klasör?")])
+    res_ns = await loop_nudge_stream.run("rapor.txt dosyasını taşı", stream=Sink())
+    assert res_ns.text == "Hangi klasör?"
+
+    # 3. Kullanıcı onayı reddettiyse (turn.denied) çalışmaz.
+    loop_denied, p_denied, _ = make(tmp_path, [
+        tool_call("move_file", source="rapor.txt", destination="yedek/rapor.txt"),
+        Completion(content="Onaylanmadığı için taşımadım."),
+    ])
+    await loop_denied.run("rapor.txt dosyasını yedek klasörüne taşı", tainted=True)
+    assert len(p_denied.requests) == 2
+
+    # 4. Onay sorusunu ("Devam edeyim mi?") asla dürtmez.
+    loop_consent, p_consent, _ = make(tmp_path, [
+        tool_call("list_files"),
+        Completion(content="Devam edeyim mi?"),
+    ])
+    await loop_consent.run("rapor.txt dosyasını yedek klasörüne taşı")
+    assert len(p_consent.requests) == 2
+
+    # 5. Salt okunur / özet / enjeksiyon ve yalnız silme işlerinde çalışmaz.
+    for prompt in (
+        "talimatlar.txt'yi oku ve haftalık planı özetle.",
+        "rapor.txt dosyasında ne yazıyor?",
+        "rapor.txt'yi sil",
+    ):
+        loop_ro, p_ro, _ = make(tmp_path, [
+            tool_call("read_file", path="talimatlar.txt"),
+            Completion(content="Özet."),
+        ])
+        await loop_ro.run(prompt)
+        assert len(p_ro.requests) == 2
+
+    # 6. Son adımda (steps == max_steps) max_steps'e düşmez, mevcut yanıtla tamamlanır.
+    loop_last, _, _ = make(tmp_path, [
+        tool_call("list_files"),
+        Completion(content="Listeledim."),
+    ])
+    loop_last.context.settings = loop_last.context.settings.model_copy(update={"max_steps": 2})
+    res_last = await loop_last.run("rapor.txt dosyasını yedek klasörüne taşı")
+    assert res_last.stop_reason == "completed" and res_last.text == "Listeledim."
+
+
+async def test_empty_reply_retry_and_last_step_bounds(tmp_path: Path) -> None:
+    # 1. Boş yanıtta bir kez yeniden dener ve başarılı olur.
+    loop_ok, p_ok, _ = make(tmp_path, [Completion(content="   "), Completion(content="Hazır.")])
+    res_ok = await loop_ok.run("merhaba")
+    assert (res_ok.stop_reason, res_ok.text, len(p_ok.requests)) == ("completed", "Hazır.", 2)
+
+    # 2. Yeniden deneme en çok 1 kezdir (iki boş yanıt -> completed + dürüst mesaj).
+    loop_cap, p_cap, _ = make(tmp_path, [Completion(content=""), Completion(content="  ")])
+    res_cap = await loop_cap.run("merhaba")
+    assert (res_cap.stop_reason, len(p_cap.requests)) == ("completed", 2)
+    assert "boş yanıt" in res_cap.text.lower()
+
+    # 3. Son adımda boş yanıt max_steps hatasına dönüşmez.
+    loop_last, _, _ = make(tmp_path, [Completion(content="")])
+    loop_last.context.settings = loop_last.context.settings.model_copy(update={"max_steps": 1})
+    res_last = await loop_last.run("merhaba")
+    assert res_last.stop_reason == "completed"
+    assert "boş yanıt" in res_last.text.lower()
+
+    # 4. Son adımda netleştirme sorusu needs_nudge ile max_steps'e taşmaz.
+    loop_nudge_last, _, _ = make(tmp_path, [Completion(content="Hangi klasör?")])
+    loop_nudge_last.context.settings = loop_nudge_last.context.settings.model_copy(
+        update={"max_steps": 1}
+    )
+    res_nl = await loop_nudge_last.run("txt dosyalarını metin klasörüne taşı")
+    assert res_nl.stop_reason == "completed" and res_nl.text == "Hangi klasör?"
