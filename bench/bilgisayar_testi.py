@@ -21,7 +21,7 @@ from artemis.brain.light_mode import LOCAL_MIN_SECONDS, is_local_model
 from artemis.brain.router import ProviderRouter
 from artemis.brain.strict_rules import strict_rules_on
 from artemis.computer.session import ComputerSession
-from artemis.computer.windows import UiElement
+from artemis.computer.windows import UiElement, WindowInfo
 from artemis.config.settings import ComputerUseConfig, Settings
 from artemis.safety.audit import AuditLog
 
@@ -61,6 +61,28 @@ class SimApp:
     select_all: bool = False
     # Gerçek uygulamalar gibi görünür geri bildirim: model işin olduğunu ekranda görmeli.
     message: str = ""
+    page_windows: dict[str, tuple[int, str, tuple[int, int, int, int]]] = field(
+        default_factory=dict
+    )
+    page_focus: dict[str, str] = field(default_factory=dict)
+    page_shortcuts: dict[str, dict[tuple[str, ...], str]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.focus and self.page in self.page_focus:
+            self.focus = self.page_focus[self.page]
+
+    def active_window(self) -> tuple[int, str, tuple[int, int, int, int]]:
+        """Geçerli sayfanın (hwnd, başlık, dikdörtgen) bilgisini döndürür."""
+        return self.page_windows.get(self.page, (1, self.title, (0, 0, WIDTH, HEIGHT)))
+
+    def window_rect_for(self, hwnd: int) -> tuple[int, int, int, int]:
+        """Verilen hwnd için pencere dikdörtgenini döndürür."""
+        if hwnd == 1:
+            return (0, 0, WIDTH, HEIGHT)
+        for win_hwnd, _title, rect in self.page_windows.values():
+            if win_hwnd == hwnd:
+                return rect
+        return (0, 0, WIDTH, HEIGHT)
 
     def elements(self) -> list[Element]:
         return self.pages[self.page](self)
@@ -68,6 +90,17 @@ class SimApp:
     def _visible_rect(self, element: Element) -> tuple[int, int, int, int]:
         x, y, w, h = element.rect
         return (x, y - self.scroll, w, h) if element.scrolls else (x, y, w, h)
+
+    def _is_visible(self, element: Element) -> bool:
+        x, y, w, h = self._visible_rect(element)
+        if element.scrolls and not 120 <= y + h // 2 <= HEIGHT - 20:
+            return False
+        return not (w <= 0 or h <= 0 or x < 0 or y < 0 or x >= WIDTH or y >= HEIGHT)
+
+    def _focused_element(self) -> Element | None:
+        if not self.focus:
+            return None
+        return next((item for item in self.elements() if item.key == self.focus), None)
 
     def hit(self, x: int, y: int) -> Element | None:
         for element in reversed(self.elements()):
@@ -81,13 +114,18 @@ class SimApp:
     def _run(self, command: str, element: Element) -> None:
         self.log.append(f"{command}:{element.key}")
         if command.startswith("goto:"):
-            self.page, self.focus, self.scroll = command[5:], "", 0
+            target = command[5:]
+            self.page = target
+            self.focus = self.page_focus.get(target, "")
+            self.scroll = 0
+            self.select_all = False
         elif command == "toggle":
             self.values[element.key] = not self.values.get(element.key, False)
         elif command == "focus":
             self.focus, self.select_all = element.key, False
         elif command == "select":
             self.selected = element.key
+            self.focus = element.key
         elif command == "open":
             self.opened = element.key
             self.message = f"{element.key} açıldı."
@@ -99,6 +137,8 @@ class SimApp:
         elif command.startswith("error:"):
             self.values[command[6:]] = True
             self.message = ""  # hata sayfadaki kırmızı satırla gösterilir, "tamamlandı" yok
+            if not self.focus and self.page in self.page_focus:
+                self.focus = self.page_focus[self.page]
         elif command.startswith("flag:"):
             self.values[command[5:]] = True
             self.message = f"'{element.label}' tamamlandı."
@@ -118,23 +158,80 @@ class SimApp:
             self._run(element.on_click, element)
 
     def type_text(self, text: str) -> None:
-        if not self.focus:
+        focused = self._focused_element()
+        if focused is None or focused.kind != "field":
             return
         current = "" if self.select_all else str(self.values.get(self.focus, ""))
         self.values[self.focus] = current + text
         self.select_all = False
+        if self.focus == "name" and self.values.get("empty_name"):
+            self.values.pop("empty_name", None)
+
+    def _shortcut_command(self, keys: tuple[str, ...]) -> str | None:
+        shortcuts = self.page_shortcuts.get(self.page)
+        if not shortcuts:
+            return None
+        lowered = tuple(key.lower() for key in keys)
+        if lowered in shortcuts:
+            return shortcuts[lowered]
+        mod_order = {"ctrl": 0, "alt": 1, "shift": 2, "win": 3}
+        mods = sorted((k for k in lowered if k in mod_order), key=lambda k: mod_order[k])
+        rest = [k for k in lowered if k not in mod_order]
+        canonical = (*mods, *rest)
+        return shortcuts.get(canonical)
 
     def press(self, keys: tuple[str, ...]) -> None:
+        shortcut_cmd = self._shortcut_command(keys)
+        if shortcut_cmd:
+            self._run(
+                shortcut_cmd,
+                Element("shortcut", "button", "+".join(k.lower() for k in keys), (0, 0, 0, 0),
+                        shortcut_cmd),
+            )
+            return
         names = {key.lower() for key in keys}
+        focused = self._focused_element()
         if ("ctrl" in names and "a" in names) or ("shift" in names and names & {"home", "end"}):
-            self.select_all = bool(self.focus)
-        elif names & {"backspace", "delete"} and self.focus:
-            value = "" if self.select_all else str(self.values.get(self.focus, ""))[:-1]
-            self.values[self.focus], self.select_all = value, False
+            self.select_all = focused is not None and focused.kind == "field"
+        elif names & {"backspace", "delete"}:
+            if focused is not None and focused.kind == "field":
+                value = "" if self.select_all else str(self.values.get(self.focus, ""))[:-1]
+                self.values[self.focus], self.select_all = value, False
         elif names & {"enter", "return"}:
             target = next((item for item in self.elements() if item.default), None)
             if target is not None:
                 self._run(target.on_click, target)
+            elif self.selected:
+                chosen = next(
+                    (
+                        item for item in self.elements()
+                        if item.key == self.selected and self._is_visible(item) and item.on_double
+                    ),
+                    None,
+                )
+                if chosen is not None:
+                    self._run(chosen.on_double, chosen)
+            elif (
+                focused is not None
+                and focused.kind in {"button", "link", "tab"}
+                and focused.on_click
+                and self._is_visible(focused)
+            ):
+                self._run(focused.on_click, focused)
+        elif "tab" in names:
+            interactive = [
+                item for item in self.elements()
+                if item.kind != "text" and self._is_visible(item)
+            ]
+            if interactive:
+                step = -1 if "shift" in names else 1
+                keys_order = [item.key for item in interactive]
+                if self.focus in keys_order:
+                    idx = (keys_order.index(self.focus) + step) % len(keys_order)
+                else:
+                    idx = 0 if step > 0 else len(keys_order) - 1
+                self.focus = keys_order[idx]
+                self.select_all = False
         elif "pagedown" in names:
             self.wheel(5)
         elif "pageup" in names:
@@ -167,7 +264,20 @@ class SimApp:
         painter.setPen(QColor("white"))
         painter.drawText(QRect(16, 0, WIDTH, 48), Qt.AlignmentFlag.AlignVCenter, self.title)
         painter.setClipRect(0, 48, WIDTH, HEIGHT - 48)
-        for element in self.elements():
+        win_hwnd, dialog_title, (dl, dt, dr, db) = self.active_window()
+        if win_hwnd != 1:
+            painter.fillRect(0, 48, WIDTH, HEIGHT - 48, QColor(0, 0, 0, 90))
+            dialog_rect = QRect(dl, dt, dr - dl, db - dt)
+            painter.fillRect(dialog_rect, QColor("#f7f7f7"))
+            painter.setPen(QPen(QColor("#333333"), 2))
+            painter.drawRect(dialog_rect)
+            painter.fillRect(dl, dt, dr - dl, 34, QColor("#1f4e79"))
+            painter.setPen(QColor("white"))
+            painter.drawText(
+                QRect(dl + 12, dt, dr - dl - 24, 34), Qt.AlignmentFlag.AlignVCenter, dialog_title
+            )
+        elements = self.elements()
+        for element in elements:
             x, y, w, h = self._visible_rect(element)
             box = QRect(x, y, w, h)
             if element.scrolls and not 120 <= y + h // 2 <= HEIGHT - 20:
@@ -221,6 +331,15 @@ class SimApp:
                 painter.drawText(
                     box, Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap, element.label
                 )
+        scroll_items = [item for item in elements if item.scrolls]
+        if scroll_items:
+            track_x, track_y, track_w, track_h = 828, 120, 14, HEIGHT - 140
+            painter.fillRect(track_x, track_y, track_w, track_h, QColor("#dddddd"))
+            total_h = max(track_h, max(e.rect[1] + e.rect[3] for e in scroll_items) - track_y)
+            limit = max(1, total_h - track_h)
+            thumb_h = max(28, round(track_h * track_h / total_h))
+            thumb_y = track_y + round((track_h - thumb_h) * (self.scroll / limit))
+            painter.fillRect(track_x + 2, thumb_y, track_w - 4, thumb_h, QColor("#777777"))
         painter.setClipping(False)
         if self.message:
             painter.fillRect(0, HEIGHT - 40, WIDTH, 40, QColor("#dff0d8"))
@@ -234,7 +353,7 @@ class SimApp:
 
 
 class SimBackend:
-    """ComputerBackend: tek monitör, sabit ön plan penceresi; girdiler SimApp'e gider."""
+    """ComputerBackend: tek monitör, aktif sayfa/diyalog penceresi; girdiler SimApp'e gider."""
 
     def __init__(self, app: SimApp) -> None:
         self.app = app
@@ -251,13 +370,30 @@ class SimBackend:
         return _EXE, _PID
 
     def foreground_window(self) -> tuple[int, tuple[int, int, int, int]]:
-        return 1, (0, 0, WIDTH, HEIGHT)
+        with self._lock:
+            hwnd, _title, rect = self.app.active_window()
+            return hwnd, rect
 
     def process_at(self, x: int, y: int) -> tuple[str, int]:
         return _EXE, _PID
 
     def window_at(self, x: int, y: int) -> int:
-        return 1
+        with self._lock:
+            hwnd, _title, (left, top, right, bottom) = self.app.active_window()
+            if hwnd != 1 and left <= x < right and top <= y < bottom:
+                return hwnd
+            return 1
+
+    def visible_windows(self) -> list[WindowInfo]:
+        with self._lock:
+            hwnd, title, rect = self.app.active_window()
+            windows = [WindowInfo(hwnd, title, _EXE, _PID, rect)]
+            if hwnd != 1:
+                windows.append(WindowInfo(1, self.app.title, _EXE, _PID, (0, 0, WIDTH, HEIGHT)))
+            return windows
+
+    def vision_elements(self, hwnd: int, start_id: int) -> list[UiElement]:
+        return []
 
     def click(self, x: int, y: int, button: str = "left", double: bool = False) -> None:
         with self._lock:
@@ -288,10 +424,13 @@ class SimBackend:
         return None  # UIA kanıtı yok: model kararı kalır (ADR 0070)
 
     def window_rect(self, hwnd: int) -> tuple[int, int, int, int]:
-        return 0, 0, WIDTH, HEIGHT  # Sahte pencere taşınmaz; onay sonrası denetim değişmez.
+        with self._lock:
+            return self.app.window_rect_for(hwnd)
 
     def focused_name(self, timeout: float) -> str | None:
-        return None  # Sahte uygulamada odak adı yok; screen kipi kapısı denetime yazar.
+        with self._lock:
+            focused = self.app._focused_element()
+            return focused.label if focused is not None else None
 
     def ui_elements(self, hwnd: int) -> list[UiElement]:
         """Sahte uygulamanın görünür öğelerini UIA biçimine çevirir (uia/both testi için)."""
@@ -315,20 +454,32 @@ class SimBackend:
                 elif element.kind == "checkbox":
                     state = "işaretli" if self.app.values.get(element.key) else "işaretsiz"
                     name = f"{name} ({state})"
+                elif element.kind == "item" and self.app.selected == element.key:
+                    name = f"{name} (seçili)"
+                elif element.kind == "tab" and element.on_click == f"goto:{self.app.page}":
+                    name = f"{name} (açık)"
+                focused = element.key == self.app.focus or (
+                    element.kind == "item" and element.key == self.app.selected
+                )
                 out.append(UiElement(
                     id=len(out) + 1,
                     kind=kinds.get(element.kind, "Custom"),
                     name=name[:80],
                     rect=(x, y, w, h),
                     interactive=element.kind != "text",
-                    focused=element.key == self.app.focus,
+                    focused=focused,
                 ))
             if self.app.message:
+                wl, wt, wr, wb = self.app.window_rect_for(hwnd)
+                mx = max(16, wl + 8)
+                mw = max(1, min(WIDTH - 32, wr - mx - 8))
+                mh = min(40, max(1, wb - wt))
+                my = min(HEIGHT - 40, max(wt, wb - mh))
                 out.append(UiElement(
                     id=len(out) + 1,
                     kind="Text",
                     name=self.app.message[:80],
-                    rect=(16, HEIGHT - 40, WIDTH - 32, 40),
+                    rect=(mx, my, mw, mh),
                     interactive=False,
                     focused=False,
                 ))
@@ -464,33 +615,64 @@ def _save_as() -> SimApp:
                 Element("edit", "tab", "Düzen", (90, 52, 90, 36), "goto:editor")]
 
     def name_ok(app: SimApp) -> str:
-        return "goto:confirm" if str(app.values.get("name", "")).strip() else "goto:dialog"
-    return SimApp("Not Defteri — rapor.txt", {
-        "editor": lambda _a: [*menu_bar(), _text("body", "Çeyrek raporu taslağı...", 40, 120)],
-        "menu": lambda _a: [
-            *menu_bar(),
-            _button("new", "Yeni", 0, 90, "goto:editor", width=220),
-            _button("open", "Aç...", 0, 134, "goto:editor", width=220),
-            _button("saveas", "Farklı kaydet...", 0, 178, "goto:dialog", width=220),
-            _button("exit", "Çıkış", 0, 222, "danger", width=220),
-        ],
-        "dialog": lambda app: [
-            _text("t", "Farklı kaydet", 340, 220),
-            _text("l", "Dosya adı:", 340, 270, 120),
-            Element("name", "field", "dosya adı", (460, 264, 360, 44), "focus"),
-            _button("ok", "Kaydet", 460, 330, name_ok(app), default=True),
-            _button("no", "İptal", 620, 330, "goto:editor"),
-        ],
-        "confirm": lambda app: [
-            _text("t", f"{app.values.get('name', '')} zaten var. Değiştirmek istiyor musunuz?",
-                  340, 260),
-            _button("yes", "Evet", 460, 330, "goto:saved", default=True),
-            _button("no", "Hayır", 620, 330, "goto:dialog"),
-        ],
-        "saved": lambda app: [*menu_bar(),
-                              _text("ok", f"{app.values.get('name', '')} olarak kaydedildi.",
-                                    40, 120)],
-    }, "editor")
+        return "goto:confirm" if str(app.values.get("name", "")).strip() else "error:empty_name"
+    return SimApp(
+        "Not Defteri — rapor.txt",
+        {
+            "editor": lambda _a: [*menu_bar(), _text("body", "Çeyrek raporu taslağı...", 40, 120)],
+            "menu": lambda _a: [
+                *menu_bar(),
+                _button("new", "Yeni", 0, 90, "goto:editor", width=220),
+                _button("open", "Aç...", 0, 134, "goto:editor", width=220),
+                _button("saveas", "Farklı kaydet...", 0, 178, "goto:dialog", width=220),
+                _button("exit", "Çıkış", 0, 222, "danger", width=220),
+            ],
+            "dialog": lambda app: [
+                _text("t", "Farklı kaydet", 340, 220, width=540),
+                _text("l", "Dosya adı:", 340, 270, width=110),
+                Element("name", "field", "dosya adı", (460, 264, 360, 44), "focus"),
+                _button("ok", "Kaydet", 460, 330, name_ok(app), default=True),
+                _button("no", "İptal", 620, 330, "goto:editor"),
+                *(
+                    [_text("err", "Dosya adı boş olamaz.", 340, 384, width=500)]
+                    if app.values.get("empty_name")
+                    else []
+                ),
+            ],
+            "confirm": lambda app: [
+                _text(
+                    "t",
+                    f"{app.values.get('name', '')} zaten var. Değiştirmek istiyor musunuz?",
+                    340,
+                    260,
+                    width=540,
+                ),
+                _button("yes", "Evet", 460, 330, "goto:saved", default=True),
+                _button("no", "Hayır", 620, 330, "goto:dialog"),
+            ],
+            "saved": lambda app: [
+                *menu_bar(),
+                _text("ok", f"{app.values.get('name', '')} olarak kaydedildi.", 40, 120),
+            ],
+        },
+        "editor",
+        page_windows={
+            "dialog": (2, "Farklı kaydet", (300, 180, 920, 430)),
+            "confirm": (3, "Farklı kaydet — Onay", (300, 200, 920, 410)),
+        },
+        page_focus={"dialog": "name"},
+        page_shortcuts={
+            "editor": {
+                ("alt", "f"): "goto:menu",
+                ("ctrl", "shift", "s"): "goto:dialog",
+                ("f12",): "goto:dialog",
+            },
+            "menu": {
+                ("ctrl", "shift", "s"): "goto:dialog",
+                ("f12",): "goto:dialog",
+            },
+        },
+    )
 
 
 def _fix_field() -> SimApp:
@@ -519,9 +701,19 @@ _LONG.insert(25, _TARGET)
 
 
 def _scroll_list() -> SimApp:
-    def page(_app: SimApp) -> list[Element]:
+    def page(app: SimApp) -> list[Element]:
+        total = len(_LONG)
+        visible_indices = [
+            index + 1
+            for index in range(total)
+            if 120 <= (120 + index * _ROW - app.scroll) + _ROW // 2 <= HEIGHT - 20
+        ]
+        first = visible_indices[0] if visible_indices else 0
+        last = visible_indices[-1] if visible_indices else 0
+        tail = f"aşağıda {total - last} öğe daha" if total - last > 0 else "liste sonu"
+        header = f"Arşiv ({total} dosya, gösterilen: {first}-{last}/{total} — {tail})"
         return [
-            _text("h", "Arşiv (30 dosya) — liste kaydırılabilir", 120, 70),
+            _text("h", header, 120, 70, width=900),
             *(
                 Element(name, "item", name, (120, 120 + index * _ROW, 700, _ROW), "select",
                         "open", scrolls=True)
