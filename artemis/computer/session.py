@@ -53,6 +53,7 @@ from artemis.computer.planner import (
 )
 from artemis.computer.planner import (
     MAX_STRATEGIST_CALLS,
+    ObservationSnapshot,
     StrategyVerdict,
     build_executor_messages,
     build_verify_messages,
@@ -61,9 +62,11 @@ from artemis.computer.planner import (
     describe_screens_context,
     is_give_up_question,
     is_no_progress,
+    make_observation_snapshot,
     parse_strategy,
     render_elements,
     render_strategy_block,
+    summarize_observation_change,
 )
 from artemis.computer.planner import (
     SessionMemory as SessionMemory,
@@ -185,6 +188,32 @@ class ComputerSession:
     def _result(self, reason: Reason, summary: str) -> SessionResult:
         return SessionResult(reason, summary, self._steps)
 
+    def _system_prompt_for(self, observation: str, step_images: bool) -> str:
+        if observation == "both" or (observation == "hybrid" and step_images):
+            base = f"{SYSTEM_PROMPT}\n\n{UIA_ADDENDUM}"
+        elif observation in ("uia", "hybrid"):
+            base = SYSTEM_PROMPT_UIA
+        else:
+            base = SYSTEM_PROMPT
+        return f"{base}\n\n{STRICT_COMPUTER_RULES}" if self._strict else base
+
+    def _action_signature(
+        self,
+        action: Action,
+        point: tuple[int, int] | None,
+        layout: _Layout | None,
+    ) -> tuple[Any, ...] | None:
+        hwnd = layout.window[0] if layout is not None else None
+        element_tag: tuple[str, int] | None = None
+        if action.type == "click_element":
+            element = self._elements.get(action.element or 0)
+            if element is not None:
+                raw_name = element.name
+                if element.kind == "ListItem" and raw_name.endswith(" (seçili)"):
+                    raw_name = raw_name[: -len(" (seçili)")]
+                element_tag = (element.kind, hash(raw_name))
+        return _signature(action, point, hwnd=hwnd, element_tag=element_tag)
+
     async def _loop(
         self, goal: str, turn_id: str, limit: float, user_text: str | None = None
     ) -> SessionResult:
@@ -195,17 +224,8 @@ class ComputerSession:
         observation = self._config.observation
         with_uia = observation in ("uia", "both", "hybrid")
         fallback_image = False
-        base_uia_prompt = (
-            f"{SYSTEM_PROMPT_UIA}\n\n{STRICT_COMPUTER_RULES}" if self._strict else SYSTEM_PROMPT_UIA
-        )
-        base_both_prompt = (
-            f"{SYSTEM_PROMPT}\n\n{UIA_ADDENDUM}\n\n{STRICT_COMPUTER_RULES}"
-            if self._strict
-            else f"{SYSTEM_PROMPT}\n\n{UIA_ADDENDUM}"
-        )
-        base_screen_prompt = (
-            f"{SYSTEM_PROMPT}\n\n{STRICT_COMPUTER_RULES}" if self._strict else SYSTEM_PROMPT
-        )
+        prev_snapshot: ObservationSnapshot | None = None
+        last_applied_action: Action | None = None
         while True:
             self._elements = {}
             self._last_used_vision = False
@@ -213,8 +233,7 @@ class ComputerSession:
                 return self._result("stopped", "Kullanıcı oturumu durdurdu.")
             if self._steps >= self._config.max_steps:
                 return self._result("limit", f"{self._config.max_steps} adım sınırına ulaşıldı.")
-            remaining = limit - self._clock()
-            if remaining <= 0:
+            if limit - self._clock() <= 0:
                 return self._result("timeout", "Oturum süresi doldu.")
 
             step_images = observation in ("screen", "both") or (
@@ -229,6 +248,7 @@ class ComputerSession:
             screens = captured
             # Yakalama anındaki düzen: girdi gönderilmeden hemen önce karşılaştırılır (_act).
             layout = self._layout
+            elements: list[UiElement] = []
             elements_block = ""
             if with_uia:
                 elements = await self._read_elements(
@@ -248,15 +268,18 @@ class ComputerSession:
                 self._elements = {item.id: item for item in elements}
                 elements_block = "\n" + _render_elements(elements)
             self._step_has_image = step_images
-            system_prompt = (
-                base_both_prompt
-                if (observation == "both" or (observation == "hybrid" and step_images))
-                else base_uia_prompt
-                if observation in ("uia", "hybrid")
-                else base_screen_prompt
-            )
+            system_prompt = self._system_prompt_for(observation, step_images)
 
-            screens_context = await self._read_window_context()
+            screens_context, window_title = await self._window_context_and_title()
+            curr_snapshot = make_observation_snapshot(
+                hwnd=layout.window[0] if layout else None,
+                window_title=window_title,
+                elements=elements,
+                screens=screens,
+            )
+            observation_note = summarize_observation_change(
+                prev_snapshot, curr_snapshot, last_applied_action
+            )
             messages = build_executor_messages(
                 goal=goal,
                 screens=screens,
@@ -265,6 +288,7 @@ class ComputerSession:
                 elements_block=elements_block,
                 system_prompt=system_prompt,
                 step_images=step_images,
+                observation_note=observation_note,
             )
             try:
                 if self._clock() >= limit:
@@ -307,7 +331,9 @@ class ComputerSession:
                 return self._result("ask_user", mask_screen_secrets(raw_text))
 
             resolved = self._element_point(action) if action.type == "click_element" else None
-            signature = _signature(action, resolved if isinstance(resolved, tuple) else None)
+            signature = self._action_signature(
+                action, resolved if isinstance(resolved, tuple) else None, layout
+            )
             repeat = signature is not None and memory.is_repeat(signature)
             # Tekrar, mevcut engel sayacından geçer; hiçbir güvenlik denetimi atlanmaz/gevşetilmez.
             outcome = self._repeat_hint(action) if repeat else await self._act(
@@ -358,6 +384,8 @@ class ComputerSession:
                 await self._sleep(self._config.step_delay_seconds)
                 continue
 
+            prev_snapshot = curr_snapshot
+            last_applied_action = action
             if self._stalled_steps >= 2:
                 verdict = await self._consult_strategist(
                     goal=goal, turn_id=turn_id, trigger="stalled",
@@ -370,17 +398,27 @@ class ComputerSession:
                     fallback_image = True
             await self._sleep(self._config.step_delay_seconds)
 
-    async def _read_window_context(self) -> str:
-        """Görünür pencere listesini ekrana ve tam ekran durumuna göre biçimlendirir."""
+    async def _window_context_and_title(self) -> tuple[str, str]:
+        """Görünür pencere listesini ve ön plan pencere başlığını döndürür."""
         reader = getattr(self._backend, "visible_windows", None)
         layout = self._layout
         if not callable(reader) or layout is None:
-            return ""
+            return "", ""
         try:
             windows = list(await asyncio.to_thread(reader))
         except (OSError, RuntimeError):
-            return ""
-        return describe_screens_context(layout.monitors, layout.window, windows, self._own_pid)
+            return "", ""
+        fg_hwnd = layout.window[0]
+        title = next((win.title for win in windows if win.hwnd == fg_hwnd), "")
+        if not title and windows:
+            title = windows[0].title
+        ctx = describe_screens_context(layout.monitors, layout.window, windows, self._own_pid)
+        return ctx, title
+
+    async def _read_window_context(self) -> str:
+        """Görünür pencere listesini ekrana ve tam ekran durumuna göre biçimlendirir."""
+        ctx, _title = await self._window_context_and_title()
+        return ctx
 
     async def _consult_strategist(
         self,
@@ -545,6 +583,12 @@ class ComputerSession:
             return _REPEAT_BLOCK
         repeated = self._elements.get(action.element or 0)
         repeated_name = repeated.name if repeated is not None else None
+        list_hint = (
+            " Liste öğesini açmak için double=true veya enter dene; "
+            "hedef görünmüyorsa pagedown/end kullan."
+            if repeated is not None and repeated.kind == "ListItem" and not action.double
+            else ""
+        )
         alternatives: list[str] = []
         for item in self._elements.values():
             if not item.interactive or item.name == repeated_name:
@@ -556,10 +600,10 @@ class ComputerSession:
                 break
         if alternatives:
             return (
-                f"{_REPEAT_BLOCK} Diğer öğeler: {', '.join(alternatives)}. "
+                f"{_REPEAT_BLOCK}{list_hint} Diğer öğeler: {', '.join(alternatives)}. "
                 "Klavye dene: tab, enter, ctrl+s, alt+f."
             )
-        return f"{_REPEAT_BLOCK} Klavye dene: tab, enter, ctrl+s, alt+f."
+        return f"{_REPEAT_BLOCK}{list_hint} Klavye dene: tab, enter, ctrl+s, alt+f."
 
     def _element_label(self, action: Action) -> str | None:
         """Onay penceresi için öğe türü ve (maskeli) adı; kullanıcı neye tıklanacağını görür."""
@@ -956,7 +1000,7 @@ class ComputerSession:
             outcome, typed = await self._execute(action, point, limit, target_id)
         except (OSError, RuntimeError) as error:
             return self._result("error", f"Eylem uygulanamadı: {error}")
-        issue_key = _signature(action, point) or (action.type,)
+        issue_key = self._action_signature(action, point, layout) or (action.type,)
         if outcome != "sent":
             if outcome == "unsupported":
                 self._os_issues[issue_key] = f"{action.type} eylemi arka uçta desteklenmiyor"
@@ -997,7 +1041,7 @@ class ComputerSession:
                 target=describe_action(action),
                 reason=masked_reason,
                 window=window,
-                signature=_signature(action, point),
+                signature=self._action_signature(action, point, layout),
             )
         )
         self._on_step(f"Adım {self._steps}: {action.reason}")
