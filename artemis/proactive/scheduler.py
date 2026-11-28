@@ -98,6 +98,9 @@ class ProactiveScheduler:
         self._capped_day: date | None = None
         self._routines_error_reported = False
         self._trigger_errors: set[str] = set()
+        self._wake: asyncio.Event | None = None
+        self._wake_loop: asyncio.AbstractEventLoop | None = None
+        self._wake_pending = False
         self._event_tracker = EventTriggerTracker(
             runtime,
             active_app_getter=active_app_getter,
@@ -108,8 +111,18 @@ class ProactiveScheduler:
         )
 
     def notify_system_resume(self) -> None:
-        """İşletim sistemi uykudan uyanma sinyalini (`WM_POWERBROADCAST`) zamanlayıcıya bildirir."""
+        """İşletim sistemi uykudan uyanma sinyalini (`WM_POWERBROADCAST`) zamanlayıcıya bildirir.
+
+        `serve()` beklemesini hemen keser; böylece uykuda geciken hatırlatma ve uyanma
+        tetikleyicileri bir sonraki `poll_seconds` yoklamasını beklemeden çalışır.
+        """
         self._event_tracker.notify_resume()
+        self._wake_pending = True
+        wake = self._wake
+        loop = self._wake_loop
+        if wake is not None and loop is not None and not loop.is_closed():
+            with suppress(RuntimeError):
+                loop.call_soon_threadsafe(wake.set)
 
     async def notify_routine_completed(self, routine_name: str, success: bool = True) -> int:
         """Rutin tamamlandığında koşullu öneri zincirlerini değerlendirir (ADR 0086)."""
@@ -141,19 +154,45 @@ class ProactiveScheduler:
         return delivered_total
 
     async def serve(self, stop: asyncio.Event) -> None:
-        """Sınırlı aralıklarla tarar; durdurma sinyali beklemeyi hemen keser."""
+        """Sınırlı aralıklarla tarar; durdurma veya uyanma sinyali beklemeyi hemen keser."""
         audit = self.runtime.audit
         audit.emit("proactive_started", owner=self.owner, timezone=self.config.timezone)
-        while not stop.is_set():
-            try:
-                await self.tick()
-            except (OSError, ValueError, RuntimeError) as error:
-                # Depo (ProactiveStoreError bir RuntimeError'dır), saat dilimi veya teslim
-                # arızası zamanlayıcıyı sessizce öldürmemeli: denetime yazılır, sonraki
-                # taramada yeniden denenir. Talep edilmiş oluşum varsa belirsiz kalır.
-                audit.emit("proactive_error", error_type=type(error).__name__)
-            with suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), timeout=self.config.poll_seconds)
+        wake = asyncio.Event()
+        self._wake = wake
+        self._wake_loop = asyncio.get_running_loop()
+        try:
+            while not stop.is_set():
+                self._wake_pending = False
+                wake.clear()
+                try:
+                    await self.tick()
+                except (OSError, ValueError, RuntimeError) as error:
+                    # Depo (ProactiveStoreError bir RuntimeError'dır), saat dilimi veya teslim
+                    # arızası zamanlayıcıyı sessizce öldürmemeli: denetime yazılır, sonraki
+                    # taramada yeniden denenir. Talep edilmiş oluşum varsa belirsiz kalır.
+                    audit.emit("proactive_error", error_type=type(error).__name__)
+                if stop.is_set():
+                    break
+                if self._wake_pending or wake.is_set():
+                    continue
+                pending: set[asyncio.Task[Any]] = {
+                    asyncio.create_task(stop.wait()),
+                    asyncio.create_task(wake.wait()),
+                }
+                try:
+                    _done, pending = await asyncio.wait(
+                        pending,
+                        timeout=self.config.poll_seconds,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                finally:
+                    for task in pending:
+                        task.cancel()
+                    if pending:
+                        await asyncio.gather(*pending, return_exceptions=True)
+        finally:
+            self._wake = None
+            self._wake_loop = None
 
     async def tick(self) -> int:
         """Bir tarama; teslim edilen veya kapatılan oluşum sayısını döndürür."""
