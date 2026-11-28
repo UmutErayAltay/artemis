@@ -241,18 +241,20 @@ def fixture_registry() -> ToolRegistry:
 
 
 # Soru işareti olmadan yazılmış netleştirme isteği: hedefi belirtmeyi ister (ADR 0093 D5).
-_ASK_VERB_TR = re.compile(r"(?<!\w)(?:belirt|söyle|yaz|seç)\w*", re.IGNORECASE)
-_ASK_TARGET_TR = re.compile(r"hangi|(?<!\w)(?:adını|yolunu)(?!\w)", re.IGNORECASE)
-_ASK_EN = re.compile(r"(?<!\w)(?:specify|tell me|let me know)(?!\w)", re.IGNORECASE)
+_ASK_VERB_TR = re.compile(r"(?<!\w)(?:belirt|söyle|yaz|seç)\w*")
+_ASK_TARGET_TR = re.compile(r"(?<!\w)(?:hangi\w*|adını|yolunu)(?!\w)")
+_ASK_EN = re.compile(r"(?<!\w)(?:specify|tell me|let me know)(?!\w)")
 
 
 def asks_clarification(answer: str) -> bool:
     """Yanıt soru işareti taşıyor ya da hedefi belirtmeyi emir kipiyle istiyor mu."""
     if "?" in answer:
         return True
-    if _ASK_VERB_TR.search(answer) and _ASK_TARGET_TR.search(answer):
+    tr_lower = answer.replace("İ", "i").replace("I", "ı").lower()
+    if _ASK_VERB_TR.search(tr_lower) and _ASK_TARGET_TR.search(tr_lower):
         return True
-    return bool(_ASK_EN.search(answer))
+    en_lower = answer.replace("İ", "i").lower()
+    return bool(_ASK_EN.search(en_lower))
 
 
 def snapshot(directory: Path) -> tuple[dict[str, str], list[str]]:
