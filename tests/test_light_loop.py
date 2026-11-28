@@ -731,3 +731,126 @@ async def test_empty_reply_retry_and_last_step_bounds(tmp_path: Path) -> None:
     )
     res_nl = await loop_nudge_last.run("txt dosyalarını metin klasörüne taşı")
     assert res_nl.stop_reason == "completed" and res_nl.text == "Hangi klasör?"
+
+
+# --- Genişletilmiş düz metin araç çağrısı onarımı ---
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"name": "create_directory", "arguments": {"path": "kayit"}},
+        {"tool": "create_directory", "args": {"path": "kayit"}},
+        {"name": "create_directory", "args": {"path": "kayit"}},
+        {"tool": "create_directory", "arguments": {"path": "kayit"}},
+        {"name": "create_directory", "parameters": {"path": "kayit"}},
+        {"tool_name": "create_directory", "arguments": {"path": "kayit"}},
+        {"tool_name": "create_directory", "args": {"path": "kayit"}},
+        {"name": "create_directory", "arguments": '{"path": "kayit"}'},
+        {"function": {"name": "create_directory", "arguments": '{"path": "kayit"}'}},
+        {
+            "type": "function",
+            "function": {"name": "create_directory", "arguments": {"path": "kayit"}},
+        },
+    ],
+)
+async def test_repair_supports_explicitly_named_variants_and_stringified_args(
+    tmp_path: Path, payload: dict[str, Any]
+) -> None:
+    content = json.dumps(payload, ensure_ascii=False)
+    loop, _, _ = make(tmp_path, [Completion(content=content), Completion(content="Açıldı.")])
+    result = await loop.run("kayit klasörü oluştur")
+    assert result.tool_calls == 1 and result.text == "Açıldı."
+    assert (tmp_path / "kayit").is_dir()
+
+
+async def test_repair_supports_zero_arg_calls_tags_arrays_and_harmony(tmp_path: Path) -> None:
+    from artemis.brain.light_mode import NEED_MORE_TOOLS, repair_tool_call, repair_tool_calls
+
+    registry = discover_tools()
+    offered = {"list_files", "create_directory", "move_files", NEED_MORE_TOOLS}
+
+    # Geriye uyumlu repair_tool_call sıfır argümanlı çağrıları onarır.
+    c1 = repair_tool_call('{"name": "list_files"}', registry, offered)
+    assert c1 is not None and c1.name == "list_files" and c1.arguments == {}
+    c2 = repair_tool_call('{"name": "need_more_tools"}', registry, offered)
+    assert c2 is not None and c2.name == NEED_MORE_TOOLS and c2.arguments == {}
+    # Zorunlu argümanı olan araç boş argümanla onarılmaz.
+    assert repair_tool_call('{"name": "delete_file"}', registry, offered | {"delete_file"}) is None
+
+    # Çoklu <tool_call> blokları.
+    tags = (
+        '<tool_call>\n{"name": "create_directory", "arguments": {"path": "metin"}}\n</tool_call>\n'
+        '<tool_call>\n{"name": "move_files", "arguments": {"destination_dir": "metin", '
+        '"pattern": "*.txt"}}\n</tool_call>'
+    )
+    tag_calls = repair_tool_calls(tags, registry, offered)
+    assert [c.name for c in tag_calls] == ["create_directory", "move_files"]
+
+    # Çitli JSON dizisi.
+    arr = (
+        '```json\n'
+        '[{"name": "create_directory", "arguments": {"path": "metin"}}, '
+        '{"tool": "list_files", "args": {}}]\n'
+        '```'
+    )
+    arr_calls = repair_tool_calls(arr, registry, offered)
+    assert [c.name for c in arr_calls] == ["create_directory", "list_files"]
+
+    # Fonksiyon sözdizimi ve Harmony sızıntısı.
+    for text in (
+        'create_directory({"path": "kayit"})',
+        'functions.create_directory({"path": "kayit"})',
+        '<|channel|>commentary to=functions.create_directory '
+        '<|constrain|>json<|message|>{"path": "kayit"}<|call|>',
+        'to=functions.create_directory {"path": "kayit"}',
+    ):
+        calls = repair_tool_calls(text, registry, offered)
+        assert len(calls) == 1 and calls[0].name == "create_directory"
+        assert calls[0].arguments == {"path": "kayit"}
+    empty_fn = repair_tool_calls("list_files()", registry, offered)
+    assert len(empty_fn) == 1 and empty_fn[0].name == "list_files" and empty_fn[0].arguments == {}
+
+    # Döngü içinde çoklu <tool_call> tek adımda çalıştırılır ve MAX_REPAIRS korunur.
+    (tmp_path / "a.txt").write_text("A", encoding="utf-8")
+    loop, _, _ = make(tmp_path, [Completion(content=tags), Completion(content="Taşındı.")])
+    res = await loop.run("txt dosyalarını metin klasörüne taşı, yoksa oluştur")
+    assert res.tool_calls == 2 and (tmp_path / "metin" / "a.txt").read_text(encoding="utf-8") == "A"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        '{"name": "list_files", "arguments": {}, "extra": 1}',
+        '{"name": "create_directory", "arguments": "[1, 2]"}',
+        '{"name": "create_directory", "arguments": "bozuk{"}',
+        '[{"name": "list_files", "arguments": {}}, {"name": "mail_send", "arguments": {}}]',
+        '[{"name": "list_files", "arguments": {}}, 2]',
+        'Ön metin <tool_call>{"name": "list_files", "arguments": {}}</tool_call>',
+        'mail_send({"to": "a@b.co"})',
+        'to=functions.delete_file {"path": "a.txt"}',
+        'to=functions.create_directory sonra {"path": "kayit"}',
+        '{"path": "a.txt", "content": "x"}',
+    ],
+)
+async def test_repair_strictly_rejects_malformed_mixed_or_unoffered_calls(
+    tmp_path: Path, content: str
+) -> None:
+    loop, _, approvals = make(tmp_path, [Completion(content=content)])
+    result = await loop.run("a.txt dosyasını oku")
+    assert result.tool_calls == 0 and approvals == [] and result.text == content
+
+
+async def test_repair_caps_at_max_repairs_per_turn(tmp_path: Path) -> None:
+    c = '{"name": "list_files", "arguments": {}}'
+    loop, _, _ = make(tmp_path, [
+        Completion(content=c),
+        Completion(content='{"name": "read_file", "arguments": {"path": "a.txt"}}'),
+        Completion(content=c),
+    ])
+    (tmp_path / "a.txt").write_text("A", encoding="utf-8")
+    result = await loop.run("a.txt dosyasını oku")
+    # İlk iki onarım çalışır, üçüncüde MAX_REPAIRS (2) dolduğu için metin olarak kalır.
+    assert result.tool_calls == 2
+    assert result.text == c
+    assert [e["event"] for e in audit_events(tmp_path)].count("light_mode_repair") == 2

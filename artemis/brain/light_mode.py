@@ -9,6 +9,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -351,34 +352,103 @@ LOCAL_MIN_SECONDS = 600.0
 # Tur süre bütçesi yine sınırlar.
 LOCAL_MIN_OUTPUT_TOKENS = 8192
 _FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
-# Modelin kendi biçimleri: {"name": X, "arguments": {...}} ve {"tool": X, "args": {...}}.
-_NAME_KEYS = (("name", "arguments"), ("tool", "args"))
+_TOOL_CALL_TAG = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL | re.IGNORECASE)
+_DIRECT_CALL = re.compile(
+    r"^(?:functions\.)?([a-zA-Z0-9_-]{1,64})\s*\(\s*(.*?)\s*\)\s*;?$",
+    re.DOTALL,
+)
+_HARMONY_PREFIX = re.compile(r"(?:^|[\s|>])to=functions\.([a-zA-Z0-9_-]{1,64})\b")
+_HARMONY_PAYLOAD = re.compile(
+    r"^(?:[\s:=]|<\|[^|>]{1,32}\|>|json|commentary|assistant)*"
+    r"(\{.*\})\s*(?:<\|(?:call|return|end)\|>)?\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+# Modelin kendi biçimleri: {"name": X, "arguments": {...}}, {"tool": X, "args": {...}} vb.
+_NAME_KEYS = (
+    ("name", "arguments"),
+    ("tool", "args"),
+    ("name", "args"),
+    ("tool", "arguments"),
+    ("name", "parameters"),
+    ("tool_name", "arguments"),
+    ("tool_name", "args"),
+)
+_SINGLE_NAME_KEYS = ("name", "tool", "tool_name")
 
 
-def repair_tool_call(content: str, registry: ToolRegistry, offered: set[str]) -> ToolCall | None:
-    """İçerik tek bir JSON nesnesiyse ve araç çağrısı olarak okunabiliyorsa ToolCall üretir.
+def _new_call_id() -> str:
+    return f"repair-{uuid4().hex[:8]}"
 
-    Yalnız biçim düzeltir: dönen çağrı normal yoldan SafetyGate'e gider, yetki vermez.
-    (a) biçiminde ad bu adımda sunulan araçlardan olmalı. (b) biçiminde (yalnız argümanlar)
-    yalnız READ_ONLY araçlar aday olur ve tam biri uymalı: argüman şeklinden yan etkili araç
-    çıkarılmaz."""
-    text = content.strip()
-    fenced = _FENCE.match(text)
-    if fenced:
-        text = fenced.group(1)
-    if not (text.startswith("{") and text.endswith("}")):
-        return None
+
+def _parse_args_dict(raw: Any) -> dict[str, Any] | None:
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return None
+
+
+def _accepts_empty_args(name: str, registry: ToolRegistry) -> bool:
+    if name == NEED_MORE_TOOLS:
+        return True
+    tool = registry.get(name)
+    if tool is None:
+        return False
     try:
-        obj = json.loads(text)
-    except ValueError:
-        return None
-    if not isinstance(obj, dict) or not obj:
-        return None
-    call_id = f"repair-{uuid4().hex[:8]}"
+        tool.args_model.model_validate({})
+    except ValidationError:
+        return False
+    return True
+
+
+def _unwrap_function(obj: dict[str, Any]) -> dict[str, Any] | None:
+    keys = set(obj)
+    if keys == {"function"} and isinstance(obj["function"], dict):
+        return obj["function"]
+    if keys == {"type", "function"} and obj.get("type") == "function" and isinstance(
+        obj["function"], dict
+    ):
+        return obj["function"]
+    return None
+
+
+def _is_named_wrapper(obj: dict[str, Any]) -> bool:
+    if _unwrap_function(obj) is not None:
+        return True
+    keys = set(obj)
+    if any(keys == {nk, ak} and isinstance(obj.get(nk), str) for nk, ak in _NAME_KEYS):
+        return True
+    return any(keys == {nk} and isinstance(obj.get(nk), str) for nk in _SINGLE_NAME_KEYS)
+
+
+def _parse_named_object(
+    obj: dict[str, Any], registry: ToolRegistry, offered: set[str]
+) -> ToolCall | None:
+    target = _unwrap_function(obj) or obj
+    keys = set(target)
     for name_key, args_key in _NAME_KEYS:
-        name, args = obj.get(name_key), obj.get(args_key)
-        if isinstance(name, str) and isinstance(args, dict) and set(obj) == {name_key, args_key}:
-            return ToolCall(id=call_id, name=name, arguments=args) if name in offered else None
+        if keys == {name_key, args_key}:
+            name = target.get(name_key)
+            args = _parse_args_dict(target.get(args_key))
+            if isinstance(name, str) and args is not None and name in offered:
+                return ToolCall(id=_new_call_id(), name=name, arguments=args)
+            return None
+    for name_key in _SINGLE_NAME_KEYS:
+        if keys == {name_key}:
+            name = target.get(name_key)
+            if isinstance(name, str) and name in offered and _accepts_empty_args(name, registry):
+                return ToolCall(id=_new_call_id(), name=name, arguments={})
+            return None
+    return None
+
+
+def _parse_bare_readonly(
+    obj: dict[str, Any], registry: ToolRegistry, offered: set[str]
+) -> ToolCall | None:
     matches = []
     for name in sorted(offered):
         tool = registry.get(name)
@@ -389,7 +459,116 @@ def repair_tool_call(content: str, registry: ToolRegistry, offered: set[str]) ->
         except ValidationError:
             continue
         matches.append(name)
-    return ToolCall(id=call_id, name=matches[0], arguments=obj) if len(matches) == 1 else None
+    if len(matches) == 1:
+        return ToolCall(id=_new_call_id(), name=matches[0], arguments=obj)
+    return None
+
+
+def _parse_function_syntax(
+    text: str, registry: ToolRegistry, offered: set[str]
+) -> ToolCall | None:
+    direct = _DIRECT_CALL.match(text)
+    if direct:
+        name, raw_args = direct.group(1), direct.group(2).strip()
+        if name not in offered:
+            return None
+        if raw_args == "":
+            return (
+                ToolCall(id=_new_call_id(), name=name, arguments={})
+                if _accepts_empty_args(name, registry)
+                else None
+            )
+        if not (raw_args.startswith("{") and raw_args.endswith("}")):
+            return None
+        args = _parse_args_dict(raw_args)
+        return ToolCall(id=_new_call_id(), name=name, arguments=args) if args is not None else None
+    prefixes = list(_HARMONY_PREFIX.finditer(text))
+    if not prefixes:
+        return None
+    last = prefixes[-1]
+    name = last.group(1)
+    if name not in offered:
+        return None
+    payload = _HARMONY_PAYLOAD.match(text[last.end():])
+    if not payload:
+        return None
+    args = _parse_args_dict(payload.group(1))
+    return ToolCall(id=_new_call_id(), name=name, arguments=args) if args is not None else None
+
+
+def _strip_fence(text: str) -> str:
+    stripped = text.strip()
+    fenced = _FENCE.match(stripped)
+    return fenced.group(1).strip() if fenced else stripped
+
+
+def repair_tool_calls(
+    content: str, registry: ToolRegistry, offered: set[str]
+) -> list[ToolCall]:
+    """Düz metindeki açık adlandırılmış ya da tekil salt-okunur JSON çağrılarını onarır.
+
+    Yalnız biçim düzeltir: dönen çağrılar normal yoldan SafetyGate'e gider, yetki vermez.
+    Açık adlandırılmış biçimde ad sunulan araçlardan olmalı; çıplak argüman biçiminde yalnız
+    READ_ONLY araçlar aday olur ve tam biri uymalıdır."""
+    text = _strip_fence(content)
+    if "<tool_call>" in text.lower():
+        if _TOOL_CALL_TAG.sub("", text).strip():
+            return []
+        blocks = [_strip_fence(m.group(1)) for m in _TOOL_CALL_TAG.finditer(text)]
+        if not blocks:
+            return []
+        calls: list[ToolCall] = []
+        for block in blocks:
+            call: ToolCall | None = None
+            if block.startswith("{") and block.endswith("}"):
+                try:
+                    obj = json.loads(block)
+                except ValueError:
+                    return []
+                if isinstance(obj, dict) and obj:
+                    call = _parse_named_object(obj, registry, offered)
+            else:
+                call = _parse_function_syntax(block, registry, offered)
+            if call is None:
+                return []
+            calls.append(call)
+        return calls
+    if text.startswith("[") and text.endswith("]"):
+        try:
+            arr = json.loads(text)
+        except ValueError:
+            return []
+        if not isinstance(arr, list) or not (1 <= len(arr) <= 20):
+            return []
+        calls = []
+        for item in arr:
+            if not isinstance(item, dict) or not item:
+                return []
+            call = _parse_named_object(item, registry, offered)
+            if call is None:
+                return []
+            calls.append(call)
+        return calls
+    if text.startswith("{") and text.endswith("}"):
+        try:
+            obj = json.loads(text)
+        except ValueError:
+            return []
+        if not isinstance(obj, dict) or not obj:
+            return []
+        if _is_named_wrapper(obj):
+            call = _parse_named_object(obj, registry, offered)
+        else:
+            call = _parse_bare_readonly(obj, registry, offered)
+        return [call] if call is not None else []
+    call = _parse_function_syntax(text, registry, offered)
+    return [call] if call is not None else []
+
+
+def repair_tool_call(content: str, registry: ToolRegistry, offered: set[str]) -> ToolCall | None:
+    """Tek çağrılık geriye uyumlu sarmalayıcı; bkz. `repair_tool_calls`."""
+    calls = repair_tool_calls(content, registry, offered)
+    return calls[0] if calls else None
 
 
 def validation_hint(tool: BaseTool) -> str:
@@ -494,6 +673,13 @@ _BARE_EXT = re.compile(
     r"(?<!\w)\.(txt|md|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|png|jpe?g|py|zip|log)(?!\w)",
     re.IGNORECASE,
 )
+_NON_DIR_FILE_SIGNAL = re.compile(
+    rf"(?<!\w)(?:taşı\w*|kopyala\w*|yaz(?!ıyor|ılı|ı(?:\b|yı|da|dan|lar|s\w*))\w*|"
+    rf"ayır\w*|ekle\w*|(?:yeniden )?adlandır\w*|düzenle\w*|değiştir\w*|"
+    rf"move\w*|copy|copies|writ\w*|split\w*|renam\w*|dosya\w*|belge\w*|file\w*|document\w*)"
+    rf"|{_EXT}",
+    re.IGNORECASE,
+)
 
 
 def _looks_like_raw_json(answer: str) -> bool:
@@ -527,6 +713,14 @@ def needs_completion_check(
         or _CONSENT.search(answer)
         or "files" not in light.groups
         or not any(_FILE_MUTATION_INTENT.search(v) for v in _texts(user_text))
+    ):
+        return False
+    if (
+        "create_directory" in succeeded_tools
+        and not incomplete_file_op
+        and not _is_clarification(answer)
+        and not _looks_like_raw_json(answer)
+        and not any(_NON_DIR_FILE_SIGNAL.search(v) for v in _texts(user_text))
     ):
         return False
     if not any(name in FILE_MUTATING_TOOLS for name in succeeded_tools):

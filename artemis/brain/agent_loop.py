@@ -36,7 +36,7 @@ from artemis.brain.light_mode import (
     narrowed_definitions,
     needs_completion_check,
     needs_nudge,
-    repair_tool_call,
+    repair_tool_calls,
     start_light,
     validation_hint,
     wants_apps,
@@ -1041,7 +1041,7 @@ class AgentLoop:
         self, turn: _Turn, completion: Completion, definitions: list[ToolDefinition],
         streamed: bool,
     ) -> Completion:
-        """Hafif kip: içerik tek bir araç çağrısı JSON'uysa ToolCall'a çevirir (ADR 0092).
+        """Hafif kip: içerik onarılabilir araç çağrısıysa ToolCall listesine çevirir (ADR 0092).
 
         Yalnız biçim düzelir; çağrı yine `_call_tool` ve SafetyGate'ten geçer. Tur başına en çok
         `MAX_REPAIRS`. Metin kullanıcıya akıtıldıysa onarılmaz: görünen yanıtla çalışan iş
@@ -1049,17 +1049,18 @@ class AgentLoop:
         light = turn.light
         if light is None or completion.tool_calls or streamed or light.repairs >= MAX_REPAIRS:
             return completion
-        repaired = repair_tool_call(
+        repaired = repair_tool_calls(
             completion.content, self.gate.registry, {d.name for d in definitions}
         )
-        if repaired is None:
+        if not repaired:
             return completion
         light.repairs += 1
-        self.context.audit.emit(
-            "light_mode_repair", turn_id=turn.state.turn_id, tool=repaired.name,
-            arguments=repaired.arguments,
-        )
-        return completion.model_copy(update={"content": "", "tool_calls": [repaired]})
+        for call in repaired:
+            self.context.audit.emit(
+                "light_mode_repair", turn_id=turn.state.turn_id, tool=call.name,
+                arguments=call.arguments,
+            )
+        return completion.model_copy(update={"content": "", "tool_calls": repaired})
 
     async def _call_tool(
         self, turn: _Turn, call: ToolCall, completion: Completion
