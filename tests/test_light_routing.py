@@ -116,3 +116,58 @@ def test_each_destructive_tool_gated_by_intent(tool: str, with_intent: str, with
 def test_destructive_names_are_registered_tools() -> None:
     registered = {d.name for d in discover_tools().definitions()}
     assert registered >= DESTRUCTIVE_TOOLS
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "geri al",
+        "geri alır mısın",
+        "geri alsana",
+        "geri alma",
+        "geri almak istiyorum",
+        "geri alın",
+        "geri alacak",
+        "son değişikliği geri al",
+        "son kuralı geri   al",
+        "GERİ ALIR MISIN",
+        "undo",
+        "UNDO",
+    ],
+)
+def test_undo_routing_matches_valid_turkish_and_english_forms(text: str) -> None:
+    assert "memory_admin" in route_groups(text)
+    names = route_tools(text)
+    assert names is not None and "memory_change_undo" in names
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "geri alışveriş",
+        "geri alan",
+        "geri alanı",
+        "geri alıcı",
+        "geri aldım",
+        "geri alman",
+        "undone",
+        "xgeri al",
+    ],
+)
+def test_undo_routing_rejects_unrelated_words(text: str) -> None:
+    assert "memory_admin" not in route_groups(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "tool"),
+    [
+        ("kural için geri alışveriş listesi", "memory_change_undo"),
+        ("kuralı geri alan kişi", "memory_change_undo"),
+        ("kuralı geri aldım", "memory_change_undo"),
+        ("rule is undone", "memory_change_undo"),
+        ("dosyayı geri alanı göster", "delete_file"),
+    ],
+)
+def test_undo_false_positives_do_not_expose_destructive_tools(text: str, tool: str) -> None:
+    names = route_tools(text)
+    assert names is not None and tool not in names

@@ -103,6 +103,11 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
 # Sözcük başı sabit; sonek serbest ("dosyayı", "klasörü"). Başlangıç sınırı Türkçe/İngilizce
 # ek aldığı için gerekli, bitiş sınırı yalnız kısa/belirsiz köklerde `(?!\w)` ile konur.
 _EXT = r"\w+\.(?:txt|md|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|png|jpe?g|py|zip|log)(?!\w)"
+# "geri al" + Türkçe fiil ekleri ya da sözcük sonu; "geri alışveriş", "geri alan", "undone" elenir.
+_UNDO_INTENT = (
+    r"geri\s+al(?:ın(?:ız)?|ır(?:ım|sın(?:ız)?|ız|lar)?|sa(?:na|nıza|nız|n)?|sın(?:lar)?|"
+    r"ayım|alım|ma(?:k|yı|ya|sı\w*)?|abil\w*|aca[kğ]\w*|ıyor\w*)?(?!\w)|undo(?!\w)"
+)
 _KEYWORDS: dict[str, str] = {
     "files": rf"dosya|klasör|dizin|belge|masaüstü|indirilenler|yeniden adlandır|file|folder|"
     rf"director|document|desktop|downloads|rename|{_EXT}",
@@ -116,8 +121,10 @@ _KEYWORDS: dict[str, str] = {
     "notes_memory": r"(?:not|note)(?:lar\w*|um\w*|ım\w*|s)?(?!\w)(?!\.\w)(?! defteri)|vault|"
     r"hafıza|hatırla(?!t)|unut|konuştuk|konuşmuştuk|geçen sefer|daha önce|"
     r"nerede kalmıştık|obsidian|remember|memory|forget|ikinci beyin",
-    "memory_admin": r"bundan sonra|bundan böyle|her zaman|asla|kural|rule|makbuz|receipt|"
-    r"geri al|undo",
+    "memory_admin": (
+        r"bundan sonra|bundan böyle|her zaman|asla|kural|rule|makbuz|receipt|"
+        + _UNDO_INTENT
+    ),
     "system_media": r"(?:ses|sesi)(?!\w)|volume|parlaklık|brightness|yeniden başlat|uyut|kilitle|"
     r"bilgisayar\w* kapat|shutdown|restart|sleep|lock|pil(?!\w)|battery|cpu|ram(?!\w)|disk|"
     r"sistem|system|saat|zaman|tarih|time|date|pano|clipboard|mute|sessiz",
@@ -142,7 +149,7 @@ DESTRUCTIVE_TOOLS = frozenset({
 _DESTRUCTIVE_INTENT = re.compile(
     r"(?<!\w)(?:sil\w*|kaldır\w*|yok et\w*|temizle\w*|temizlik|boşalt\w*|çöpe|unut\w*|"
     r"delet\w*|remov\w*|eras\w*|wip\w*|clear\w*|trash|discard\w*|forget\w*|purg\w*|"
-    r"iptal\w*|vazgeç\w*|geri al\w*|cancel\w*|undo|revert\w*)",
+    rf"iptal\w*|vazgeç\w*|cancel\w*|revert\w*|{_UNDO_INTENT})",
     re.IGNORECASE,
 )
 
