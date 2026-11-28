@@ -132,7 +132,11 @@ _KEYWORDS: dict[str, str] = {
     r"görüntü",
     "code_agent": r"kod(?!\w)|kodu|kodla|code|codex|proje|project|ajan|agent|commit|repo|"
     r"refactor|taslak|iş yaptır|implement",
-    "routines_research": r"rutin|routine|araştır|research|rapor|report|beceri|skill|makro",
+    # Yalın "rapor|report" dosya adlarını (rapor.txt, report.pdf) ve dosya işlerini yanlışlıkla
+    # araştırma grubuna çekip daraltmayı bozar; yalnız araştırma raporu bu grubu açar.
+    "routines_research": (
+        r"rutin|routine|araştır|research|araştırma rapor\w*|research report|beceri|skill|makro"
+    ),
     "messages": r"telegram|bildirim|bildir(?!\w)|notif|mesaj|message|toast",
 }
 _COMPILED = {name: re.compile(r"(?<!\w)(?:" + pattern + ")", re.IGNORECASE)
@@ -293,6 +297,14 @@ taşıdım" de."""
 _NEED_MORE_RULE = "\n8. Gereken araç listede yoksa need_more_tools çağır."
 # Yalnız ilgili grup seçilince eklenen kısa ek kurallar (önbellek: tur içinde değişmez).
 _GROUP_NOTES = {
+    "files": (
+        "\nDosya işi planı: 1) Önce incele (list_files; içeriğe göre seçmede her aday için "
+        "read_file). 2) Eksik hedef klasörleri create_directory ile aç. 3) Taşı/kopyala: "
+        "uzantı/toplu taşımada move_files (örn. *.txt, *.log), seçili/tekil dosyalarda "
+        "move_file, kopyalamada copy_file kullan. 4) Bitirmeden önce kullanıcının istediği "
+        "tüm uzantı, dosya, klasör ve çıktıyı kontrol et; sadece listeleyip, okuyup ya da "
+        "klasör açıp yarıda bırakma; belirtilmeyen dosyalara dokunma."
+    ),
     "code_agent": (
         "\nKod işi: önce code_agent_prepare ile taslak hazırla; code_agent_start'a taslağın TAM "
         "spec kopyasını ver. Başlatma onayını kullanıcı verir."
@@ -400,9 +412,36 @@ NUDGE_MESSAGE = (
 # Netleştirme sorusu dürtülür; onay/izin isteyen soru ASLA dürtülmez (kullanıcı onayı yerine
 # geçilmez): onay kalıbı varsa netleştirme kalıbı da olsa dürtü yok.
 _CLARIFY = re.compile(
-    r"\?\s*$|netleştir|hangi|(?<!\w)(?:ne|nereye|nerede|nereden|which|what|where|clarify)(?!\w)",
+    r"\?|netleştir|hangi|(?<!\w)(?:ne|nereye|nerede|nereden|which|what|where|clarify)(?!\w)",
     re.IGNORECASE,
 )
+_CLARIFY_IMPERATIVE_VERB = re.compile(
+    r"(?<!\w)(?:"
+    r"belirt(?:in|iniz|ebilir\w*|ir\b)?|"
+    r"paylaş(?:ın|ınız|abilir\w*|ır\b)?|"
+    r"söyle(?:yin|yiniz|yebilir\w*)?|"
+    r"yaz(?:ın|ınız|abilir\w*)|"
+    r"seç(?:in|iniz|ebilir\w*)|"
+    r"specify|tell me|let me know|please (?:provide|share)"
+    r")(?!\w)",
+    re.IGNORECASE,
+)
+_CLARIFY_IMPERATIVE_TARGET = re.compile(
+    r"(?<!\w)(?:dosya\w*|klasör\w*|dizin\w*|hedef\w*|yol\w*|adını|adlarını|konum\w*|"
+    r"file\w*|folder\w*|director\w*|target\w*|path\w*|name\w*|location\w*)(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def _is_clarification(answer: str) -> bool:
+    if _CLARIFY.search(answer):
+        return True
+    return bool(
+        _CLARIFY_IMPERATIVE_VERB.search(answer)
+        and _CLARIFY_IMPERATIVE_TARGET.search(answer)
+    )
+
+
 _CONSENT = re.compile(
     r"emin misin|onaylıyor musun|ister misin|izin|devam edeyim mi|doğru mu|are you sure|"
     r"confirm|should i|do you want|shall i|proceed",
@@ -425,7 +464,7 @@ def needs_nudge(
     # Lekeli tur ya da dış içerik taşıyan geçmişte model soruyorsa onu zorlamayız.
     if light is None or light.nudged or calls or external:
         return False
-    if _CONSENT.search(answer) or not _CLARIFY.search(answer):
+    if _CONSENT.search(answer) or not _is_clarification(answer):
         return False
     actions = {m.group(1).casefold() for m in _ACTIONS.finditer(text)}
     return len(actions) >= 2 or bool(_TARGET.search(text))

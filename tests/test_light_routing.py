@@ -171,3 +171,47 @@ def test_undo_routing_rejects_unrelated_words(text: str) -> None:
 def test_undo_false_positives_do_not_expose_destructive_tools(text: str, tool: str) -> None:
     names = route_tools(text)
     assert names is not None and tool not in names
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_tools"),
+    [
+        (
+            "içinde ACİL geçen raporları acil klasörüne taşı, diğerlerine dokunma.",
+            {"read_file", "move_file", "create_directory"},
+        ),
+        ("rapor.txt'yi oku", {"read_file"}),
+        (
+            "rapor.txt'nin aynı içerikle bir kopyasını yedek klasöründe oluştur",
+            {"copy_file", "create_directory"},
+        ),
+    ],
+)
+def test_file_tasks_with_rapor_do_not_widen_to_research(
+    text: str, expected_tools: set[str]
+) -> None:
+    assert route_groups(text) == ["files"]
+    names = route_tools(text)
+    assert names is not None
+    assert len(names) <= MAX_NARROWED_TOOLS
+    assert "delete_file" not in names
+    assert expected_tools <= names
+
+
+def test_report_pdf_does_not_trigger_routines_research() -> None:
+    groups = route_groups("rename the file report.pdf")
+    assert "files" in groups
+    assert "routines_research" not in groups
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "araştırma raporunu göster",
+        "bu konuyu araştır",
+        "rutini listele",
+        "show research report",
+    ],
+)
+def test_routines_research_still_routes_for_research_and_routines(text: str) -> None:
+    assert "routines_research" in route_groups(text)

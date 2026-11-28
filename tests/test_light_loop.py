@@ -435,3 +435,49 @@ async def test_light_off_stops_at_first_repeat(tmp_path: Path) -> None:
     assert len(runs) == 1 and result.stop_reason == "repeated_call"
     assert len(provider.requests) == 2
     assert "light_mode_repeat_hint" not in [e["event"] for e in audit_events(tmp_path)]
+
+
+async def test_files_group_prompt_includes_step_plan_and_stays_short(tmp_path: Path) -> None:
+    from artemis.brain.agent_loop import SYSTEM_PROMPT
+
+    loop, provider, _ = make(tmp_path, [Completion(content="tamam")])
+    await loop.run("rapor.txt'yi oku")
+    system = provider.requests[0][0][0].content
+    assert len(system) < len(SYSTEM_PROMPT) // 2
+    for token in ("move_files", "move_file", "copy_file", "create_directory"):
+        assert token in system
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Hangi klasör? Devam etmek için bilgi gerek.",
+        "Lütfen hedef klasörün adını belirtin.",
+        "Dosya yolunu paylaşın.",
+        "Please specify the target folder.",
+        "Tell me the destination path.",
+    ],
+)
+async def test_nudge_catches_mid_question_and_imperative_clarifications(
+    tmp_path: Path, answer: str
+) -> None:
+    loop, provider, _ = make(tmp_path, [Completion(content=answer), Completion(content="tamam")])
+    result = await loop.run("txt dosyalarını metin klasörüne taşı, yoksa oluştur")
+    assert len(provider.requests) == 2
+    assert result.text == "tamam"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Sonucu toplam.txt dosyasına yazdım.",
+        "Onaylıyor musun, hedef klasörü belirtin.",
+    ],
+)
+async def test_nudge_skips_completed_summaries_and_consent_even_with_imperatives(
+    tmp_path: Path, answer: str
+) -> None:
+    loop, provider, _ = make(tmp_path, [Completion(content=answer)])
+    result = await loop.run("rapor.txt dosyasını sil")
+    assert len(provider.requests) == 1
+    assert result.text == answer
