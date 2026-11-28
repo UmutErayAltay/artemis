@@ -752,13 +752,19 @@ def test_bridge_forwards_system_resume_and_routine_completion_chains(tmp_path: P
             seen_proactive.extend(
                 ev for ev in bridge.poll_events(64) if isinstance(ev, Proactive)
             )
-            return bool(seen_proactive)
+            return {"Tetikleyici · wake", "Öneri · rutin-sonrasi"} <= {
+                ev.title for ev in seen_proactive
+            }
 
+        # notify_system_resume() serve() beklemesini hemen kestiği için hem system_resume
+        # tetikleyicisi hem de rutin tamamlanma öneri zinciri poll_seconds beklenmeden gelir.
         assert _wait_until(_drain)
-        assert len(seen_proactive) == 1
-        assert seen_proactive[0].title == "Öneri · rutin-sonrasi"
-        assert seen_proactive[0].body == "Rutin bitti: selam"
-        assert seen_proactive[0].suggest == "Özetle"
+        assert len(seen_proactive) == 2
+        by_title = {ev.title: ev for ev in seen_proactive}
+        assert "Tetikleyici · wake" in by_title
+        chain_event = by_title["Öneri · rutin-sonrasi"]
+        assert chain_event.body == "Rutin bitti: selam"
+        assert chain_event.suggest == "Özetle"
     finally:
         bridge.shutdown()
         assert bridge._stopped.wait(timeout=20.0)
