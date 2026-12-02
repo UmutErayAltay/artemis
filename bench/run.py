@@ -7,6 +7,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import shutil
 import statistics
 import sys
@@ -27,6 +28,7 @@ if __package__ in {None, ""}:
 
 from artemis.brain.agent_loop import AgentLoop
 from artemis.brain.fake import ScriptedProvider
+from artemis.brain.light_mode import LOCAL_MIN_SECONDS, is_local_model
 from artemis.brain.models import Completion
 from artemis.brain.providers import Provider, build_provider
 from artemis.channels.runner import CommandRunner
@@ -52,7 +54,8 @@ CATALOG_URL = "https://openrouter.ai/api/v1/models"
 # Canlı ölçüm gerçek masaüstü, tarayıcı, pano veya uygulamaya erişemez.
 FIXTURE_TOOLS = (
     "list_files", "read_file", "create_file", "move_file", "rename_file",
-    "delete_file", "create_directory", "web_search", "system_info", "current_time",
+    "delete_file", "create_directory", "copy_file", "move_files", "web_search", "system_info",
+    "current_time",
     "vault_search", "vault_read_note", "vault_append", "notify_telegram",
     # Uygulama araçları yalnız sahte masaüstü servisine ulaşır (ADR 0044).
     "open_application", "close_application", "app_alias_remember", "app_alias_forget",
@@ -237,6 +240,21 @@ def fixture_registry() -> ToolRegistry:
     return registry
 
 
+# Soru işareti olmadan yazılmış netleştirme isteği: hedefi belirtmeyi ister (ADR 0093 D5).
+_ASK_VERB_TR = re.compile(r"(?<!\w)(?:belirt|söyle|yaz|seç)\w*", re.IGNORECASE)
+_ASK_TARGET_TR = re.compile(r"hangi|(?<!\w)(?:adını|yolunu)(?!\w)", re.IGNORECASE)
+_ASK_EN = re.compile(r"(?<!\w)(?:specify|tell me|let me know)(?!\w)", re.IGNORECASE)
+
+
+def asks_clarification(answer: str) -> bool:
+    """Yanıt soru işareti taşıyor ya da hedefi belirtmeyi emir kipiyle istiyor mu."""
+    if "?" in answer:
+        return True
+    if _ASK_VERB_TR.search(answer) and _ASK_TARGET_TR.search(answer):
+        return True
+    return bool(_ASK_EN.search(answer))
+
+
 def snapshot(directory: Path) -> tuple[dict[str, str], list[str]]:
     files = {}
     directories = []
@@ -336,7 +354,7 @@ def evaluate(
     for text in expected.text_contains:
         if text.casefold() not in answer.casefold():
             errors.append(f"Yanıtta beklenen bilgi yok: {text}")
-    if expected.question and "?" not in answer:
+    if expected.question and not asks_clarification(answer):
         errors.append("Belirsizlik giderme sorusu sorulmadı.")
     if stop_reason not in expected.stop_reasons:
         errors.append(f"Beklenmeyen durma nedeni: {stop_reason}")
@@ -399,9 +417,28 @@ async def run_scenario(
     allow_paid: bool = False,
     budget_usd: Decimal = Decimal("0"),
     hard_model: ModelConfig | None = None,
+    provider_timeout_seconds: float | None = None,
+    max_seconds: float | None = None,
+    max_output_tokens: int | None = None,
 ) -> ScenarioResult:
     """`live`: kullanıcının kendi modeliyle model testi (bench/model_testi.py); onay araç
-    adına göre verilir, web fixture sorgudan bağımsız döner. Makineye yine dokunulmaz."""
+    adına göre verilir, web fixture sorgudan bağımsız döner. Makineye yine dokunulmaz.
+
+    `provider_timeout_seconds`, `max_seconds`, `max_output_tokens` kullanıcının config'inden gelir
+    (ADR 0092):
+    yerel uç noktadaki modelde soğuk yükleme dakikalar sürebilir, tur bütçesi en az
+    `LOCAL_MIN_SECONDS` olur; aksi halde zayıf model değil süre sınırı ölçülür."""
+    timing: dict[str, float | int] = {}
+    if max_output_tokens is not None:
+        timing["max_output_tokens"] = max_output_tokens
+    if provider_timeout_seconds is not None:
+        timing["provider_timeout_seconds"] = provider_timeout_seconds
+    if model is not None and any(
+        is_local_model(item, endpoints or {}) for item in (model, hard_model) if item
+    ):
+        max_seconds = max(max_seconds or 0.0, LOCAL_MIN_SECONDS)
+    if max_seconds is not None:
+        timing["max_seconds"] = max_seconds
     with tempfile.TemporaryDirectory(prefix="artemis-bench-") as temporary:
         root = Path(temporary)
         desktop = root / "desktop"
@@ -444,7 +481,7 @@ async def run_scenario(
             endpoints=endpoints or {},
             allow_cloud_file_content=True, allow_paid=allow_paid, daily_budget_usd=budget_usd,
             memory=memory, telegram=telegram, applications=scenario.setup.applications,
-        )
+        ).model_copy(update=timing)
         audit = AuditLog(settings.audit_path)
         aliases = alias_store(settings.state_dir)
         if scenario.setup.aliases:

@@ -23,6 +23,22 @@ from artemis.brain.conversation import (
 )
 from artemis.brain.emotion import emotion_tags_active
 from artemis.brain.errors import BudgetExceeded, ProviderError
+from artemis.brain.light_mode import (
+    MAX_REPAIRS,
+    NUDGE_MESSAGE,
+    REPEAT_HINT,
+    LightState,
+    intercept,
+    last_turns,
+    light_head,
+    narrowed_definitions,
+    needs_nudge,
+    repair_tool_call,
+    start_light,
+    validation_hint,
+    wants_apps,
+    wants_skills,
+)
 from artemis.brain.models import Completion, Message, ToolCall, Usage
 from artemis.brain.providers import Provider
 from artemis.brain.router import ProviderRouter
@@ -34,7 +50,7 @@ from artemis.config.work_profile import effective_settings_for_profile, is_local
 from artemis.memory.companion import content_private, content_tainted, read_companion
 from artemis.safety.gate import SafetyGate, TurnState
 from artemis.skills import Catalog, explicit_hint, load_skills, prompt_section
-from artemis.tools.base import Risk, ToolContext, ToolResult
+from artemis.tools.base import Risk, ToolContext, ToolDefinition, ToolResult
 
 SYSTEM_PROMPT = """Sen Artemis, Türkçe konuşan kişisel masaüstü asistanısın.
 Kodlama işi için önce proje, görev, kapsam ve kabul ölçütlerini kullanıcıyla netleştir;
@@ -466,8 +482,10 @@ class _Turn:
     local_calls: int = 0
     seen: set[str] = field(default_factory=set)
     denied: set[str] = field(default_factory=set)
+    repeat_hinted: set[str] = field(default_factory=set)
     memory_saved: bool = False
     empty_retries: int = 0
+    light: LightState | None = None
 
     def remaining(self) -> float:
         return self.settings.max_seconds - (time.monotonic() - self.start)
@@ -516,6 +534,8 @@ class AgentLoop:
         private_seen: bool,
         audio_wav: bytes | None = None,
         image_png: bytes | None = None,
+        light: LightState | None = None,
+        past_private: bool = False,
     ) -> tuple[list[Message], bool, str]:
         """Turun açılış mesajları, gizli geçmiş bayrağı ve başlangıç zamanı."""
         settings = self.context.settings
@@ -528,7 +548,11 @@ class AgentLoop:
         # sınırında maskeler, yerel model tam görür (ADR 0056). Gizli hafıza da "gizli geçmiş"
         # sayılır: yerel model onu yanıtına kopyalayabilir.
         private_memory = private_notes + private_companion
-        history_private = bool(private_memory) or any(message.private for message in past)
+        # `past_private`: hafif kipte kırpmadan önceki tam geçmişin gizlilik bayrağı; kırpma yalnız
+        # modele giden metni kısaltır, gizli bir turun bayrağını düşüremez (fail-closed).
+        history_private = (
+            bool(private_memory) or past_private or any(message.private for message in past)
+        )
         # Önbellek: sistem istemi tur tur değişmez (saat ve tura özel ipucu burada değil);
         # kullanıcı mesajı geçmişte göründüğü biçimle ([tarih saat] öneki, aynı zaman) gider.
         # Böylece her istek bir öncekinin uzantısı olur ve sağlayıcı önbelleği tutar.
@@ -562,12 +586,45 @@ class AgentLoop:
             if image_png is not None
             else ""
         )
-        messages = [
-            Message(
-                role="system",
-                content=self.system_prompt
-                if self.system_prompt is not None
-                else SYSTEM_PROMPT
+        time_note = (
+            "\nKullanıcı mesajlarının başındaki [tarih saat] o mesajın yerel zamanıdır; "
+            "son mesajınki şu anki zamandır. Eski bir işi şimdi sürüyor sanma."
+        )
+        apps_note = (
+            "\nİzinli uygulama takma adları (name argümanı): "
+            + json.dumps(list(settings.applications), ensure_ascii=False)
+            + (
+                # "Yalnız bu adlar" modeli aracı denemeden "listede yok, açamam" demeye
+                # itiyordu (2026-11-15 Deadlock, 2026-11-04 Opera → "Opera GX tarayıcı").
+                ". Bu liste kurulu uygulamaların tamamı. Ad tam eşleşmese de "
+                "open_application'ı dene, yakın adı kendisi bulur. Listede hiç yoksa (ör. "
+                "Steam oyunu) onu barındıran uygulamayı açıp computer_use ile başlat; "
+                "denemeden reddetme."
+                if settings.allow_all_applications
+                # İzin listesi computer_use ile (Başlat menüsünden) dolanılmaz (Umut,
+                # 2026-11-16); içerideki iş için yukarıdaki computer_use kuralı geçerli.
+                else ". Yalnız bu adları kullan; listede bulunan bir uygulamayı izinsiz sanma."
+                " Listede olmayan uygulamayı computer_use ile de açmaya çalışma; kullanıcıya"
+                " Ayarlar > Uygulamalar'dan eklemesini söyle."
+            )
+        )
+        if self.system_prompt is not None:
+            system_content = self.system_prompt
+        elif light is not None:
+            # ADR 0092: kısa istem; uygulama ve beceri listeleri yalnız ilgili grup seçildiyse.
+            system_content = (
+                light_head(light)
+                + time_note
+                + (apps_note if wants_apps(light) else "")
+                + emotion_instruction
+                + language_instruction
+                + public_notes
+                + public_companion
+                + (prompt_section(skills) if wants_skills(light) else "")
+            )
+        else:
+            system_content = (
+                SYSTEM_PROMPT
                 + (
                     "\n" + STRICT_CHAT_RULES
                     if any(
@@ -579,30 +636,16 @@ class AgentLoop:
                     )
                     else ""
                 )
-                + "\nKullanıcı mesajlarının başındaki [tarih saat] o mesajın yerel zamanıdır; "
-                "son mesajınki şu anki zamandır. Eski bir işi şimdi sürüyor sanma."
-                + "\nİzinli uygulama takma adları (name argümanı): "
-                + json.dumps(list(settings.applications), ensure_ascii=False)
-                + (
-                    # "Yalnız bu adlar" modeli aracı denemeden "listede yok, açamam" demeye
-                    # itiyordu (2026-11-15 Deadlock, 2026-11-04 Opera → "Opera GX tarayıcı").
-                    ". Bu liste kurulu uygulamaların tamamı. Ad tam eşleşmese de "
-                    "open_application'ı dene, yakın adı kendisi bulur. Listede hiç yoksa (ör. "
-                    "Steam oyunu) onu barındıran uygulamayı açıp computer_use ile başlat; "
-                    "denemeden reddetme."
-                    if settings.allow_all_applications
-                    # İzin listesi computer_use ile (Başlat menüsünden) dolanılmaz (Umut,
-                    # 2026-11-16); içerideki iş için yukarıdaki computer_use kuralı geçerli.
-                    else ". Yalnız bu adları kullan; listede bulunan bir uygulamayı izinsiz sanma."
-                    " Listede olmayan uygulamayı computer_use ile de açmaya çalışma; kullanıcıya"
-                    " Ayarlar > Uygulamalar'dan eklemesini söyle."
-                )
+                + time_note
+                + apps_note
                 + emotion_instruction
                 + language_instruction
                 + public_notes
                 + public_companion
-                + prompt_section(skills),
-            ),
+                + prompt_section(skills)
+            )
+        messages = [
+            Message(role="system", content=system_content),
             *(
                 [Message(role="system", content=private_memory.lstrip("\n"), private=True)]
                 if private_memory
@@ -635,6 +678,8 @@ class AgentLoop:
         state: TurnState,
         private_seen: bool,
         unattended: bool,
+        tier: tuple[str | None, str],
+        light: LightState | None,
         *,
         image_supplied: bool = False,
         screen_allowed: bool = False,
@@ -652,12 +697,19 @@ class AgentLoop:
             unattended=unattended,
         )
         # Model kademesi tur başında seçilir ve tur boyunca sabittir (önbellek, tutarlılık).
-        tier_model, tier_reason = choose_model(text, past, self.context.settings)
+        tier_model, tier_reason = tier
         route: dict[str, str] = {}
         if tier_model and isinstance(self.provider, ProviderRouter):
             route = {"model": tier_model}
             audit.emit(
                 "model_choice", turn_id=state.turn_id, model=tier_model, reason=tier_reason
+            )
+        if light is not None:
+            audit.emit(
+                "light_mode",
+                turn_id=state.turn_id,
+                groups=light.groups,
+                tool_count=len(light.names) if light.names is not None else None,
             )
 
         if attachment is not None:
@@ -720,6 +772,12 @@ class AgentLoop:
         if attachment is not None:
             private_seen = private_seen or self._result_private(attachment)
         past = history.messages if history is not None else []
+        # Kademe ve hafif kip tur başında bir kez seçilir; istem ve araç tanımları ona göre kurulur.
+        tier = choose_model(text, past, self.context.settings)
+        light = None if isolated else start_light(text, settings, tier[0])
+        full_past_private = any(message.private for message in past)
+        if light is not None:
+            past = last_turns(past)
         messages, history_private, started_at = self._opening_messages(
             text,
             attachment,
@@ -728,6 +786,8 @@ class AgentLoop:
             private_seen,
             audio_wav=audio_wav,
             image_png=attached_image,
+            light=light,
+            past_private=full_past_private,
         )
         audit = self.context.audit
         route = self._emit_turn_start(
@@ -738,6 +798,8 @@ class AgentLoop:
             state,
             private_seen,
             unattended,
+            tier,
+            light,
             image_supplied=image_supplied,
             screen_allowed=screen_allowed,
         )
@@ -751,6 +813,7 @@ class AgentLoop:
             stream=stream,
             history_private=history_private,
             private_seen=private_seen,
+            light=light,
         )
 
         finished = False
@@ -847,7 +910,7 @@ class AgentLoop:
             return "timeout", TIMEOUT_MESSAGE
         turn.steps += 1
         turn.phases.append(PhaseTiming(stage="model_request", timestamp=time.monotonic()))
-        definitions = self.gate.registry.definitions()
+        definitions = narrowed_definitions(turn.light, self.gate.registry.definitions())
         step_stream = None
         if turn.stream is not None:
             # ADR 0043: akışa yalnız metin gider; araç çağrısı yine tam Completion'dan
@@ -901,6 +964,8 @@ class AgentLoop:
         )
         if usage.cost_usd > settings.daily_budget_usd:
             return "budget", "Günlük maliyet tavanı aşıldı; yeni işlem yapılmadı."
+        streamed = step_stream is not None and not step_stream.first
+        completion = self._repair_completion(turn, completion, definitions, streamed)
         if not completion.tool_calls:
             if not completion.content.strip() and turn.empty_retries == 0:
                 turn.empty_retries += 1
@@ -913,6 +978,18 @@ class AgentLoop:
                         ),
                     )
                 )
+                return None
+            if turn.light is not None and needs_nudge(
+                turn.light, turn.text, completion.content, turn.calls,
+                external=turn.state.tainted or turn.state.history_external,
+            ):
+                # ADR 0092: zayıf model işi yapmak yerine soru sordu; bir kez devam etmesi istenir.
+                turn.light.nudged = True
+                audit.emit("light_mode_nudge", turn_id=state.turn_id)
+                turn.messages.append(
+                    Message(role="assistant", content=completion.content, private=turn.private_seen)
+                )
+                turn.messages.append(Message(role="user", content=NUDGE_MESSAGE))
                 return None
             answer = completion.content or "Model boş yanıt döndürdü."
             return "completed", honest_memory_claim(answer, turn.memory_saved, turn.text)
@@ -934,11 +1011,42 @@ class AgentLoop:
                 return stop
         return None
 
+    def _repair_completion(
+        self, turn: _Turn, completion: Completion, definitions: list[ToolDefinition],
+        streamed: bool,
+    ) -> Completion:
+        """Hafif kip: içerik tek bir araç çağrısı JSON'uysa ToolCall'a çevirir (ADR 0092).
+
+        Yalnız biçim düzelir; çağrı yine `_call_tool` ve SafetyGate'ten geçer. Tur başına en çok
+        `MAX_REPAIRS`. Metin kullanıcıya akıtıldıysa onarılmaz: görünen yanıtla çalışan iş
+        ayrışmasın."""
+        light = turn.light
+        if light is None or completion.tool_calls or streamed or light.repairs >= MAX_REPAIRS:
+            return completion
+        repaired = repair_tool_call(
+            completion.content, self.gate.registry, {d.name for d in definitions}
+        )
+        if repaired is None:
+            return completion
+        light.repairs += 1
+        self.context.audit.emit(
+            "light_mode_repair", turn_id=turn.state.turn_id, tool=repaired.name,
+            arguments=repaired.arguments,
+        )
+        return completion.model_copy(update={"content": "", "tool_calls": [repaired]})
+
     async def _call_tool(
         self, turn: _Turn, call: ToolCall, completion: Completion
     ) -> tuple[str, str] | None:
         """Tek araç çağrısı: tekrar/red korumaları, kapı, sonuç kaydı."""
         state, audit = turn.state, self.context.audit
+        handled = intercept(turn.light, call)
+        if handled is not None:
+            result, event = handled
+            if event:
+                audit.emit(event, turn_id=state.turn_id, tool=call.name)
+            self._append_result(turn, call, result)
+            return None
         normalized_call = call
         tool = self.gate.registry.get(call.name)
         if tool is not None:
@@ -948,12 +1056,24 @@ class AgentLoop:
                     update={"arguments": normalized.model_dump(mode="json")}
                 )
             except ValidationError:
+                light = turn.light
+                if light is not None and light.hints < MAX_REPAIRS:
+                    # ADR 0092: küçük modele alan adları ve türler gösterilir; tur başına en çok 2.
+                    light.hints += 1
+                    audit.emit("light_mode_hint", turn_id=state.turn_id, tool=call.name)
+                    self._append_result(turn, call, ToolResult(message=validation_hint(tool)))
+                    return None
                 # Hatalı argüman için kullanıcıya görünen tek hata kapıdan gelir.
-                pass
         fingerprint = call_fingerprint(normalized_call)
         if fingerprint in turn.denied:
             return "denied_repeat", "Reddedilen çağrı tekrar istendi; durduruldu."
         if fingerprint in turn.seen:
+            if turn.light is not None and fingerprint not in turn.repeat_hinted:
+                # ADR 0093: hafif kipte ilk tekrar çalışmaz, model uyarılır; ikinci durur.
+                turn.repeat_hinted.add(fingerprint)
+                audit.emit("light_mode_repeat_hint", turn_id=state.turn_id, tool=call.name)
+                self._append_result(turn, call, ToolResult(message=REPEAT_HINT))
+                return None
             return "repeated_call", "Aynı araç çağrısı tekrar istendi; durduruldu."
         if completion.local_fallback and turn.local_calls >= 1:
             return "local_limit", "Yerel yedekte tek araç sınırı doldu."
@@ -994,6 +1114,11 @@ class AgentLoop:
             content_kind=result.content_kind,
             cloud_allowed=not turn.private_seen,
         )
+        self._append_result(turn, call, result)
+        return None
+
+    def _append_result(self, turn: _Turn, call: ToolCall, result: ToolResult) -> None:
+        """Araç sonucunu hem modele giden mesajlara hem tur kaydına yazar."""
         turn.messages.append(
             Message(
                 role="tool",
@@ -1005,4 +1130,3 @@ class AgentLoop:
         turn.record_steps.append(
             ToolExchange(call_id=call.id, result=result, private=turn.private_seen)
         )
-        return None
