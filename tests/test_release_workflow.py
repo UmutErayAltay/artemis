@@ -213,6 +213,10 @@ def test_release_workflow_builds_smoke_tests_signs_and_packages_ema_sidecar() ->
     sha_idx = names.index("Generate SHA256SUMS.txt manifest")
 
     assert build_idx < dl_idx < smoke_idx < upload_ema_idx < sign_ema_idx < pkg_idx < sha_idx
+    signed_smoke_idx = names.index("Smoke test signed EMA sidecar")
+    assert sign_ema_idx < signed_smoke_idx < pkg_idx
+    assert "steps.signing.outputs.signpath == 'true'" in str(steps[signed_smoke_idx]["if"])
+    assert "scripts/smoke_test_ema_sidecar.py" in str(steps[signed_smoke_idx]["run"])
 
     build_run = str(steps[build_idx]["run"])
     assert "https://download.pytorch.org/whl/cpu" in build_run
