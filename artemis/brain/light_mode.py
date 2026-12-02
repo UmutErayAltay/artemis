@@ -358,6 +358,9 @@ _DIRECT_CALL = re.compile(
     re.DOTALL,
 )
 _HARMONY_PREFIX = re.compile(r"(?:^|[\s|>])to=functions\.([a-zA-Z0-9_-]{1,64})\b")
+_HARMONY_LEAD = re.compile(
+    r"^(?:\s|<\|[^|>]{1,32}\|>|assistant|commentary|analysis|final)*$"
+)
 _HARMONY_PAYLOAD = re.compile(
     r"^(?:[\s:=]|<\|[^|>]{1,32}\|>|json|commentary|assistant)*"
     r"(\{.*\})\s*(?:<\|(?:call|return|end)\|>)?\s*$",
@@ -488,6 +491,9 @@ def _parse_function_syntax(
     last = prefixes[-1]
     name = last.group(1)
     if name not in offered:
+        return None
+    # Önekten önce yalnız Harmony belirteçleri olabilir; düz yazıdaki örnek çağrı onarılmaz.
+    if not _HARMONY_LEAD.match(text[: last.start(1) - len("to=functions.")]):
         return None
     payload = _HARMONY_PAYLOAD.match(text[last.end():])
     if not payload:

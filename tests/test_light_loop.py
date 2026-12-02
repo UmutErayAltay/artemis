@@ -830,6 +830,7 @@ async def test_repair_supports_zero_arg_calls_tags_arrays_and_harmony(tmp_path: 
         'mail_send({"to": "a@b.co"})',
         'to=functions.delete_file {"path": "a.txt"}',
         'to=functions.create_directory sonra {"path": "kayit"}',
+        'Şunu çalıştırabilirsin: to=functions.create_directory {"path": "kayit"}',
         '{"path": "a.txt", "content": "x"}',
     ],
 )
