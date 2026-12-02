@@ -5,7 +5,6 @@ Davranış SettingsPanel'dedir; 2. ve 3. grup sayfaları `settings_pages_extra.p
 
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from artemis.channels.desktop import voice_settings_section
 from artemis.channels.desktop.form_kit import (
     _HeightForWidthBox,
     _SpinBox,
@@ -553,14 +553,8 @@ def _speech_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
     panel.tts_combo.setToolTip(t("Değişiklik ses yeniden başlayınca uygulanır."))
     panel.tts_combo.addItem(t("Edge · Emel (bulut, internet gerekir)"), "edge")
     panel.tts_combo.addItem(t("Piper (yerel)"), "piper")
-    ema_missing = importlib.util.find_spec("ema_lightning") is None
-    ema_text = (
-        t("EMA (yerel, Türkçe) · kurulu değil") if ema_missing else t("EMA (yerel, Türkçe)")
-    )
-    panel.tts_combo.addItem(ema_text, "ema")
-    if ema_missing:
-        ema_index = panel.tts_combo.count() - 1
-        panel.tts_combo.model().item(ema_index).setEnabled(False)  # type: ignore[attr-defined]
+    panel.tts_combo.addItem(t("EMA (yerel, Türkçe)"), "ema")
+    voice_settings_section.sync_ema_tts_option(panel)
     panel.tts_combo.addItem(t("Bulut modeli (OpenRouter, Gemini…)"), "cloud")
     field(speech, t("Konuşma sesi"), panel.tts_combo, help=t(
         "Edge (bulut): yanıt metni konuşmaya çevrilmek üzere internete, bir bulut hizmetine "

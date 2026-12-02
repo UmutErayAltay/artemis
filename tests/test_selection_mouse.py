@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from artemis.channels.desktop.selection_mouse import (
     MouseSnapshot,
     SelectionCandidate,
     SelectionMouseWatcher,
+    is_fullscreen_window_rect,
 )
 from artemis.config.settings import SelectionActionsConfig
 
@@ -20,11 +22,12 @@ def _harness(
     *,
     probe_result: tuple[str | None, bool, bool] = ("Merhaba dünya", False, True),
     own_ui: bool = False,
+    is_fullscreen: Callable[[], bool] | None = None,
 ) -> tuple[
     SelectionMouseWatcher,
     list[SelectionCandidate],
     list[int],
-    dict[str, tuple[str | None, bool, bool] | bool],
+    dict[str, Any],
 ]:
     candidates: list[SelectionCandidate] = []
     dismisses: list[int] = []
@@ -35,6 +38,7 @@ def _harness(
         is_own_widget_at=lambda _x, _y: bool(state["own_ui"]),
         own_pid=999,
         probe_selection=lambda: state["probe"],
+        is_fullscreen=is_fullscreen or (lambda: False),
     )
     return watcher, candidates, dismisses, state
 
@@ -135,3 +139,90 @@ def test_mouse_popup_setting_defaults_and_settings_panel_sync(tmp_path: Path) ->
         panel.finish_inventory()
         panel.deleteLater()
         app.processEvents()
+
+
+def test_fullscreen_skips_probe_on_drag_and_double_click() -> None:
+    fullscreen_flag = {"active": True}
+    probe_calls = 0
+    candidates: list[SelectionCandidate] = []
+
+    def counting_probe() -> tuple[str | None, bool, bool]:
+        nonlocal probe_calls
+        probe_calls += 1
+        return ("Seçili metin", False, True)
+
+    watcher = SelectionMouseWatcher(
+        on_candidate=candidates.append,
+        on_dismiss=lambda: None,
+        own_pid=999,
+        probe_selection=counting_probe,
+        is_fullscreen=lambda: fullscreen_flag["active"],
+    )
+
+    # Tam ekran etkinken sürükleme aday üretmez ve _probe_selection çağrılmaz.
+    watcher.step(MouseSnapshot(True, 100, 100, hwnd=10, pid=200, exe_path="game.exe"), 1.0)
+    watcher.step(MouseSnapshot(False, 250, 100, hwnd=10, pid=200, exe_path="game.exe"), 1.2)
+    assert candidates == []
+    assert probe_calls == 0
+
+    # Tam ekran etkinken çift tıklama da aday üretmez ve _probe_selection çağrılmaz.
+    watcher.step(MouseSnapshot(True, 300, 300, hwnd=10, pid=200, exe_path="game.exe"), 3.0)
+    watcher.step(MouseSnapshot(False, 300, 300, hwnd=10, pid=200, exe_path="game.exe"), 3.05)
+    watcher.step(MouseSnapshot(True, 301, 300, hwnd=10, pid=200, exe_path="game.exe"), 3.2)
+    watcher.step(MouseSnapshot(False, 301, 300, hwnd=10, pid=200, exe_path="game.exe"), 3.25)
+    assert candidates == []
+    assert probe_calls == 0
+
+    # Tam ekran kapanınca (önbellek süresi sonrası) normal seçim akışı çalışır.
+    fullscreen_flag["active"] = False
+    watcher.step(MouseSnapshot(True, 100, 100, hwnd=10, pid=200, exe_path="notepad.exe"), 5.0)
+    watcher.step(MouseSnapshot(False, 220, 100, hwnd=10, pid=200, exe_path="notepad.exe"), 5.2)
+    assert candidates == [SelectionCandidate(220, 100, 10, pre_text="Seçili metin")]
+    assert probe_calls == 1
+
+
+def test_fullscreen_check_is_cached_within_window() -> None:
+    calls = 0
+    candidates: list[SelectionCandidate] = []
+
+    def counting_fullscreen() -> bool:
+        nonlocal calls
+        calls += 1
+        return False
+
+    watcher = SelectionMouseWatcher(
+        on_candidate=candidates.append,
+        on_dismiss=lambda: None,
+        own_pid=999,
+        probe_selection=lambda: ("Metin", False, True),
+        is_fullscreen=counting_fullscreen,
+        fullscreen_cache_seconds=1.0,
+    )
+
+    # Aynı hwnd ve 1 sn içinde iki tetiklemede tam ekran kontrolü yalnızca 1 kez çalışır.
+    watcher.step(MouseSnapshot(True, 10, 10, hwnd=42, pid=200, exe_path="app.exe"), 10.0)
+    watcher.step(MouseSnapshot(False, 90, 10, hwnd=42, pid=200, exe_path="app.exe"), 10.1)
+    watcher.step(MouseSnapshot(True, 10, 10, hwnd=42, pid=200, exe_path="app.exe"), 10.4)
+    watcher.step(MouseSnapshot(False, 90, 10, hwnd=42, pid=200, exe_path="app.exe"), 10.5)
+    assert calls == 1
+    assert len(candidates) == 2
+
+    # 1 sn geçince veya hwnd değişince yeniden yoklanır.
+    watcher.step(MouseSnapshot(True, 10, 10, hwnd=42, pid=200, exe_path="app.exe"), 11.6)
+    watcher.step(MouseSnapshot(False, 90, 10, hwnd=42, pid=200, exe_path="app.exe"), 11.7)
+    assert calls == 2
+
+    watcher.step(MouseSnapshot(True, 10, 10, hwnd=43, pid=200, exe_path="app.exe"), 11.8)
+    watcher.step(MouseSnapshot(False, 90, 10, hwnd=43, pid=200, exe_path="app.exe"), 11.9)
+    assert calls == 3
+
+
+def test_is_fullscreen_window_rect_excludes_desktop_and_detects_borderless() -> None:
+    primary = (0, 0, 1920, 1080)
+    secondary = (1920, 0, 1920, 1080)
+
+    assert is_fullscreen_window_rect("Progman", (0, 0, 1920, 1080), primary) is False
+    assert is_fullscreen_window_rect("WorkerW", (0, 0, 1920, 1080), primary) is False
+    assert is_fullscreen_window_rect("UnrealWindow", (0, 0, 1920, 1080), primary) is True
+    assert is_fullscreen_window_rect("Notepad", (100, 100, 1200, 800), primary) is False
+    assert is_fullscreen_window_rect("UnityWndClass", (1920, 0, 3840, 1080), secondary) is True

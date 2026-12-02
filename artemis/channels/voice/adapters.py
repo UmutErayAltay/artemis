@@ -10,12 +10,14 @@ import logging
 import math
 import os
 import queue
+import shutil
 import subprocess
 import threading
 import unicodedata
 import wave
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
+from pathlib import Path
 from time import monotonic
 from typing import Any, Protocol
 
@@ -29,8 +31,16 @@ from artemis.channels.voice.core import (
     SpeechSynthesizer,
     is_ghost_transcript,
 )
+from artemis.channels.voice.ema_synthesizer import (
+    EMA_NOT_INSTALLED_MSG as EMA_NOT_INSTALLED_MSG,
+)
+from artemis.channels.voice.ema_synthesizer import (
+    EmaSynthesizer as EmaSynthesizer,
+)
+from artemis.channels.voice.ema_synthesizer import (
+    is_ema_available as is_ema_available,
+)
 from artemis.config.settings import EndpointConfig, VoiceConfig
-from artemis.i18n import t
 from artemis.safety.audit import AuditLog
 from artemis.tools.platform import child_environment
 
@@ -749,100 +759,84 @@ class PiperSynthesizer:
         return None
 
 
-class EmaSynthesizer:
-    """EMA Lightning ile yerel Türkçe PCM blokları üretir."""
+# Bellek sınırları: kaynak TLS üzerinden Microsoft Edge TTS; PyAV ise faster-whisper'ın da süreç
+# içinde kullandığı aynı FFmpeg kitaplığı, bu yüzden süreç içi çözme kabul edildi. Yine de hatalı
+# ya da kötü niyetli bir yanıt belleği şişirmesin diye hem MP3 hem PCM tamponu sınırlıdır.
+_EDGE_MP3_MAX_BYTES = 8 * 1024 * 1024
+_EDGE_PCM_MAX_BYTES = 24000 * 2 * 600  # 10 dakikalık 24 kHz mono s16
 
-    def __init__(self, config: VoiceConfig) -> None:
-        self.config = config
-        self._tts: Any = None
-        self._inference_lock = threading.Lock()
 
-    def _load(self) -> Any:
-        if self._tts is None:
-            try:
-                ema_module = importlib.import_module("ema_lightning")
-            except ImportError as error:
-                raise RuntimeError(
-                    "EMA TTS kurulu değil; `pip install .[ema]`."
-                ) from error
-            self._tts = ema_module.EMA()
-        return self._tts
+def _ffmpeg_available(ffmpeg_cmd: str) -> bool:
+    """Yapılandırılmış ffmpeg yolunun dosya olarak veya PATH'te bulunduğunu doğrular."""
+    cmd = ffmpeg_cmd.strip()
+    if not cmd:
+        return False
+    if Path(cmd).is_file():
+        return True
+    return shutil.which(cmd) is not None
 
-    def prepare(self) -> None:
-        """EMA modelini yükler; ilk gerçek yanıt hızlansın diye bir kez ısınır."""
-        self._load()
-        with self._inference_lock:
-            self._tts.say(t("Merhaba."))
 
-    async def stream(self, text: str, cancelled: asyncio.Event) -> AsyncIterator[PCMChunk]:
-        if not text.strip():
-            return
-        chunks: queue.Queue[PCMChunk | None] = queue.Queue(maxsize=4)
-        failure: list[BaseException] = []
+def _pyav_error_types() -> tuple[type[Exception], ...]:
+    """PyAV içe aktarıldığında FFmpegError tabanını güvenli biçimde döndürür."""
+    try:
+        av = importlib.import_module("av")
+    except ImportError:
+        return ()
+    candidates: list[type[Exception]] = []
+    for obj in (av, getattr(av, "error", None)):
+        err = getattr(obj, "FFmpegError", None)
+        if isinstance(err, type) and issubclass(err, Exception) and err not in candidates:
+            candidates.append(err)
+    return tuple(candidates)
 
-        def produce() -> None:
-            with self._inference_lock:
-                try:
-                    if cancelled.is_set():
-                        return
-                    numpy = importlib.import_module("numpy")
-                    for chunk in self._load().stream(text, sample_rate=24000):
-                        if cancelled.is_set():
-                            break
-                        x = numpy.clip(chunk, -1.0, 1.0)
-                        pcm = (x * 32767).astype("<i2").tobytes()
-                        item = PCMChunk(pcm, 24000, 1, 2)
-                        while not cancelled.is_set():
-                            try:
-                                chunks.put(item, timeout=0.1)
-                                break
-                            except queue.Full:
-                                continue
-                except (OSError, RuntimeError, ValueError) as error:
-                    failure.append(error)
-                finally:
-                    with suppress(queue.Full):
-                        chunks.put_nowait(None)
 
-        worker = asyncio.create_task(asyncio.to_thread(produce))
-        try:
-            while True:
-                try:
-                    item = await asyncio.to_thread(chunks.get, True, 0.1)
-                except queue.Empty:
-                    if worker.done():
-                        break
-                    if cancelled.is_set():
-                        break
-                    continue
-                if item is None:
+def _decode_mp3_with_pyav(mp3_bytes: bytes) -> bytes:
+    """Edge MP3 baytlarını ffmpeg olmadan PyAV ile 24 kHz tek kanallı s16le PCM'e çözer."""
+    try:
+        av = importlib.import_module("av")
+    except ImportError as error:
+        raise RuntimeError("Edge sesi için ffmpeg ya da PyAV gerekli.") from error
+    if not mp3_bytes:
+        return b""
+    pyav_errors = _pyav_error_types() + (OSError, ValueError, RuntimeError)
+    pcm = bytearray()
+    too_big = False
+    try:
+        with av.open(io.BytesIO(mp3_bytes), format="mp3") as container:
+            resampler = av.AudioResampler(format="s16", layout="mono", rate=24000)
+            for frame in container.decode(audio=0):
+                for resampled in resampler.resample(frame):
+                    pcm.extend(bytes(resampled.planes[0])[: resampled.samples * 2])
+                if len(pcm) > _EDGE_PCM_MAX_BYTES:
+                    too_big = True
                     break
-                if not cancelled.is_set():
-                    yield item
-            await asyncio.shield(worker)
-            if failure:
-                raise RuntimeError("EMA sesi üretilemedi.") from failure[0]
-        finally:
-            if not worker.done():
-                # Generator kapanınca üreticiye iptal aktar; yerel inference
-                # bittiği ve thread lock bırakıldığı doğrulanana kadar bekle.
-                cancelled.set()
-                await asyncio.shield(worker)
-
-    async def close(self) -> None:
-        return None
+            else:
+                for resampled in resampler.resample(None):
+                    pcm.extend(bytes(resampled.planes[0])[: resampled.samples * 2])
+    except pyav_errors as error:
+        raise RuntimeError("PyAV MP3 çözümleyemedi.") from error
+    if too_big or len(pcm) > _EDGE_PCM_MAX_BYTES:
+        raise RuntimeError("Edge sesi beklenenden büyük; durduruldu.")
+    return bytes(pcm)
 
 
 class EdgeTTSynthesizer:
-    """Edge MP3 akışını sabit ffmpeg argv ile PCM'e çevirir."""
+    """Edge MP3 akışını ffmpeg ile, yoksa süreç içi PyAV ile PCM'e çevirir."""
 
-    def __init__(self, config: VoiceConfig, audit: AuditLog) -> None:
+    def __init__(
+        self,
+        config: VoiceConfig,
+        audit: AuditLog,
+        *,
+        mp3_decoder: Callable[[bytes], bytes] | None = None,
+    ) -> None:
         if not config.allow_cloud_tts_text:
             raise ValueError("Edge TTS için allow_cloud_tts_text açık olmalı.")
         if not config.edge_voice:
             raise ValueError("voice.edge_voice açıkça ayarlanmalı.")
         self.config = config
         self.audit = audit
+        self._mp3_decoder = mp3_decoder
         self._process: asyncio.subprocess.Process | None = None
 
     async def stream(self, text: str, cancelled: asyncio.Event) -> AsyncIterator[PCMChunk]:
@@ -862,6 +856,10 @@ class EdgeTTSynthesizer:
             communicate = edge_tts.Communicate(text, self.config.edge_voice)
         except edge_errors as error:
             raise RuntimeError("Edge TTS yanıt vermedi.") from error
+        if not _ffmpeg_available(self.config.ffmpeg):
+            async for chunk in self._stream_with_decoder(communicate, edge_errors, cancelled):
+                yield chunk
+            return
         process = await self._start_process()
         self._process = process
         if process.stdin is None or process.stdout is None:
@@ -930,6 +928,45 @@ class EdgeTTSynthesizer:
                 logger.warning("Edge TTS akışı temizlenemedi (%s).", type(error).__name__)
             await self._stop(process)
             self._process = None
+
+    async def _stream_with_decoder(
+        self,
+        communicate: Any,
+        edge_errors: tuple[type[Exception], ...],
+        cancelled: asyncio.Event,
+    ) -> AsyncIterator[PCMChunk]:
+        """ffmpeg yokken MP3 paketlerini toplayıp süreç içi çözücüyle 4096 B PCM üretir."""
+        decoder = self._mp3_decoder
+        if decoder is None:
+            try:
+                importlib.import_module("av")
+            except ImportError as error:
+                raise RuntimeError("Edge sesi için ffmpeg ya da PyAV gerekli.") from error
+            decoder = _decode_mp3_with_pyav
+        buf = bytearray()
+        try:
+            async for packet in communicate.stream():
+                if cancelled.is_set():
+                    return
+                if packet.get("type") == "audio":
+                    buf.extend(packet["data"])
+                    if len(buf) > _EDGE_MP3_MAX_BYTES:
+                        raise RuntimeError("Edge sesi beklenenden büyük; durduruldu.")
+        except edge_errors as error:
+            raise RuntimeError("Edge TTS akışı başarısız oldu.") from error
+        if cancelled.is_set() or not buf:
+            return
+        pcm = await asyncio.to_thread(decoder, bytes(buf))
+        if cancelled.is_set() or not pcm:
+            return
+        # Yarım örnek (tek bayt) oynatıcıyı bozar; hizalı bölümden dilimle.
+        pcm = pcm[: len(pcm) - (len(pcm) & 1)]
+        for offset in range(0, len(pcm), 4096):
+            if cancelled.is_set():
+                return
+            chunk = pcm[offset : offset + 4096]
+            if chunk:
+                yield PCMChunk(chunk, 24000, 1, 2)
 
     async def _start_process(self) -> asyncio.subprocess.Process:
         async def create() -> asyncio.subprocess.Process:

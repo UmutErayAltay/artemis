@@ -743,3 +743,78 @@ def test_voice_telemetry_card_handles_invalid_yaml_gracefully(
     finally:
         card.deleteLater()
         qt_app.processEvents()
+
+
+def test_voice_preview_thread_emits_failed_once_on_unexpected_exception_and_finished_resets_status(
+    tmp_path: Path, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _WeirdError(Exception):
+        pass
+
+    async def boom(*_args: Any, **_kwargs: Any) -> None:
+        raise _WeirdError("beklenmeyen hata")
+
+    monkeypatch.setattr(voice_preview, "run_voice_preview", boom)
+    req = VoicePreviewRequest(
+        backend="edge",
+        edge_voice="tr-TR-EmelNeural",
+        piper_voice="",
+        piper_model=None,
+        piper_config=None,
+        tts_cloud_endpoint="",
+        tts_cloud_protocol="openai",
+        tts_cloud_model="",
+        tts_cloud_voice="",
+        tts_cloud_sample_rate=24000,
+        tts_cloud_allow_paid=False,
+        allow_cloud_tts_text=True,
+        ffmpeg="ffmpeg",
+        sample_text="Test.",
+    )
+    done_msgs: list[str] = []
+    failed_msgs: list[str] = []
+    thread = VoicePreviewThread(req, None, tmp_path / "audit.jsonl")
+    thread.done.connect(done_msgs.append)
+    thread.failed.connect(failed_msgs.append)
+    thread.run()
+    assert done_msgs == []
+    assert len(failed_msgs) == 1
+    assert "_WeirdError" in failed_msgs[0]
+
+    # Sinyal gelmeden iş parçacığı biterse _voice_preview_finished takılı durumu sıfırlar.
+    panel = SettingsPanel(config(tmp_path))
+    try:
+        panel._tts_preview_reported = False
+        panel.tts_preview_status.setText("Ses önizleniyor…")
+        panel._voice_preview_finished()
+        assert panel.tts_preview_status.text() == "Ses önizlenemedi."
+    finally:
+        panel.finish_inventory()
+        panel.deleteLater()
+        qt_app.processEvents()
+
+
+def test_piper_preview_missing_voice_names_voice_and_download_location(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    from artemis.i18n import set_language
+
+    panel = SettingsPanel(config(tmp_path))
+    try:
+        panel.tts_combo.setCurrentIndex(panel.tts_combo.findData("piper"))
+        panel.piper_voice_combo.setEditText("tr_TR-dfki-medium")
+        req, _ep, _audit, err = validate_preview_request(panel)
+        assert req is None and err is not None
+        assert "tr_TR-dfki-medium" in err
+        assert "Modeller ve ölçüm" in err
+
+        set_language("en")
+        req_en, _ep_en, _audit_en, err_en = validate_preview_request(panel)
+        assert req_en is None and err_en is not None
+        assert "tr_TR-dfki-medium" in err_en
+        assert "Models & metrics" in err_en
+    finally:
+        set_language("tr")
+        panel.finish_inventory()
+        panel.deleteLater()
+        qt_app.processEvents()

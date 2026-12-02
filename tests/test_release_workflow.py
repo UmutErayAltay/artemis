@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sys
 import tomllib
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -193,3 +195,85 @@ def test_installer_removes_stale_internal_files_before_install() -> None:
     section = iss[iss.index("[InstallDelete]") : iss.index("[Files]")]
     assert 'Type: filesandordirs; Name: "{app}\_internal"' in section
     assert "DisableDirPage=yes" in iss  # {app} kullanıcı seçimi değil; silme güvenli
+
+
+def test_release_workflow_builds_smoke_tests_signs_and_packages_ema_sidecar() -> None:
+    data = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    steps = data["jobs"]["build"]["steps"]
+    names = [s.get("name", "") for s in steps]
+
+    build_idx = names.index("Build EMA sidecar add-on")
+    dl_idx = names.index("Pre-download EMA model files and verify licenses")
+    smoke_idx = names.index("Smoke test EMA sidecar")
+    upload_ema_idx = names.index("Upload unsigned EMA sidecar for SignPath")
+    sign_ema_idx = names.index("Sign EMA sidecar via SignPath")
+    pkg_idx = names.index("Package EMA sidecar archive")
+    sha_idx = names.index("Generate SHA256SUMS.txt manifest")
+
+    assert build_idx < dl_idx < smoke_idx < upload_ema_idx < sign_ema_idx < pkg_idx < sha_idx
+
+    build_run = str(steps[build_idx]["run"])
+    assert "https://download.pytorch.org/whl/cpu" in build_run
+    assert "ema-lightning==1.1.2" in build_run
+    assert "packaging/ema_sidecar.spec" in build_run
+
+    dl_step = steps[dl_idx]
+    assert "dist/artemis-ema/hf" in str(dl_step.get("env", {}).get("HF_HOME", ""))
+    for fname in ("config.json", "ema.pt", "decoder.pt"):
+        assert fname in str(dl_step["run"])
+
+    assert "scripts/smoke_test_ema_sidecar.py" in str(steps[smoke_idx]["run"])
+    assert "dist/artemis-ema/artemis-ema.exe" in str(steps[smoke_idx]["run"])
+
+    sign_ema = steps[sign_ema_idx]
+    assert "steps.signing.outputs.signpath == 'true'" in str(sign_ema.get("if", ""))
+    assert sign_ema["with"]["output-artifact-directory"] == "dist/artemis-ema"
+    assert "steps.upload_unsigned_ema.outputs.artifact-id" in str(
+        sign_ema["with"]["github-artifact-id"]
+    )
+
+    assert "Artemis-EMA-" in str(steps[pkg_idx]["run"])
+    assert "Artemis-EMA-" in str(steps[sha_idx]["run"])
+
+    upload_all = steps[names.index("Upload installer artifacts")]
+    assert "Artemis-EMA-*.zip" in str(upload_all["with"]["path"])
+
+    release_steps = data["jobs"]["release"]["steps"]
+    gh_release = next(
+        s
+        for s in release_steps
+        if str(s.get("uses", "")).startswith("softprops/action-gh-release")
+    )
+    assert "release-assets/Artemis-EMA-*.zip" in str(gh_release["with"]["files"])
+
+
+def test_smoke_test_ema_sidecar_passes_and_rejects_zero_pcm(tmp_path: Path) -> None:
+    from scripts.smoke_test_ema_sidecar import run_smoke_test
+
+    ok_script = tmp_path / "ok_sidecar.py"
+    ok_script.write_text(
+        "import json, struct, sys\n"
+        "for raw in sys.stdin.buffer:\n"
+        "    req = json.loads(raw.decode('utf-8'))\n"
+        "    if req.get('cmd') == 'quit':\n"
+        "        raise SystemExit(0)\n"
+        "    sys.stdout.buffer.write(struct.pack('<I', 4) + b'\\x01\\x00\\x02\\x00')\n"
+        "    sys.stdout.buffer.write(struct.pack('<I', 0))\n"
+        "    sys.stdout.buffer.flush()\n",
+        encoding="utf-8",
+    )
+    assert run_smoke_test([sys.executable, str(ok_script)], timeout=10.0) == 4
+
+    empty_script = tmp_path / "empty_sidecar.py"
+    empty_script.write_text(
+        "import json, struct, sys\n"
+        "for raw in sys.stdin.buffer:\n"
+        "    req = json.loads(raw.decode('utf-8'))\n"
+        "    if req.get('cmd') == 'quit':\n"
+        "        raise SystemExit(0)\n"
+        "    sys.stdout.buffer.write(struct.pack('<I', 0))\n"
+        "    sys.stdout.buffer.flush()\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="0 bayt"):
+        run_smoke_test([sys.executable, str(empty_script)], timeout=10.0)

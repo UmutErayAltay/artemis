@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import sys
+import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -11,10 +12,15 @@ import httpx
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
+    QCheckBox,
+    QFileDialog,
     QFrame,
+    QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -23,21 +29,27 @@ from PySide6.QtWidgets import (
 from artemis.channels.desktop.form_kit import button_row, meta_label
 from artemis.channels.desktop.page_kit import PathHint
 from artemis.channels.desktop.thread_shutdown import DETACHED, shutdown_thread, start_unparented
+from artemis.channels.voice.ema_addon import EMA_APPROX_SIZE_MB
 from artemis.channels.voice.model_health import (
+    _PIPER_VOICE_RE,
     VoiceModelEntry,
     clean_voice_model,
+    download_piper_voice_by_id,
     download_voice_model,
     format_size_bytes,
+    import_piper_voice_files,
     inventory_voice_models,
     summarize_health,
     verify_voice_model,
 )
-from artemis.i18n import t
+from artemis.i18n import current_language, t
 
 _DETACHED = DETACHED
 
 InventoryFn = Callable[[Path], list[VoiceModelEntry]]
 EntryOpFn = Callable[[str, Path], VoiceModelEntry]
+PiperImportFn = Callable[[Path, Path, bool], VoiceModelEntry]
+PiperIdDownloadFn = Callable[[str, Path], VoiceModelEntry]
 
 
 def _status_badge(status: str) -> str:
@@ -57,6 +69,8 @@ def _family_name(family: str) -> str:
         return "Silero VAD"
     if family == "dfn3":
         return "DeepFilterNet3"
+    if family == "ema":
+        return "EMA"
     return family
 
 
@@ -65,6 +79,7 @@ class _ModelOpThread(QThread):
 
     completed = Signal(int, str, object, str)
     failed = Signal(int, str, str)
+    progress = Signal(int, object, object)
 
     def __init__(
         self,
@@ -72,17 +87,30 @@ class _ModelOpThread(QThread):
         op: str,
         work: Callable[[], tuple[list[VoiceModelEntry], str]],
         parent: QWidget | None = None,
+        *,
+        progress_work: (
+            Callable[[Callable[[int, int | None], None]], tuple[list[VoiceModelEntry], str]]
+            | None
+        ) = None,
     ) -> None:
         super().__init__(parent)
         self.generation = generation
         self.op = op
         self._work = work
+        self._progress_work = progress_work
+
+    def _emit_progress(self, done: int, total: int | None) -> None:
+        if not self.isInterruptionRequested():
+            self.progress.emit(self.generation, done, total)
 
     def run(self) -> None:
         # BaseException dahil her yolda GUI bir sonuç almalı (durum etiketi takılı kalmasın).
         reported = False
         try:
-            entries, message = self._work()
+            if self._progress_work is not None:
+                entries, message = self._progress_work(self._emit_progress)
+            else:
+                entries, message = self._work()
             if not self.isInterruptionRequested():
                 self.completed.emit(self.generation, self.op, entries, message)
             reported = True
@@ -120,6 +148,8 @@ class VoiceModelManagerWidget(QFrame):
         verify_fn: EntryOpFn | None = None,
         download_fn: EntryOpFn | None = None,
         clean_fn: EntryOpFn | None = None,
+        import_piper_fn: PiperImportFn | None = None,
+        download_piper_id_fn: PiperIdDownloadFn | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("card")
@@ -127,10 +157,20 @@ class VoiceModelManagerWidget(QFrame):
         self._demo = demo
         self._inventory_fn: InventoryFn = inventory_fn or inventory_voice_models
         self._verify_fn: EntryOpFn = verify_fn or verify_voice_model
+        self._custom_download_fn: EntryOpFn | None = download_fn
         self._download_fn: EntryOpFn = download_fn or download_voice_model
         self._clean_fn: EntryOpFn = clean_fn or clean_voice_model
-        self._entries: list[VoiceModelEntry] = []
+        self._import_piper_fn: PiperImportFn = import_piper_fn or (
+            lambda src, cfg, ow: import_piper_voice_files(src, cfg, overwrite=ow)
+        )
+        self._download_piper_id_fn: PiperIdDownloadFn = download_piper_id_fn or (
+            lambda vid, cfg: download_piper_voice_by_id(vid, cfg)
+        )
+        self._all_entries: list[VoiceModelEntry] = []
+        self._entries: list[VoiceModelEntry] = []  # listede görünenler (satır dizini = satır)
         self._thread: _ModelOpThread | None = None
+        self._current_op: str = ""
+        self._cancel_event = threading.Event()
         self._generation = 0
 
         layout = QVBoxLayout(self)
@@ -160,6 +200,12 @@ class VoiceModelManagerWidget(QFrame):
         self.verify_all_button.clicked.connect(self.trigger_verify_all)
         layout.addLayout(button_row(self.refresh_button, self.verify_all_button))
 
+        # Varsayılan liste yalnız uygulama dilindekileri gösterir; tercih yalnız oturumluk.
+        self.show_all_check = QCheckBox(t("Tüm dilleri göster"))
+        self.show_all_check.setAccessibleName(t("Tüm dillerdeki ses modellerini göster"))
+        self.show_all_check.toggled.connect(lambda _on: self.apply_entries(self._all_entries))
+        layout.addWidget(self.show_all_check)
+
         self.model_list = QListWidget()
         self.model_list.setAccessibleName(t("Ses modelleri listesi"))
         self.model_list.setHorizontalScrollBarPolicy(
@@ -184,6 +230,11 @@ class VoiceModelManagerWidget(QFrame):
         self.download_button.setAccessibleName(t("Seçili ses modelini indir"))
         self.download_button.clicked.connect(lambda: self.trigger_download())
 
+        self.cancel_button = QPushButton(t("İptal"))
+        self.cancel_button.setAccessibleName(t("İndirmeyi iptal et"))
+        self.cancel_button.setVisible(False)
+        self.cancel_button.clicked.connect(self._on_cancel_clicked)
+
         self.verify_button = QPushButton(t("Doğrula"))
         self.verify_button.setAccessibleName(t("Seçili ses modelini doğrula"))
         self.verify_button.clicked.connect(lambda: self.trigger_verify())
@@ -193,8 +244,39 @@ class VoiceModelManagerWidget(QFrame):
         self.clean_button.clicked.connect(lambda: self.trigger_clean())
 
         layout.addLayout(
-            button_row(self.download_button, self.verify_button, self.clean_button)
+            button_row(
+                self.download_button,
+                self.cancel_button,
+                self.verify_button,
+                self.clean_button,
+            )
         )
+
+        self.import_piper_button = QPushButton(t("Dosyadan Piper sesi ekle…"))
+        self.import_piper_button.setAccessibleName(t("Dosyadan Piper sesi ekle…"))
+        self.import_piper_button.setToolTip(
+            t("Yerel .onnx ve .onnx.json Piper ses dosyalarını modeller klasörüne kopyalar.")
+        )
+        self.import_piper_button.clicked.connect(self._on_import_piper_clicked)
+        layout.addLayout(button_row(self.import_piper_button))
+
+        piper_id_row = QHBoxLayout()
+        piper_id_row.setSpacing(8)
+        self.piper_id_input = QLineEdit()
+        self.piper_id_input.setMaxLength(128)
+        self.piper_id_input.setPlaceholderText(t("ör. de_DE-thorsten-medium"))
+        self.piper_id_input.setAccessibleName(t("Piper ses kimliği"))
+        self.piper_id_input.returnPressed.connect(lambda: self.trigger_download_piper_id())
+        self.piper_id_download_button = QPushButton(t("Piper ses kimliği ile indir"))
+        self.piper_id_download_button.setToolTip(
+            t("Resmi Piper ses kimliğiyle Hugging Face üzerinden ses indirir.")
+        )
+        self.piper_id_download_button.clicked.connect(
+            lambda: self.trigger_download_piper_id()
+        )
+        piper_id_row.addWidget(self.piper_id_input, 1)
+        piper_id_row.addWidget(self.piper_id_download_button)
+        layout.addLayout(piper_id_row)
 
         self.status_label = meta_label("")
         self.status_label.setAccessibleName(t("Ses modeli işlem durumu"))
@@ -223,7 +305,17 @@ class VoiceModelManagerWidget(QFrame):
         return super().sizeHint().expandedTo(self.minimumSizeHint())
 
     def entries(self) -> list[VoiceModelEntry]:
-        return list(self._entries)
+        return list(self._all_entries)
+
+    def _is_visible(self, entry: VoiceModelEntry) -> bool:
+        """Dil eşleşen, dilden bağımsız, kurulu ya da yapılandırılmış modeller her zaman görünür."""
+        return (
+            self.show_all_check.isChecked()
+            or entry.language is None
+            or entry.language == current_language()
+            or entry.status != "missing"
+            or entry.active
+        )
 
     def selected_entry(self) -> VoiceModelEntry | None:
         row = self.model_list.currentRow()
@@ -257,8 +349,9 @@ class VoiceModelManagerWidget(QFrame):
         """Hazır envanter listesini sinyal yaymadan arayüze uygular."""
         current = self.selected_entry()
         selected_id = current.id if current is not None else None
-        self._entries = list(entries)
-        summary = summarize_health(self._entries)
+        self._all_entries = list(entries)
+        self._entries = [e for e in self._all_entries if self._is_visible(e)]
+        summary = summarize_health(self._all_entries)
         self.summary_label.setText(
             t(
                 "{ok}/{total} hazır · Eksik: {missing} · Bozuk: {corrupt} · Disk: {size}"
@@ -284,7 +377,7 @@ class VoiceModelManagerWidget(QFrame):
                     flags.append(t("paket içi"))
                 if entry.active:
                     flags.append(t("etkin"))
-                text = f"{entry.label} · {' · '.join(flags)}"
+                text = f"{t(entry.label)} · {' · '.join(flags)}"
                 item = QListWidgetItem(text)
                 item.setData(Qt.ItemDataRole.UserRole, entry.id)
                 item.setToolTip(f"{_family_name(entry.family)} · {entry.detail}")
@@ -311,8 +404,9 @@ class VoiceModelManagerWidget(QFrame):
             self.detail_label.setText(t("Listeden bir ses modeli seç."))
             self.path_label.set_full_text("", "")
             return
+        detail = self._entry_detail_text(entry)
         self.detail_label.setText(
-            f"{_family_name(entry.family)} · {_status_badge(entry.status)} · {entry.detail}"
+            f"{_family_name(entry.family)} · {_status_badge(entry.status)} · {detail}"
         )
         if entry.path is not None:
             path_str = str(entry.path)
@@ -320,11 +414,29 @@ class VoiceModelManagerWidget(QFrame):
         else:
             self.path_label.set_full_text(t("Konum: yerel diskte yok"), "")
 
+    @staticmethod
+    def _entry_detail_text(entry: VoiceModelEntry) -> str:
+        if entry.family == "ema":
+            if entry.status == "ok":
+                return t("Etkin · Kurulu.") if entry.active else t("Kurulu.")
+            if entry.status == "missing":
+                return t("Kurulu değil (~{mb} MB).").format(mb=EMA_APPROX_SIZE_MB)
+        return entry.detail
+
     def _sync_buttons(self) -> None:
         busy = self._thread is not None and self._thread.isRunning()
         entry = self.selected_entry()
         self.refresh_button.setEnabled(not busy)
-        self.verify_all_button.setEnabled(not busy and bool(self._entries))
+        self.verify_all_button.setEnabled(not busy and bool(self._all_entries))
+        self.import_piper_button.setEnabled(not busy and not self._demo)
+        self.piper_id_input.setEnabled(not busy and not self._demo)
+        self.piper_id_download_button.setEnabled(not busy and not self._demo)
+        downloading = busy and self._current_op == "download"
+        self.cancel_button.setVisible(downloading)
+        self.cancel_button.setEnabled(downloading and not self._cancel_event.is_set())
+        is_ema = entry is not None and entry.family == "ema"
+        self.download_button.setText(t("Kur") if is_ema else t("İndir"))
+        self.clean_button.setText(t("Kaldır") if is_ema else t("Temizle"))
         if entry is None:
             self.download_button.setEnabled(False)
             self.verify_button.setEnabled(False)
@@ -357,14 +469,22 @@ class VoiceModelManagerWidget(QFrame):
         op: str,
         busy_message: str,
         work: Callable[[], tuple[list[VoiceModelEntry], str]],
+        *,
+        progress_work: (
+            Callable[[Callable[[int, int | None], None]], tuple[list[VoiceModelEntry], str]]
+            | None
+        ) = None,
     ) -> bool:
         if self._thread is not None and self._thread.isRunning():
             return False
         self._generation += 1
         gen = self._generation
-        thread = _ModelOpThread(gen, op, work)
+        self._current_op = op
+        self._cancel_event = threading.Event()
+        thread = _ModelOpThread(gen, op, work, progress_work=progress_work)
         thread.completed.connect(self._on_task_done)
         thread.failed.connect(self._on_task_failed)
+        thread.progress.connect(self._on_task_progress)
         thread.finished.connect(self._on_task_finished)
         self._thread = thread
         self.status_label.setText(busy_message)
@@ -383,7 +503,7 @@ class VoiceModelManagerWidget(QFrame):
         return self._start_task(op, t("Ses modelleri taranıyor…"), _work)
 
     def trigger_verify_all(self) -> bool:
-        snapshot = list(self._entries)
+        snapshot = list(self._all_entries)
 
         def _work() -> tuple[list[VoiceModelEntry], str]:
             for entry in snapshot:
@@ -414,11 +534,11 @@ class VoiceModelManagerWidget(QFrame):
             entries = self._inventory_fn(self._config_path)
             msg = (
                 t("{label} doğrulandı ({detail}).").format(
-                    label=verified.label, detail=verified.detail
+                    label=t(verified.label), detail=verified.detail
                 )
                 if verified.status == "ok"
                 else t("{label} doğrulanamadı: {detail}").format(
-                    label=verified.label, detail=verified.detail
+                    label=t(verified.label), detail=verified.detail
                 )
             )
             return entries, msg
@@ -438,10 +558,49 @@ class VoiceModelManagerWidget(QFrame):
         def _work() -> tuple[list[VoiceModelEntry], str]:
             downloaded = self._download_fn(target_id, self._config_path)
             entries = self._inventory_fn(self._config_path)
-            msg = t("{label} indirildi ve hazır.").format(label=downloaded.label)
+            msg = t("{label} indirildi ve hazır.").format(label=t(downloaded.label))
             return entries, msg
 
-        return self._start_task("download", t("Model indiriliyor…"), _work)
+        def _progress_work(
+            report: Callable[[int, int | None], None],
+        ) -> tuple[list[VoiceModelEntry], str]:
+            if self._custom_download_fn is not None:
+                return _work()
+            downloaded = download_voice_model(
+                target_id,
+                self._config_path,
+                progress=report,
+                cancelled=self._cancel_event.is_set,
+            )
+            entries = self._inventory_fn(self._config_path)
+            msg = t("{label} indirildi ve hazır.").format(label=t(downloaded.label))
+            return entries, msg
+
+        return self._start_task(
+            "download",
+            t("Model indiriliyor…"),
+            _work,
+            progress_work=_progress_work,
+        )
+
+    def _on_cancel_clicked(self) -> None:
+        self._cancel_event.set()
+        self.cancel_button.setEnabled(False)
+
+    def _on_task_progress(self, generation: int, done: object, total: object) -> None:
+        if generation != self._generation or not isinstance(done, int):
+            return
+        if isinstance(total, int) and total > 0:
+            self.status_label.setText(
+                t("İndiriliyor: {done} MB / {total} MB").format(
+                    done=f"{done / 1e6:.1f}",
+                    total=f"{total / 1e6:.1f}",
+                )
+            )
+        else:
+            self.status_label.setText(
+                t("İndiriliyor: {done} MB").format(done=f"{done / 1e6:.1f}")
+            )
 
     def trigger_clean(self, entry_id: str | None = None) -> bool:
         if self._demo:
@@ -456,10 +615,73 @@ class VoiceModelManagerWidget(QFrame):
         def _work() -> tuple[list[VoiceModelEntry], str]:
             cleaned = self._clean_fn(target_id, self._config_path)
             entries = self._inventory_fn(self._config_path)
-            msg = t("{label} diskten temizlendi.").format(label=cleaned.label)
+            msg = t("{label} diskten temizlendi.").format(label=t(cleaned.label))
             return entries, msg
 
         return self._start_task("clean", t("Model temizleniyor…"), _work)
+
+    def _on_import_piper_clicked(self) -> None:
+        if self._demo:
+            return
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            t("Piper ses dosyası seç"),
+            "",
+            t("Piper ses modeli (*.onnx)"),
+        )
+        if not chosen:
+            return
+        onnx_path = Path(chosen)
+        models_dir = self._config_path.parent / "models"
+        dest_onnx = models_dir / f"{onnx_path.stem}.onnx"
+        dest_json = models_dir / f"{onnx_path.stem}.onnx.json"
+        overwrite = False
+        if dest_onnx.exists() or dest_json.exists():
+            answer = QMessageBox.question(
+                self,
+                t("Üzerine yaz"),
+                t("Bu Piper sesi zaten kurulu ({voice_id}). Üzerine yazılsın mı?").format(
+                    voice_id=onnx_path.stem
+                ),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            overwrite = True
+        self.trigger_import_piper(onnx_path, overwrite=overwrite)
+
+    def trigger_import_piper(self, onnx_source: Path, *, overwrite: bool = False) -> bool:
+        if self._demo:
+            return False
+        src = Path(onnx_source)
+
+        def _work() -> tuple[list[VoiceModelEntry], str]:
+            imported = self._import_piper_fn(src, self._config_path, overwrite)
+            entries = self._inventory_fn(self._config_path)
+            msg = t("{label} eklendi ve kullanıma hazır.").format(label=t(imported.label))
+            return entries, msg
+
+        return self._start_task("import_piper", t("Piper sesi ekleniyor…"), _work)
+
+    def trigger_download_piper_id(self, voice_id: str | None = None) -> bool:
+        if self._demo:
+            return False
+        raw = self.piper_id_input.text() if voice_id is None else voice_id
+        cleaned = raw.strip()
+        if _PIPER_VOICE_RE.fullmatch(cleaned) is None:
+            self.status_label.setText(
+                t("Geçersiz Piper ses kimliği (ör. de_DE-thorsten-medium).")
+            )
+            return False
+
+        def _work() -> tuple[list[VoiceModelEntry], str]:
+            downloaded = self._download_piper_id_fn(cleaned, self._config_path)
+            entries = self._inventory_fn(self._config_path)
+            msg = t("{label} indirildi ve hazır.").format(label=t(downloaded.label))
+            return entries, msg
+
+        return self._start_task("download_piper_id", t("Model indiriliyor…"), _work)
 
     def _on_task_done(
         self, generation: int, op: str, entries: object, message: str
@@ -483,18 +705,22 @@ class VoiceModelManagerWidget(QFrame):
         if sender is not None and sender is not self._thread:
             return
         self._thread = None
+        self._current_op = ""
         self._sync_buttons()
 
     def finish(self) -> None:
         self._generation += 1
+        self._cancel_event.set()
         thread = self._thread
         self._thread = None
+        self._current_op = ""
         if thread is not None:
             with contextlib.suppress(RuntimeError):
                 if shutdown_thread(
                     thread,
                     ("completed", self._on_task_done),
                     ("failed", self._on_task_failed),
+                    ("progress", self._on_task_progress),
                     ("finished", self._on_task_finished),
                 ):
                     return

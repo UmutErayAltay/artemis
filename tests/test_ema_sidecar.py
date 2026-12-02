@@ -1,0 +1,312 @@
+"""EMA yan süreç ses motoru ve protokol testleri (ADR 0091)."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import artemis.channels.voice.adapters as voice_adapters
+from artemis.channels.voice import ema_sidecar, ema_synthesizer
+from artemis.channels.voice.adapters import (
+    EMA_NOT_INSTALLED_MSG,
+    EmaSynthesizer,
+    is_ema_available,
+)
+from artemis.config.paths import ema_addon_dir, ema_sidecar_executable
+from artemis.config.settings import VoiceConfig
+
+_FAKE_SIDECAR_SOURCE = """
+import json
+import os
+import struct
+import sys
+import time
+from pathlib import Path
+
+log_dir = Path(sys.argv[1])
+hang_on_quit = len(sys.argv) > 2 and sys.argv[2] == "--hang-quit"
+(log_dir / "pids.log").open("a", encoding="utf-8").write(f"{os.getpid()}\\n")
+
+def send_frame(payload: bytes) -> None:
+    sys.stdout.buffer.write(struct.pack("<I", len(payload)))
+    if payload:
+        sys.stdout.buffer.write(payload)
+    sys.stdout.buffer.flush()
+
+for raw in sys.stdin.buffer:
+    line = raw.decode("utf-8").strip()
+    if not line:
+        continue
+    req = json.loads(line)
+    if req.get("cmd") == "quit":
+        (log_dir / "quit.log").open("a", encoding="utf-8").write(f"{os.getpid()}\\n")
+        if hang_on_quit:
+            time.sleep(30.0)
+        raise SystemExit(0)
+    req_id = req.get("id")
+    text = req.get("text", "")
+    if text == "FAIL":
+        sys.stderr.write(json.dumps({"id": req_id, "error": "ValueError"}) + "\\n")
+        sys.stderr.flush()
+        send_frame(b"")
+        continue
+    if text == "DIE":
+        send_frame(b"\\x01\\x00\\x02\\x00")
+        os._exit(1)
+    if text == "SLOW":
+        send_frame(b"\\x10\\x00\\x20\\x00")
+        for _ in range(100):
+            time.sleep(0.05)
+            send_frame(b"\\x30\\x00\\x40\\x00")
+        send_frame(b"")
+        continue
+    send_frame(b"\\x01\\x00\\x02\\x00")
+    send_frame(b"\\x03\\x00\\x04\\x00")
+    send_frame(b"")
+"""
+
+
+def _write_fake_sidecar(tmp_path: Path) -> tuple[Path, Path]:
+    script = tmp_path / "fake_ema_sidecar.py"
+    script.write_text(_FAKE_SIDECAR_SOURCE, encoding="utf-8")
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir(exist_ok=True)
+    return script, log_dir
+
+
+def test_ema_addon_paths_windows_and_linux(tmp_path: Path) -> None:
+    win_dir = ema_addon_dir(
+        env={"LOCALAPPDATA": str(tmp_path / "LocalApp")},
+        home=tmp_path / "home",
+        windows=True,
+    )
+    assert win_dir == tmp_path / "LocalApp" / "Artemis" / "engines" / "ema"
+    assert ema_sidecar_executable(win_dir, windows=True) == win_dir / "artemis-ema.exe"
+
+    lin_dir = ema_addon_dir(
+        env={"XDG_DATA_HOME": str(tmp_path / "xdg")},
+        home=tmp_path / "home",
+        windows=False,
+    )
+    assert lin_dir == tmp_path / "xdg" / "artemis" / "engines" / "ema"
+    assert ema_sidecar_executable(lin_dir, windows=False) == lin_dir / "artemis-ema"
+
+    fallback_lin = ema_addon_dir(env={}, home=tmp_path / "home", windows=False)
+    assert fallback_lin == tmp_path / "home" / ".local" / "share" / "artemis" / "engines" / "ema"
+
+
+def test_ema_serve_protocol_frames_errors_and_quit() -> None:
+    class FakeTTS:
+        def stream(self, text: str, sample_rate: int):
+            assert sample_rate == 24000
+            if text == "boom":
+                raise RuntimeError("sentez hatası")
+            yield np.array([0.0, 0.5], dtype=np.float32)
+
+    stdin = io.BytesIO(
+        b'{"id": 1, "text": "merhaba"}\n'
+        b'{"id": 2, "text": "   "}\n'
+        b'{"id": 3, "text": "boom"}\n'
+        b'{"cmd": "quit"}\n'
+    )
+    stdout = io.BytesIO()
+    stderr = io.StringIO()
+
+    code = ema_sidecar.serve(stdin, stdout, stderr, synth_factory=FakeTTS)
+    assert code == 0
+
+    raw = stdout.getvalue()
+    frames: list[bytes] = []
+    pos = 0
+    while pos < len(raw):
+        (length,) = struct.unpack("<I", raw[pos : pos + 4])
+        pos += 4
+        frames.append(raw[pos : pos + length])
+        pos += length
+
+    # İstek 1: 1 PCM çerçevesi + 0 bitiş; İstek 2 (boş): 0 bitiş; İstek 3 (hata): 0 bitiş
+    assert len(frames) == 4
+    assert len(frames[0]) == 4
+    assert frames[1] == b""
+    assert frames[2] == b""
+    assert frames[3] == b""
+
+    err_lines = [json.loads(line) for line in stderr.getvalue().splitlines() if line.strip()]
+    assert err_lines == [{"id": 3, "error": "RuntimeError"}]
+
+
+def test_configure_offline_env_prefers_hf_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.delenv("HF_HOME", raising=False)
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "stale-cache"))
+    monkeypatch.setenv("HUGGINGFACE_HUB_CACHE", str(tmp_path / "stale-hub-cache"))
+    hf_dir = tmp_path / "hf"
+    hf_dir.mkdir()
+
+    selected = ema_sidecar.configure_offline_env(tmp_path)
+    assert selected == hf_dir
+    assert ema_sidecar.os.environ["HF_HUB_OFFLINE"] == "1"
+    assert ema_sidecar.os.environ["HF_HOME"] == str(hf_dir)
+    assert "HF_HUB_CACHE" not in ema_sidecar.os.environ
+    assert "HUGGINGFACE_HUB_CACHE" not in ema_sidecar.os.environ
+
+
+def test_configure_offline_env_falls_back_to_internal_hf_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.delenv("HF_HOME", raising=False)
+    internal_hf = tmp_path / "_internal" / "hf"
+    internal_hf.mkdir(parents=True)
+
+    selected = ema_sidecar.configure_offline_env(tmp_path)
+    assert selected == internal_hf
+    assert ema_sidecar.os.environ["HF_HUB_OFFLINE"] == "1"
+    assert ema_sidecar.os.environ["HF_HOME"] == str(internal_hf)
+
+
+async def test_sidecar_normal_stream_reuses_process_and_closes_cleanly(tmp_path: Path) -> None:
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    synth = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(script), str(log_dir)),
+    )
+    try:
+        synth.prepare()
+        first = await asyncio.wait_for(_collect_chunks(synth, "Merhaba"), timeout=10.0)
+        second = await asyncio.wait_for(_collect_chunks(synth, "Tekrar"), timeout=10.0)
+    finally:
+        await asyncio.wait_for(synth.close(), timeout=5.0)
+
+    assert [c.pcm for c in first] == [b"\x01\x00\x02\x00", b"\x03\x00\x04\x00"]
+    assert all((c.sample_rate, c.channels, c.sample_width) == (24000, 1, 2) for c in first)
+    assert [c.pcm for c in second] == [b"\x01\x00\x02\x00", b"\x03\x00\x04\x00"]
+
+    pids = (log_dir / "pids.log").read_text(encoding="utf-8").splitlines()
+    quits = (log_dir / "quit.log").read_text(encoding="utf-8").splitlines()
+    assert len(pids) == 1
+    assert quits == pids
+
+
+async def test_sidecar_error_frame_raises_and_recovers_for_next_request(tmp_path: Path) -> None:
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    synth = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(script), str(log_dir)),
+    )
+    try:
+        with pytest.raises(RuntimeError, match="ValueError"):
+            await asyncio.wait_for(_collect_chunks(synth, "FAIL"), timeout=10.0)
+        ok = await asyncio.wait_for(_collect_chunks(synth, "Sonraki"), timeout=10.0)
+        assert [c.pcm for c in ok] == [b"\x01\x00\x02\x00", b"\x03\x00\x04\x00"]
+    finally:
+        await asyncio.wait_for(synth.close(), timeout=5.0)
+
+
+async def test_sidecar_cancel_mid_stream_kills_and_restarts_lazily(tmp_path: Path) -> None:
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    synth = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(script), str(log_dir)),
+    )
+    try:
+        cancelled = asyncio.Event()
+        received: list[bytes] = []
+
+        async def _consume_and_cancel() -> None:
+            async for chunk in synth.stream("SLOW", cancelled):
+                received.append(chunk.pcm)
+                cancelled.set()
+
+        await asyncio.wait_for(_consume_and_cancel(), timeout=10.0)
+        assert received == [b"\x10\x00\x20\x00"]
+        assert synth._proc is None
+
+        # İptal sonrası bir sonraki istek yeni yan süreç başlatır.
+        recovered = await asyncio.wait_for(_collect_chunks(synth, "Yeni"), timeout=10.0)
+        assert [c.pcm for c in recovered] == [b"\x01\x00\x02\x00", b"\x03\x00\x04\x00"]
+        pids = (log_dir / "pids.log").read_text(encoding="utf-8").splitlines()
+        assert len(pids) == 2
+        assert pids[0] != pids[1]
+    finally:
+        await asyncio.wait_for(synth.close(), timeout=5.0)
+
+
+async def test_sidecar_unexpected_exit_raises_without_hanging(tmp_path: Path) -> None:
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    synth = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(script), str(log_dir)),
+    )
+    try:
+        with pytest.raises(RuntimeError, match="beklenmedik biçimde kapandı"):
+            await asyncio.wait_for(
+                _collect_all(synth, "DIE"),
+                timeout=10.0,
+            )
+        assert synth._proc is None
+    finally:
+        await asyncio.wait_for(synth.close(), timeout=5.0)
+
+
+async def _collect_chunks(synth: EmaSynthesizer, text: str) -> list[voice_adapters.PCMChunk]:
+    return [c async for c in synth.stream(text, asyncio.Event())]
+
+
+async def _collect_all(synth: EmaSynthesizer, text: str) -> list[bytes]:
+    return [c.pcm async for c in synth.stream(text, asyncio.Event())]
+
+
+async def test_sidecar_close_kills_unresponsive_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    monkeypatch.setattr(ema_synthesizer, "_EMA_CLOSE_TIMEOUT_SECONDS", 0.2)
+    synth = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(script), str(log_dir), "--hang-quit"),
+    )
+    _ = await asyncio.wait_for(_collect_chunks(synth, "Merhaba"), timeout=10.0)
+    proc = synth._proc
+    assert proc is not None and proc.returncode is None
+
+    await asyncio.wait_for(synth.close(), timeout=5.0)
+    assert synth._proc is None
+    assert proc.returncode is not None
+
+
+def test_is_ema_available_and_missing_error_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(voice_adapters.importlib.util, "find_spec", lambda _name: None)
+    assert not is_ema_available(tmp_path)
+
+    original_import = voice_adapters.importlib.import_module
+
+    def no_ema(name: str):
+        if name == "ema_lightning":
+            raise ImportError("no ema")
+        return original_import(name)
+
+    monkeypatch.setattr(voice_adapters.importlib, "import_module", no_ema)
+    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=tmp_path)
+    with pytest.raises(RuntimeError, match="Modeller ve ölçüm"):
+        synth.prepare()
+    assert EMA_NOT_INSTALLED_MSG == (
+        "EMA ses motoru kurulu değil; Ayarlar > Ses > Modeller ve ölçüm'den indir."
+    )
+
+    exe = ema_sidecar_executable(tmp_path)
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_bytes(b"stub")
+    assert is_ema_available(tmp_path)
+    synth.prepare()

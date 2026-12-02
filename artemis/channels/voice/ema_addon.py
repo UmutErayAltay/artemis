@@ -1,0 +1,404 @@
+"""İsteğe bağlı EMA ses motoru yan süreç eklentisini indirme, doğrulama ve kurma (ADR 0091)."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import os
+import re
+import shutil
+import stat
+import sys
+import tempfile
+import zipfile
+from collections.abc import Callable, Iterable
+from pathlib import Path, PureWindowsPath
+
+import httpx
+
+from artemis.config.paths import ema_addon_dir, ema_sidecar_executable
+from artemis.update_check import current_version
+
+EMA_ADDON_REPO = "UmutErayAltay/artemis"
+EMA_RELEASE_BASE_URL = f"https://github.com/{EMA_ADDON_REPO}/releases/download"
+EMA_MAX_DOWNLOAD_BYTES = 600 * 1024 * 1024
+EMA_MANIFEST_MAX_BYTES = 1024 * 1024
+EMA_APPROX_SIZE_MB = 300
+EMA_MAX_EXTRACTED_BYTES = 2 * 1024 * 1024 * 1024
+EMA_MAX_ZIP_ENTRIES = 50_000
+
+_VERSION_RE = re.compile(r"^\d+(?:\.\d+)+(?:[a-zA-Z0-9._-]+)?$")
+_SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
+_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+_COPY_CHUNK_BYTES = 64 * 1024
+
+UrlFetchFn = Callable[[str], bytes]
+StreamFetchFn = Callable[[str], Iterable[bytes]]
+ProgressFn = Callable[[int, int | None], None]
+CancelFn = Callable[[], bool]
+
+
+def running_version() -> str:
+    """Çalışan Artemis sürümünü döndürür."""
+    return current_version()
+
+
+def ema_release_urls(version: str | None = None) -> tuple[str, str, str]:
+    """Çalışan sürüme kilitli EMA eklenti zip ve SHA256SUMS.txt adreslerini döndürür."""
+    raw = running_version() if version is None else version
+    cleaned = raw.strip().lstrip("vV")
+    if not cleaned or cleaned == "0.0.0" or _VERSION_RE.fullmatch(cleaned) is None:
+        raise ValueError(f"Geçersiz uygulama sürümü: {raw!r}")
+    asset_name = f"Artemis-EMA-{cleaned}.zip"
+    release_prefix = f"{EMA_RELEASE_BASE_URL}/v{cleaned}"
+    return (
+        asset_name,
+        f"{release_prefix}/{asset_name}",
+        f"{release_prefix}/SHA256SUMS.txt",
+    )
+
+
+def parse_sha256sums(text: str, filename: str) -> str:
+    """`SHA256SUMS.txt` içeriğinden hedef dosya adına karşılık gelen SHA-256 özetini çıkarır."""
+    target = filename.strip()
+    if not target:
+        raise ValueError("Hedef dosya adı boş olamaz.")
+    seen: dict[str, str] = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = _SHA256_LINE_RE.match(stripped)
+        if match is None:
+            continue
+        digest = match.group(1).lower()
+        name = match.group(2).strip()
+        if name in seen and seen[name] != digest:
+            raise ValueError(f"SHA256SUMS.txt içinde çakışan özet: {name}")
+        seen[name] = digest
+    if target not in seen:
+        raise ValueError(f"SHA256SUMS.txt içinde dosya özeti bulunamadı: {target}")
+    return seen[target]
+
+
+def _require_https_request(request: httpx.Request) -> None:
+    if request.url.scheme != "https":
+        raise ValueError("Yalnız HTTPS adresleri indirilebilir (yönlendirme reddedildi).")
+
+
+def _validate_release_url(url: str) -> None:
+    if not url.startswith(f"{EMA_RELEASE_BASE_URL}/"):
+        raise ValueError("EMA eklentisi yalnız resmi GitHub Releases adresinden indirilebilir.")
+
+
+def _default_url_fetch(url: str) -> bytes:
+    _validate_release_url(url)
+    try:
+        with (
+            httpx.Client(
+                follow_redirects=True,
+                timeout=60.0,
+                event_hooks={"request": [_require_https_request]},
+            ) as client,
+            client.stream("GET", url) as response,
+        ):
+            response.raise_for_status()
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                body.extend(chunk)
+                if len(body) > EMA_MANIFEST_MAX_BYTES:
+                    raise OSError("SHA256SUMS.txt boyut sınırını aştı.")
+            return bytes(body)
+    except httpx.HTTPError as exc:
+        raise OSError(
+            f"EMA eklenti manifesti indirilemedi (ağ hatası): {type(exc).__name__}"
+        ) from exc
+
+
+def _parse_content_length(value: str | None) -> int | None:
+    if not value:
+        return None
+    stripped = value.strip()
+    if not stripped.isdecimal():
+        return None
+    parsed = int(stripped)
+    return parsed if parsed > 0 else None
+
+
+def _stream_https_to_file(
+    url: str,
+    dest: Path,
+    *,
+    max_bytes: int,
+    progress: ProgressFn | None,
+    cancelled: CancelFn | None,
+) -> tuple[int, str]:
+    _validate_release_url(url)
+    hasher = hashlib.sha256()
+    downloaded = 0
+    try:
+        with (
+            httpx.Client(
+                follow_redirects=True,
+                timeout=120.0,
+                event_hooks={"request": [_require_https_request]},
+            ) as client,
+            client.stream("GET", url) as response,
+        ):
+            response.raise_for_status()
+            total = _parse_content_length(response.headers.get("content-length"))
+            if total is not None and total > max_bytes:
+                raise OSError("EMA eklentisi indirilemedi: dosya boyut sınırını aştı.")
+            with open(dest, "wb") as handle:
+                for chunk in response.iter_bytes():
+                    if cancelled is not None and cancelled():
+                        raise ValueError("EMA eklenti indirmesi iptal edildi.")
+                    if not chunk:
+                        continue
+                    downloaded += len(chunk)
+                    if downloaded > max_bytes:
+                        raise OSError("EMA eklentisi indirilemedi: dosya boyut sınırını aştı.")
+                    handle.write(chunk)
+                    hasher.update(chunk)
+                    if progress is not None:
+                        progress(downloaded, total)
+    except httpx.HTTPError as exc:
+        raise OSError(
+            f"EMA eklentisi indirilemedi (ağ hatası): {type(exc).__name__}"
+        ) from exc
+    return downloaded, hasher.hexdigest().lower()
+
+
+def _download_zip_to_temp(
+    zip_url: str,
+    dest: Path,
+    *,
+    max_bytes: int,
+    url_fetcher: UrlFetchFn | None,
+    stream_fetcher: StreamFetchFn | None,
+    progress: ProgressFn | None,
+    cancelled: CancelFn | None,
+) -> tuple[int, str]:
+    if stream_fetcher is not None:
+        hasher = hashlib.sha256()
+        downloaded = 0
+        with open(dest, "wb") as handle:
+            for chunk in stream_fetcher(zip_url):
+                if cancelled is not None and cancelled():
+                    raise ValueError("EMA eklenti indirmesi iptal edildi.")
+                if not chunk:
+                    continue
+                downloaded += len(chunk)
+                if downloaded > max_bytes:
+                    raise OSError("EMA eklentisi indirilemedi: dosya boyut sınırını aştı.")
+                handle.write(chunk)
+                hasher.update(chunk)
+                if progress is not None:
+                    progress(downloaded, None)
+        return downloaded, hasher.hexdigest().lower()
+
+    if url_fetcher is not None:
+        if cancelled is not None and cancelled():
+            raise ValueError("EMA eklenti indirmesi iptal edildi.")
+        data = url_fetcher(zip_url)
+        if cancelled is not None and cancelled():
+            raise ValueError("EMA eklenti indirmesi iptal edildi.")
+        if len(data) > max_bytes:
+            raise OSError("EMA eklentisi indirilemedi: dosya boyut sınırını aştı.")
+        dest.write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest().lower()
+        if progress is not None:
+            progress(len(data), len(data))
+        return len(data), digest
+
+    return _stream_https_to_file(
+        zip_url,
+        dest,
+        max_bytes=max_bytes,
+        progress=progress,
+        cancelled=cancelled,
+    )
+
+
+def _validate_zip_member_path(raw_name: str, dest_root: Path) -> Path:
+    if not raw_name or "\x00" in raw_name:
+        raise ValueError(f"Geçersiz arşiv yolu: {raw_name!r}")
+    if (
+        raw_name.startswith(("/", "\\"))
+        or PureWindowsPath(raw_name).drive
+        or _DRIVE_RE.match(raw_name)
+    ):
+        raise ValueError(f"Arşivde mutlak veya sürücülü yol reddedildi: {raw_name!r}")
+    normalized = raw_name.replace("\\", "/")
+    parts = [part for part in normalized.split("/") if part and part != "."]
+    if not parts:
+        raise ValueError(f"Geçersiz arşiv yolu: {raw_name!r}")
+    if any(part == ".." for part in parts):
+        raise ValueError(f"Arşivde yol kaçışı (..) reddedildi: {raw_name!r}")
+    target = (dest_root / Path(*parts)).resolve()
+    if not target.is_relative_to(dest_root):
+        raise ValueError(f"Arşiv hedef klasör dışına çıkıyor: {raw_name!r}")
+    return target
+
+
+def safe_extract_zip(
+    zip_path: Path,
+    dest_dir: Path,
+    *,
+    max_total_bytes: int = EMA_MAX_EXTRACTED_BYTES,
+    max_entries: int = EMA_MAX_ZIP_ENTRIES,
+) -> None:
+    """Zip-slip, sembolik bağlantı ve boyut taşmasına karşı doğrulayarak zip açar."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_root = dest_dir.resolve()
+    total_bytes = 0
+
+    with zipfile.ZipFile(zip_path, "r") as archive:
+        infos = archive.infolist()
+        if len(infos) > max_entries:
+            raise ValueError("Arşiv çok fazla dosya içeriyor.")
+        for info in infos:
+            mode = info.external_attr >> 16
+            if stat.S_ISLNK(mode):
+                raise ValueError(f"Arşivde sembolik bağlantı reddedildi: {info.filename!r}")
+            if info.is_dir():
+                if info.filename in ("", ".", "./"):
+                    continue
+                target_dir = _validate_zip_member_path(info.filename, dest_root)
+                target_dir.mkdir(parents=True, exist_ok=True)
+                continue
+
+            target = _validate_zip_member_path(info.filename, dest_root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(info, "r") as src, open(target, "wb") as out:
+                while chunk := src.read(_COPY_CHUNK_BYTES):
+                    total_bytes += len(chunk)
+                    if total_bytes > max_total_bytes:
+                        raise ValueError("Açılan arşiv toplam boyut sınırını aştı.")
+                    out.write(chunk)
+            if sys.platform != "win32" and (mode & 0o111):
+                with contextlib.suppress(OSError):
+                    os.chmod(target, (mode & 0o777) | 0o644)
+
+
+def _locate_extracted_root(extract_dir: Path, exe_name: str) -> Path:
+    direct_exe = extract_dir / exe_name
+    if direct_exe.is_file() and direct_exe.stat().st_size > 0:
+        return extract_dir
+    children = list(extract_dir.iterdir())
+    if len(children) == 1 and children[0].is_dir():
+        nested_exe = children[0] / exe_name
+        if nested_exe.is_file() and nested_exe.stat().st_size > 0:
+            return children[0]
+    raise ValueError(f"EMA eklenti arşivi beklenen yürütülebilir dosyayı içermiyor ({exe_name}).")
+
+
+def _swap_directory_atomic(staging_dir: Path, target_dir: Path) -> None:
+    if not target_dir.exists():
+        os.replace(staging_dir, target_dir)
+        return
+    backup_dir = Path(
+        tempfile.mkdtemp(dir=target_dir.parent, prefix=f".{target_dir.name}.bak-")
+    )
+    backup_dir.rmdir()
+    os.replace(target_dir, backup_dir)
+    try:
+        os.replace(staging_dir, target_dir)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.replace(backup_dir, target_dir)
+        raise
+    shutil.rmtree(backup_dir, ignore_errors=True)
+
+
+def install_ema_addon(
+    addon_dir: Path | None = None,
+    *,
+    version: str | None = None,
+    url_fetcher: UrlFetchFn | None = None,
+    stream_fetcher: StreamFetchFn | None = None,
+    progress: ProgressFn | None = None,
+    cancelled: CancelFn | None = None,
+    windows: bool | None = None,
+) -> Path:
+    """EMA eklentisini indirir, SHA-256 doğrular, güvenle açar ve atomik olarak kurar."""
+    target_dir = ema_addon_dir() if addon_dir is None else Path(addon_dir)
+    resolved_target = target_dir.resolve()
+    if resolved_target == resolved_target.parent:
+        raise ValueError("Kök klasöre eklenti kurulamaz.")
+
+    asset_name, zip_url, manifest_url = ema_release_urls(version)
+    manifest_fetcher = url_fetcher or _default_url_fetch
+    manifest_bytes = manifest_fetcher(manifest_url)
+    try:
+        manifest_text = manifest_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("SHA256SUMS.txt UTF-8 olarak okunamadı.") from exc
+    expected_sha = parse_sha256sums(manifest_text, asset_name)
+
+    target_dir.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_zip_name = tempfile.mkstemp(
+        dir=target_dir.parent, prefix=".ema-", suffix=".zip.tmp"
+    )
+    os.close(fd)
+    temp_zip = Path(temp_zip_name)
+    extract_dir: Path | None = None
+    staging_dir: Path | None = None
+
+    try:
+        downloaded, actual_sha = _download_zip_to_temp(
+            zip_url,
+            temp_zip,
+            max_bytes=EMA_MAX_DOWNLOAD_BYTES,
+            url_fetcher=url_fetcher,
+            stream_fetcher=stream_fetcher,
+            progress=progress,
+            cancelled=cancelled,
+        )
+        if downloaded <= 0:
+            raise ValueError(f"İndirilen EMA arşivi boş: {asset_name}")
+        if actual_sha.lower() != expected_sha.lower():
+            raise ValueError(
+                f"SHA-256 doğrulaması başarısız ({asset_name}): {actual_sha[:12]}…"
+            )
+
+        extract_dir = Path(tempfile.mkdtemp(dir=target_dir.parent, prefix=".ema-extract-"))
+        try:
+            safe_extract_zip(temp_zip, extract_dir)
+        except zipfile.BadZipFile as exc:
+            raise ValueError("İndirilen EMA arşivi geçerli bir zip dosyası değil.") from exc
+
+        exe_name = ema_sidecar_executable(Path("."), windows=windows).name
+        source_root = _locate_extracted_root(extract_dir, exe_name)
+        if source_root == extract_dir:
+            staging_dir = extract_dir
+            extract_dir = None
+        else:
+            staging_dir = Path(
+                tempfile.mkdtemp(dir=target_dir.parent, prefix=".ema-stage-")
+            )
+            staging_dir.rmdir()
+            os.replace(source_root, staging_dir)
+
+        _swap_directory_atomic(staging_dir, target_dir)
+        staging_dir = None
+        return ema_sidecar_executable(target_dir, windows=windows)
+    finally:
+        with contextlib.suppress(OSError):
+            temp_zip.unlink(missing_ok=True)
+        if extract_dir is not None:
+            shutil.rmtree(extract_dir, ignore_errors=True)
+        if staging_dir is not None:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+
+
+def remove_ema_addon(addon_dir: Path | None = None) -> bool:
+    """Kurulu EMA yan süreç eklenti klasörünü kaldırır."""
+    target_dir = ema_addon_dir() if addon_dir is None else Path(addon_dir)
+    resolved = target_dir.resolve()
+    if resolved == resolved.parent:
+        raise ValueError("Kök klasör silinemez.")
+    if not target_dir.exists():
+        return False
+    shutil.rmtree(target_dir)
+    return True

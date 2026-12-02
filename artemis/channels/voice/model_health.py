@@ -10,8 +10,7 @@ import contextlib
 import hashlib
 import importlib
 import json
-import os
-import re
+import os as os
 import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -23,27 +22,45 @@ import yaml
 from pydantic import ValidationError
 
 from artemis.channels.voice import denoise, silero, stt_catalog
+from artemis.channels.voice.ema_addon import (
+    EMA_APPROX_SIZE_MB,
+    CancelFn,
+    ProgressFn,
+    StreamFetchFn,
+    install_ema_addon,
+    remove_ema_addon,
+)
+from artemis.channels.voice.piper_voices import (
+    _PIPER_VOICE_RE as _PIPER_VOICE_RE,
+)
+from artemis.channels.voice.piper_voices import (
+    CURATED_PIPER_VOICES as CURATED_PIPER_VOICES,
+)
+from artemis.channels.voice.piper_voices import (
+    PIPER_VOICE_CATALOG as PIPER_VOICE_CATALOG,
+)
+from artemis.channels.voice.piper_voices import (
+    PiperVoiceSpec as PiperVoiceSpec,
+)
+from artemis.channels.voice.piper_voices import (
+    _atomic_write_piper_pair,
+    _validate_piper_config_json,
+    _validate_piper_voice_stem,
+    _write_verified_piper_pair,
+)
+from artemis.channels.voice.piper_voices import (
+    build_piper_voice_spec as build_piper_voice_spec,
+)
 from artemis.config.model_paths import DEFAULT_NOISE_MODEL_DIR
+from artemis.config.paths import ema_addon_dir, ema_sidecar_executable
 from artemis.config.settings import Settings, load_settings
 
-ModelFamily = Literal["whisper", "piper", "silero", "dfn3"]
+ModelFamily = Literal["whisper", "piper", "silero", "dfn3", "ema"]
 ModelStatus = Literal["ok", "missing", "corrupt"]
 
-CURATED_PIPER_VOICES: tuple[str, ...] = (
-    "tr_TR-dfki-medium",
-    "en_US-lessac-medium",
-    "en_GB-alba-medium",
-)
+EMA_ENTRY_ID = "ema:addon"
+EMA_ENTRY_LABEL = "EMA ses motoru (Türkçe, yerel)"
 
-_PIPER_VOICE_RE = re.compile(
-    r"^(?P<lang_family>[a-z]{2})_(?P<lang_region>[A-Z]{2})-"
-    r"(?P<voice_name>[a-zA-Z0-9_]+)-(?P<voice_quality>[a-zA-Z0-9_]+)$"
-)
-_PIPER_URL_TEMPLATE = (
-    "https://huggingface.co/rhasspy/piper-voices/resolve/main/"
-    "{lang_family}/{lang_code}/{voice_name}/{voice_quality}/"
-    "{voice_id}{extension}?download=true"
-)
 _CHUNK_BYTES = 1024 * 1024
 
 WhisperInstalledFn = Callable[[str], Path | None]
@@ -51,75 +68,6 @@ WhisperDownloadFn = Callable[[str], Path]
 UrlFetchFn = Callable[[str], bytes]
 PiperPinMap = Mapping[str, tuple[str | None, str | None]]
 WhisperShaMap = Mapping[str, str]
-
-
-@dataclass(frozen=True)
-class PiperVoiceSpec:
-    """Küratörlü Piper TTS ses paketi tanımı."""
-
-    voice_id: str
-    label: str
-    onnx_url: str
-    json_url: str
-    approx_size_mb: int
-    onnx_sha256: str | None = None
-    json_sha256: str | None = None
-
-
-def _build_piper_spec(
-    voice_id: str,
-    label: str,
-    approx_size_mb: int,
-    *,
-    onnx_sha256: str | None = None,
-    json_sha256: str | None = None,
-) -> PiperVoiceSpec:
-    match = _PIPER_VOICE_RE.fullmatch(voice_id)
-    if match is None:
-        raise ValueError(f"Geçersiz Piper ses kimliği: {voice_id}")
-    lang_family = match.group("lang_family")
-    lang_code = f"{lang_family}_{match.group('lang_region')}"
-    args = {
-        "lang_family": lang_family,
-        "lang_code": lang_code,
-        "voice_name": match.group("voice_name"),
-        "voice_quality": match.group("voice_quality"),
-        "voice_id": voice_id,
-    }
-    return PiperVoiceSpec(
-        voice_id=voice_id,
-        label=label,
-        onnx_url=_PIPER_URL_TEMPLATE.format(extension=".onnx", **args),
-        json_url=_PIPER_URL_TEMPLATE.format(extension=".onnx.json", **args),
-        approx_size_mb=approx_size_mb,
-        onnx_sha256=onnx_sha256,
-        json_sha256=json_sha256,
-    )
-
-
-PIPER_VOICE_CATALOG: dict[str, PiperVoiceSpec] = {
-    "tr_TR-dfki-medium": _build_piper_spec(
-        "tr_TR-dfki-medium",
-        "Türkçe · DFKI Medium",
-        63,
-        onnx_sha256="2844717f524ab965d3fe86e60562cbb601d3e456836efcc2196cc3a14112a8fb",
-        json_sha256="13ebd7810f1b61b5027583cf3131a0a233b6ea81c38f2200ebc4ff41c3cca039",
-    ),
-    "en_US-lessac-medium": _build_piper_spec(
-        "en_US-lessac-medium",
-        "English (US) · Lessac Medium",
-        63,
-        onnx_sha256="5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f",
-        json_sha256="efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0",
-    ),
-    "en_GB-alba-medium": _build_piper_spec(
-        "en_GB-alba-medium",
-        "English (UK) · Alba Medium",
-        63,
-        onnx_sha256="1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
-        json_sha256="ed4b1f015a8aae5eb26d4bdeed7b712c660f5698a0dd954aa6df9c8be60b900b",
-    ),
-}
 
 
 @dataclass(frozen=True)
@@ -139,6 +87,8 @@ class VoiceModelEntry:
     can_clean: bool
     active: bool
     detail: str
+    # "tr" / "en" / diğer dil kodu; çok dilli veya dilden bağımsız modelde None.
+    language: str | None = None
 
 
 @dataclass(frozen=True)
@@ -557,6 +507,12 @@ def _check_piper_pair(
     )
 
 
+def _piper_language(voice_id: str) -> str | None:
+    """`tr_TR-...` gibi Piper kimliğinden dil kodunu (`tr`) çıkarır."""
+    match = _PIPER_VOICE_RE.match(voice_id)
+    return match.group("lang_family") if match else None
+
+
 def _piper_entries(
     config_path: Path,
     settings: Settings,
@@ -602,6 +558,7 @@ def _piper_entries(
                     can_clean=False,
                     active=is_active,
                     detail=f"Kurulu değil{size_hint}.",
+                    language=_piper_language(voice_id),
                 )
             )
             continue
@@ -632,6 +589,7 @@ def _piper_entries(
                 can_clean=is_managed,
                 active=is_active,
                 detail=detail,
+                language=_piper_language(voice_id),
             )
         )
     return entries
@@ -783,6 +741,76 @@ def _dfn3_entry(settings: Settings, dfn3_dir: Path | None) -> VoiceModelEntry:
     )
 
 
+def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
+    resolved_dir = ema_addon_dir() if ema_dir is None else Path(ema_dir)
+    exe = ema_sidecar_executable(resolved_dir)
+    active = settings.voice.tts_backend == "ema"
+
+    if exe.is_file():
+        try:
+            exe_size = exe.stat().st_size
+        except OSError:
+            exe_size = 0
+        if exe_size > 0:
+            size_bytes = _dir_size_bytes(resolved_dir)
+            detail = "Etkin · Kurulu." if active else "Kurulu."
+            return VoiceModelEntry(
+                id=EMA_ENTRY_ID,
+                family="ema",
+                name="ema",
+                label=EMA_ENTRY_LABEL,
+                path=resolved_dir,
+                size_bytes=size_bytes,
+                status="ok",
+                integrity="ok",
+                bundled=False,
+                can_download=False,
+                can_clean=True,
+                active=active,
+                detail=detail,
+                language="tr",
+            )
+
+    has_files = False
+    if resolved_dir.is_dir():
+        with contextlib.suppress(OSError):
+            has_files = any(resolved_dir.iterdir())
+    if has_files:
+        return VoiceModelEntry(
+            id=EMA_ENTRY_ID,
+            family="ema",
+            name="ema",
+            label=EMA_ENTRY_LABEL,
+            path=resolved_dir,
+            size_bytes=_dir_size_bytes(resolved_dir),
+            status="corrupt",
+            integrity="corrupt",
+            bundled=False,
+            can_download=True,
+            can_clean=True,
+            active=active,
+            detail="EMA eklenti dosyaları eksik veya bozuk.",
+            language="tr",
+        )
+
+    return VoiceModelEntry(
+        id=EMA_ENTRY_ID,
+        family="ema",
+        name="ema",
+        label=EMA_ENTRY_LABEL,
+        path=None,
+        size_bytes=0,
+        status="missing",
+        integrity="missing",
+        bundled=False,
+        can_download=True,
+        can_clean=False,
+        active=active,
+        detail=f"Kurulu değil (~{EMA_APPROX_SIZE_MB} MB).",
+        language="tr",
+    )
+
+
 def inventory_voice_models(
     config_path: Path,
     settings: Settings | None = None,
@@ -793,14 +821,16 @@ def inventory_voice_models(
     whisper_sha256: WhisperShaMap | None = None,
     silero_dir: Path = silero.SILERO_MODEL_DIR,
     dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
     hf_cache_roots: Sequence[Path] | None = None,
 ) -> list[VoiceModelEntry]:
-    """Dört ses modeli ailesinin (Whisper, Piper, Silero VAD, DFN3) envanterini çıkarır."""
+    """Beş ses modeli ailesinin (Whisper, Piper, Silero VAD, DFN3, EMA) envanterini çıkarır."""
     loaded = _safe_load_settings(config_path, settings)
     cache_roots = tuple(hf_cache_roots) if hf_cache_roots is not None else _default_hf_cache_roots()
     entries: list[VoiceModelEntry] = []
     entries.append(_silero_entry(loaded, silero_dir))
     entries.append(_dfn3_entry(loaded, dfn3_dir))
+    entries.append(_ema_entry(loaded, ema_dir))
     entries.extend(
         _piper_entries(
             config_path,
@@ -859,6 +889,7 @@ def verify_voice_model(
     whisper_sha256: WhisperShaMap | None = None,
     silero_dir: Path = silero.SILERO_MODEL_DIR,
     dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
     hf_cache_roots: Sequence[Path] | None = None,
 ) -> VoiceModelEntry:
     """Seçili ses modelinin bütünlüğünü ve SHA-256 özetini doğrular."""
@@ -872,6 +903,7 @@ def verify_voice_model(
         whisper_sha256=whisper_sha256,
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
         hf_cache_roots=hf_cache_roots,
     )
     # Whisper model.bin açıkça doğrulanırken SHA manifesti yoksa da dosya özetini hesapla.
@@ -897,6 +929,30 @@ def verify_voice_model(
             can_clean=entry.can_clean,
             active=entry.active,
             detail=f"SHA-256 hesaplandı ({digest[:12]}…).",
+            language=entry.language,
+        )
+    if (
+        entry.family == "ema"
+        and entry.status == "ok"
+        and entry.path is not None
+        and ema_sidecar_executable(entry.path).is_file()
+    ):
+        digest = _sha256_file(ema_sidecar_executable(entry.path))
+        return VoiceModelEntry(
+            id=entry.id,
+            family=entry.family,
+            name=entry.name,
+            label=entry.label,
+            path=entry.path,
+            size_bytes=entry.size_bytes,
+            status="ok",
+            integrity="sha256_ok",
+            bundled=entry.bundled,
+            can_download=entry.can_download,
+            can_clean=entry.can_clean,
+            active=entry.active,
+            detail=f"SHA-256 hesaplandı ({digest[:12]}…).",
+            language=entry.language,
         )
     return entry
 
@@ -933,61 +989,113 @@ def _default_url_fetch(url: str) -> bytes:
         raise OSError(f"Model indirilemedi (ağ hatası): {type(exc).__name__}") from exc
 
 
-def _validate_downloaded_payload(
-    filename: str, data: bytes, expected_sha256: str | None
-) -> None:
-    if not data:
-        raise ValueError(f"İndirilen dosya boş: {filename}")
-    actual = hashlib.sha256(data).hexdigest()
-    if expected_sha256 and actual.lower() != expected_sha256.lower():
-        raise ValueError(
-            f"SHA-256 doğrulaması başarısız ({filename}): {actual[:12]}…"
+def import_piper_voice_files(
+    onnx_source: Path,
+    config_path: Path,
+    *,
+    piper_models_dir: Path | None = None,
+    overwrite: bool = False,
+    whisper_installed: WhisperInstalledFn = stt_catalog.installed_path,
+    piper_pins: PiperPinMap | None = None,
+    whisper_sha256: WhisperShaMap | None = None,
+    silero_dir: Path = silero.SILERO_MODEL_DIR,
+    dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
+    hf_cache_roots: Sequence[Path] | None = None,
+) -> VoiceModelEntry:
+    """Kullanıcının yerel `.onnx` + `.onnx.json` Piper ses çiftini doğrulayıp kopyalar."""
+    src_onnx = Path(onnx_source)
+    if not src_onnx.is_file() or src_onnx.suffix.casefold() != ".onnx":
+        raise ValueError("Geçerli bir .onnx Piper ses dosyası seçin.")
+    if src_onnx.stat().st_size <= 0:
+        raise ValueError("Seçilen .onnx dosyası boş.")
+    voice_id = _validate_piper_voice_stem(src_onnx.stem)
+
+    src_json = Path(f"{src_onnx}.json")
+    if not src_json.is_file():
+        raise FileNotFoundError(
+            f"Eşleşen .onnx.json dosyası bulunamadı: {src_json.name}"
+        )
+    json_bytes = src_json.read_bytes()
+    _validate_piper_config_json(json_bytes)
+
+    target_dir = piper_models_dir or (config_path.parent / "models")
+    onnx_dest = target_dir / f"{voice_id}.onnx"
+    json_dest = target_dir / f"{voice_id}.onnx.json"
+    if not overwrite and (onnx_dest.exists() or json_dest.exists()):
+        raise FileExistsError(f"Bu Piper sesi zaten kurulu: {voice_id}")
+
+    if not (_same_path(src_onnx, onnx_dest) and _same_path(src_json, json_dest)):
+        _atomic_write_piper_pair(
+            onnx_dest,
+            json_dest,
+            lambda p: shutil.copyfile(src_onnx, p),
+            lambda p: p.write_bytes(json_bytes),
         )
 
+    return _find_entry(
+        f"piper:{voice_id}",
+        config_path,
+        None,
+        whisper_installed=whisper_installed,
+        piper_models_dir=piper_models_dir,
+        piper_pins=piper_pins,
+        whisper_sha256=whisper_sha256,
+        silero_dir=silero_dir,
+        dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
+        hf_cache_roots=hf_cache_roots,
+    )
 
-def _write_verified_piper_pair(
-    onnx_dest: Path,
-    onnx_bytes: bytes,
-    expected_onnx_sha256: str | None,
-    json_dest: Path,
-    json_bytes: bytes,
-    expected_json_sha256: str | None,
-) -> None:
-    """ONNX ve JSON yüklerini önce doğrular, sonra iki aşamada atomik yazar."""
-    _validate_downloaded_payload(json_dest.name, json_bytes, expected_json_sha256)
-    try:
-        parsed = json.loads(json_bytes.decode("utf-8"))
-    except (UnicodeError, json.JSONDecodeError) as exc:
-        raise ValueError("İndirilen Piper yapılandırması geçersiz JSON.") from exc
-    if not isinstance(parsed, dict):
-        raise ValueError("İndirilen Piper yapılandırması geçersiz JSON.")
-    _validate_downloaded_payload(onnx_dest.name, onnx_bytes, expected_onnx_sha256)
 
-    onnx_dest.parent.mkdir(parents=True, exist_ok=True)
-    json_part = json_dest.with_name(f"{json_dest.name}.part")
-    onnx_part = onnx_dest.with_name(f"{onnx_dest.name}.part")
-    json_bak = json_dest.with_name(f"{json_dest.name}.bak")
-    had_json = json_dest.is_file()
-    try:
-        json_part.write_bytes(json_bytes)
-        onnx_part.write_bytes(onnx_bytes)
-        if had_json:
-            shutil.copyfile(json_dest, json_bak)
-        os.replace(json_part, json_dest)
-        try:
-            os.replace(onnx_part, onnx_dest)
-        except OSError:
-            if had_json and json_bak.is_file():
-                with contextlib.suppress(OSError):
-                    os.replace(json_bak, json_dest)
-            elif not had_json:
-                with contextlib.suppress(OSError):
-                    json_dest.unlink(missing_ok=True)
-            raise
-    finally:
-        for tmp_file in (json_part, onnx_part, json_bak):
-            with contextlib.suppress(OSError):
-                tmp_file.unlink(missing_ok=True)
+def download_piper_voice_by_id(
+    voice_id: str,
+    config_path: Path,
+    settings: Settings | None = None,
+    *,
+    url_fetcher: UrlFetchFn | None = None,
+    piper_models_dir: Path | None = None,
+    piper_pins: PiperPinMap | None = None,
+    whisper_installed: WhisperInstalledFn = stt_catalog.installed_path,
+    whisper_sha256: WhisperShaMap | None = None,
+    silero_dir: Path = silero.SILERO_MODEL_DIR,
+    dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
+    hf_cache_roots: Sequence[Path] | None = None,
+) -> VoiceModelEntry:
+    """Resmi Piper ses kimliğiyle (örn. `de_DE-thorsten-medium`) ses çiftini indirir."""
+    spec = build_piper_voice_spec(voice_id)
+    target_dir = piper_models_dir or (config_path.parent / "models")
+    fetcher = url_fetcher or _default_url_fetch
+    pinned = piper_pins.get(spec.voice_id) if piper_pins else None
+    exp_onnx = pinned[0] if pinned is not None else spec.onnx_sha256
+    exp_json = pinned[1] if pinned is not None else spec.json_sha256
+
+    onnx_bytes = fetcher(spec.onnx_url)
+    json_bytes = fetcher(spec.json_url)
+    onnx_dest = target_dir / f"{spec.voice_id}.onnx"
+    json_dest = target_dir / f"{spec.voice_id}.onnx.json"
+    _write_verified_piper_pair(
+        onnx_dest,
+        onnx_bytes,
+        exp_onnx,
+        json_dest,
+        json_bytes,
+        exp_json,
+    )
+    return _find_entry(
+        f"piper:{spec.voice_id}",
+        config_path,
+        settings,
+        whisper_installed=whisper_installed,
+        piper_models_dir=piper_models_dir,
+        piper_pins=piper_pins,
+        whisper_sha256=whisper_sha256,
+        silero_dir=silero_dir,
+        dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
+        hf_cache_roots=hf_cache_roots,
+    )
 
 
 def download_voice_model(
@@ -1003,9 +1111,14 @@ def download_voice_model(
     whisper_sha256: WhisperShaMap | None = None,
     silero_dir: Path = silero.SILERO_MODEL_DIR,
     dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
+    ema_version: str | None = None,
+    ema_stream_fetcher: StreamFetchFn | None = None,
+    progress: ProgressFn | None = None,
+    cancelled: CancelFn | None = None,
     hf_cache_roots: Sequence[Path] | None = None,
 ) -> VoiceModelEntry:
-    """İndirilebilir Whisper veya Piper ses modelini atomik olarak indirir."""
+    """İndirilebilir Whisper, Piper veya EMA ses modelini atomik olarak indirir."""
     entry = _find_entry(
         entry_id,
         config_path,
@@ -1016,6 +1129,7 @@ def download_voice_model(
         whisper_sha256=whisper_sha256,
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
         hf_cache_roots=hf_cache_roots,
     )
     if entry.bundled:
@@ -1048,6 +1162,15 @@ def download_voice_model(
             json_bytes,
             exp_json,
         )
+    elif entry.family == "ema":
+        install_ema_addon(
+            addon_dir=ema_dir,
+            version=ema_version,
+            url_fetcher=url_fetcher,
+            stream_fetcher=ema_stream_fetcher,
+            progress=progress,
+            cancelled=cancelled,
+        )
     else:
         raise ValueError(f"Bu model türü indirilemez: {entry.family}")
 
@@ -1061,6 +1184,7 @@ def download_voice_model(
         whisper_sha256=whisper_sha256,
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
         hf_cache_roots=hf_cache_roots,
     )
 
@@ -1076,9 +1200,10 @@ def clean_voice_model(
     whisper_sha256: WhisperShaMap | None = None,
     silero_dir: Path = silero.SILERO_MODEL_DIR,
     dfn3_dir: Path | None = None,
+    ema_dir: Path | None = None,
     hf_cache_roots: Sequence[Path] | None = None,
 ) -> VoiceModelEntry:
-    """Yalnız indirilebilir önbellek/model dosyalarını siler; paket içi/özel yolları korur."""
+    """Yalnız indirilebilir önbellek/model/eklenti dosyalarını siler; özel yolları korur."""
     cache_roots = tuple(hf_cache_roots) if hf_cache_roots is not None else _default_hf_cache_roots()
     entry = _find_entry(
         entry_id,
@@ -1090,6 +1215,7 @@ def clean_voice_model(
         whisper_sha256=whisper_sha256,
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
         hf_cache_roots=cache_roots,
     )
     if entry.bundled:
@@ -1109,6 +1235,8 @@ def clean_voice_model(
         json_sibling = Path(f"{entry.path}.json")
         entry.path.unlink(missing_ok=True)
         json_sibling.unlink(missing_ok=True)
+    elif entry.family == "ema":
+        remove_ema_addon(addon_dir=ema_dir)
     else:
         raise ValueError("Bu model türü temizlenemez.")
 
@@ -1122,5 +1250,6 @@ def clean_voice_model(
         whisper_sha256=whisper_sha256,
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=ema_dir,
         hf_cache_roots=cache_roots,
     )

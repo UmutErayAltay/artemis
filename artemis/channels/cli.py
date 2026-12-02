@@ -18,7 +18,7 @@ from artemis.brain.providers import build_provider
 from artemis.channels.autostart import Autostart
 from artemis.channels.notice import format_approval_notice
 from artemis.channels.runtime import Runtime, create_runtime
-from artemis.config.paths import default_config_path, ensure_config
+from artemis.config.paths import default_config_path, ensure_config, repair_user_model_paths
 from artemis.config.settings import load_settings
 from artemis.i18n import current_language, set_language, t
 from artemis.safety.audit import AuditLog
@@ -249,6 +249,8 @@ def main() -> None:
     try:
         config = args.config or default_config_path()
         created = args.config is None and ensure_config(config)
+        if args.config is None:
+            repair_user_model_paths(config)
         _apply_config_language(config)
         if created:
             print(

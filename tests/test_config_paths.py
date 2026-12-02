@@ -145,3 +145,72 @@ def test_frozen_app_never_loads_config_from_working_directory(tmp_path: Path) ->
     )
     assert chosen != planted
     assert chosen.parent.parent == tmp_path / "appdata"
+
+
+_EXAMPLE = (
+    "# ../models/ yorum satırı\n"
+    "voice:\n"
+    "  stt_model: ../models/whisper-small\n"
+    "  piper_model: ../models/tr_TR-dfki-medium.onnx\n"
+    "  # noise_model_dir: ../models/dfn3\n"
+    "  other: keep\n"
+)
+
+
+def _user_env(tmp_path: Path) -> dict[str, object]:
+    return {"env": {"APPDATA": str(tmp_path / "appdata")}, "home": tmp_path, "windows": True}
+
+
+def test_ensure_config_in_user_dir_rewrites_models_prefix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    example = tmp_path / "bundled" / "config.example.yaml"
+    example.parent.mkdir(parents=True)
+    example.write_text(_EXAMPLE, encoding="utf-8")
+    monkeypatch.setattr(paths, "bundled_example_config", lambda: example)
+    kw = _user_env(tmp_path)
+    user_cfg = paths.user_config_dir(**kw) / "config.yaml"  # type: ignore[arg-type]
+    assert paths.ensure_config(user_cfg, **kw) is True  # type: ignore[arg-type]
+    text = user_cfg.read_text(encoding="utf-8")
+    assert "stt_model: models/whisper-small" in text
+    assert "../models/" not in text.replace("# ../models/ yorum", "")
+
+    other = tmp_path / "repo" / "config.yaml"
+    assert paths.ensure_config(other, **kw) is True  # type: ignore[arg-type]
+    assert "../models/whisper-small" in other.read_text(encoding="utf-8")
+
+
+def test_repair_user_model_paths_rewrites_with_backup(tmp_path: Path) -> None:
+    kw = _user_env(tmp_path)
+    cfg_dir = paths.user_config_dir(**kw)  # type: ignore[arg-type]
+    (cfg_dir / "models").mkdir(parents=True)
+    cfg = cfg_dir / "config.yaml"
+    cfg.write_text(_EXAMPLE, encoding="utf-8")
+    assert paths.repair_user_model_paths(cfg, **kw) is True  # type: ignore[arg-type]
+    fixed = cfg.read_text(encoding="utf-8")
+    assert "  stt_model: models/whisper-small\n" in fixed
+    assert "  # noise_model_dir: ../models/dfn3\n" in fixed  # yorum dokunulmaz
+    assert "  other: keep\n" in fixed
+    backup = cfg.with_name("config.yaml.bak-models")
+    assert backup.read_text(encoding="utf-8") == _EXAMPLE
+    # Zaten onarılmış dosya ve mevcut yedek değişmez.
+    assert paths.repair_user_model_paths(cfg, **kw) is False  # type: ignore[arg-type]
+    assert backup.read_text(encoding="utf-8") == _EXAMPLE
+
+
+def test_repair_user_model_paths_leaves_repo_and_valid_layouts(tmp_path: Path) -> None:
+    kw = _user_env(tmp_path)
+    repo_cfg = tmp_path / "repo" / "config" / "config.yaml"
+    repo_cfg.parent.mkdir(parents=True)
+    (repo_cfg.parent / "models").mkdir()
+    repo_cfg.write_text(_EXAMPLE, encoding="utf-8")
+    assert paths.repair_user_model_paths(repo_cfg, **kw) is False  # type: ignore[arg-type]
+    assert repo_cfg.read_text(encoding="utf-8") == _EXAMPLE
+
+    cfg_dir = paths.user_config_dir(**kw)  # type: ignore[arg-type]
+    (cfg_dir / "models").mkdir(parents=True)
+    (cfg_dir.parent / "models").mkdir()  # ../models gerçekten var: dokunma
+    cfg = cfg_dir / "config.yaml"
+    cfg.write_text(_EXAMPLE, encoding="utf-8")
+    assert paths.repair_user_model_paths(cfg, **kw) is False  # type: ignore[arg-type]
+    assert cfg.read_text(encoding="utf-8") == _EXAMPLE

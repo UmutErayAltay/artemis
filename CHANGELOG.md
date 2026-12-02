@@ -4,6 +4,11 @@ Kullanıcıya dönük özet. Kurucular henüz imzasızdır (SignPath başvurusu 
 her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır.
 
+## Yayımlanmamış (Unreleased)
+
+- Ses (EMA eklentisi): Paketli Windows kurucusunu büyütmeden yerel Türkçe EMA Lightning ses sentezini kullanabilmek için isteğe bağlı yan süreç eklentisi (`artemis-ema.exe`, CPU-only PyTorch) eklendi; *Ayarlar > Ses > Modeller ve ölçüm* altından GitHub Releases üzerinden `SHA256SUMS.txt` doğrulamasıyla tek tıkla kurulup kaldırılır ve çalışma anında tamamen çevrimdışı (`HF_HUB_OFFLINE=1`) çalışır (`ADR 0091`).
+- Ses (Piper): Kullanıcılar *Modeller ve ölçüm* sekmesinden yerel `.onnx` + `.onnx.json` Piper ses dosyalarını içe aktarabilir veya resmi Piper ses kimliğiyle (ör. `de_DE-thorsten-medium`) yeni sesler indirebilir.
+
 ## 0.2.7 (2026-11-26)
 
 - Düzeltme: eski sürümün üzerine kurulumda Hakkında/Güncelleme kurulu sürümü 0.1.0 gösteriyordu (eski paket dosyaları birikiyordu); kurucu artık önce eski uygulama dosyalarını siliyor.

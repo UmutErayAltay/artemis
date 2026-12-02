@@ -225,6 +225,7 @@ class SettingsPanel(QWidget):
     tts_preview_button: QPushButton
     tts_preview_status: QLabel
     tts_preview_thread: VoicePreviewThread | None
+    _tts_preview_reported: bool
     tts_cloud_box: QWidget
     tts_cloud_saved: QComboBox
     tts_cloud_server: QComboBox
@@ -854,6 +855,7 @@ class SettingsPanel(QWidget):
             self._populate_stt_choices(
                 voice_settings_section.selected_stt_name(self, settings.voice.stt_model)
             )
+            voice_settings_section.sync_ema_tts_option(self)
             self.applications = dict(settings.applications)
             self._refresh_applications()
             # Yenileme kaydedilmiş değeri gösterir; `quiet` bağ canlı durumu değiştirmez.
@@ -1122,13 +1124,25 @@ class SettingsPanel(QWidget):
         voice_preview.toggle_voice_preview(self)
 
     def _voice_preview_done(self, message: str) -> None:
+        self._tts_preview_reported = True
         self.tts_preview_status.setText(message)
 
     def _voice_preview_failed(self, message: str) -> None:
+        self._tts_preview_reported = True
         self.tts_preview_status.setText(message)
 
     def _voice_preview_finished(self) -> None:
+        sender = self.sender()
+        if (
+            sender is not None
+            and self.tts_preview_thread is not None
+            and sender is not self.tts_preview_thread
+        ):
+            return
         self.tts_preview_thread = None
+        if not getattr(self, "_tts_preview_reported", True):
+            self._tts_preview_reported = True
+            self.tts_preview_status.setText(t("Ses önizlenemedi."))
         self._sync_voice_output_controls()
 
     def _on_voice_models_changed(self, _entries: object = None) -> None:

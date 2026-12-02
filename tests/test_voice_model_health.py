@@ -100,11 +100,12 @@ def test_inventory_covers_all_four_families_with_sizes_and_statuses(
         piper_pins={"tr_TR-dfki-medium": (None, None)},
         silero_dir=silero_dir,
         dfn3_dir=dfn3_dir,
+        ema_dir=tmp_path / "ema",
         hf_cache_roots=(hf_cache,),
     )
     by_id = {e.id: e for e in entries}
 
-    assert {"whisper", "piper", "silero", "dfn3"} == {e.family for e in entries}
+    assert {"whisper", "piper", "silero", "dfn3", "ema"} == {e.family for e in entries}
     assert by_id["silero:vad"].status == "ok"
     assert by_id["silero:vad"].bundled is True
     assert by_id["silero:vad"].can_clean is False
@@ -128,7 +129,7 @@ def test_inventory_covers_all_four_families_with_sizes_and_statuses(
     summary = summarize_health(entries)
     assert summary.ok_count == 4
     assert summary.corrupt_count == 0
-    assert summary.missing_count >= 7
+    assert summary.missing_count >= 8
 
 
 def test_corrupt_sha_and_missing_detection_across_families(tmp_path: Path) -> None:
@@ -357,6 +358,7 @@ def test_widget_offline_operations_bundled_protection_and_demo_mode(
         },
         "silero_dir": silero_dir,
         "dfn3_dir": dfn3_dir,
+        "ema_dir": tmp_path / "ema",
         "hf_cache_roots": (hf_cache,),
     }
     widget = VoiceModelManagerWidget(
@@ -447,6 +449,7 @@ def test_widget_finish_detaches_running_thread(
             piper_models_dir=tmp_path / "models",
             silero_dir=silero_dir,
             dfn3_dir=dfn3_dir,
+            ema_dir=tmp_path / "ema",
             hf_cache_roots=(),
         )
 
@@ -460,6 +463,7 @@ def test_widget_finish_detaches_running_thread(
             piper_models_dir=tmp_path / "models",
             silero_dir=silero_dir,
             dfn3_dir=dfn3_dir,
+            ema_dir=tmp_path / "ema",
             hf_cache_roots=(),
         )
 
@@ -717,6 +721,7 @@ def test_model_op_thread_and_widget_emit_failed_on_httpx_error(
         "piper_models_dir": piper_dir,
         "silero_dir": silero_dir,
         "dfn3_dir": dfn3_dir,
+        "ema_dir": tmp_path / "ema",
         "hf_cache_roots": (),
     }
 
@@ -743,3 +748,83 @@ def test_model_op_thread_and_widget_emit_failed_on_httpx_error(
         widget.finish()
         widget.deleteLater()
         app.processEvents()
+
+
+def _lang_entry(
+    entry_id: str, language: str | None, *, status: str = "missing", active: bool = False
+):
+    from artemis.channels.voice.model_health import VoiceModelEntry
+
+    return VoiceModelEntry(
+        id=entry_id,
+        family="piper",
+        name=entry_id,
+        label=entry_id,
+        path=None,
+        size_bytes=0,
+        status=status,  # type: ignore[arg-type]
+        integrity="missing",
+        bundled=False,
+        can_download=True,
+        can_clean=False,
+        active=active,
+        detail="",
+        language=language,
+    )
+
+
+def test_widget_lists_only_app_language_unless_installed_or_show_all(tmp_path: Path) -> None:
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from artemis.channels.desktop.voice_model_manager import VoiceModelManagerWidget
+
+    app = QApplication.instance() or QApplication([])
+    entries = [
+        _lang_entry("piper:tr", "tr"),
+        _lang_entry("piper:en", "en"),
+        _lang_entry("piper:en-installed", "en", status="ok"),
+        _lang_entry("piper:tr-active", "tr", active=True),
+        _lang_entry("whisper:multi", None),
+    ]
+    widget = VoiceModelManagerWidget(tmp_path / "config.yaml", inventory_fn=lambda _p: entries)
+
+    def ids() -> list[str]:
+        return [
+            widget.model_list.item(i).data(0x0100) for i in range(widget.model_list.count())
+        ]
+
+    try:
+        set_language("tr")
+        widget.apply_entries(entries)
+        assert "piper:en" not in ids()
+        assert {"piper:tr", "piper:en-installed", "piper:tr-active", "whisper:multi"} <= set(ids())
+
+        set_language("en")
+        widget.apply_entries(entries)
+        assert "piper:tr" not in ids()
+        assert {"piper:en", "piper:en-installed", "piper:tr-active", "whisper:multi"} <= set(ids())
+
+        widget.show_all_check.setChecked(True)
+        assert len(ids()) == len(entries)
+    finally:
+        set_language("tr")
+        widget.deleteLater()
+        app.processEvents()
+
+
+def test_piper_inventory_entries_carry_language(tmp_path: Path) -> None:
+    cfg = _write_config(tmp_path)
+    silero_dir, dfn3_dir = _copy_bundled_silero_and_dfn3(tmp_path)
+    entries = inventory_voice_models(
+        cfg,
+        whisper_installed=lambda _n: None,
+        piper_models_dir=tmp_path / "models",
+        silero_dir=silero_dir,
+        dfn3_dir=dfn3_dir,
+        hf_cache_roots=(tmp_path / "hf",),
+    )
+    langs = {e.id: e.language for e in entries if e.family == "piper"}
+    assert langs["piper:tr_TR-dfki-medium"] == "tr"
+    assert langs["piper:en_US-lessac-medium"] == "en"
+    assert langs["piper:en_GB-alba-medium"] == "en"
