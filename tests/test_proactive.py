@@ -21,9 +21,25 @@ from artemis.brain.fake import ScriptedProvider
 from artemis.brain.models import Completion, Message, ToolCall
 from artemis.channels.runtime import Runtime, create_runtime
 from artemis.channels.telegram.api import build_telegram_client
-from artemis.config.settings import BriefingConfig, ProactiveConfig, Settings
+from artemis.config.settings import (
+    BriefingConfig,
+    DailySummaryConfig,
+    ProactiveConfig,
+    RoutinesConfig,
+    Settings,
+)
 from artemis.proactive.delivery import PRIVATE_WITHHELD, Deliverer
-from artemis.proactive.scheduler import BRIEFING_PREFIX, ProactiveScheduler
+from artemis.proactive.routines import (
+    Routine,
+    RoutineSchedule,
+    RoutineStep,
+    RoutineStore,
+)
+from artemis.proactive.scheduler import (
+    BRIEFING_PREFIX,
+    MISSED_LIST_LIMIT,
+    ProactiveScheduler,
+)
 from artemis.proactive.store import ProactiveStore, reminder_event_id
 from artemis.safety.audit import AuditLog
 from artemis.safety.gate import UNATTENDED_NOTICE, SafetyGate, TurnState
@@ -180,6 +196,8 @@ def make_runtime(
     *,
     provider: Any = None,
     telegram: Any = None,
+    routines: Any = None,
+    daily_summary: Any = None,
     **proactive: Any,
 ) -> Runtime:
     workspace = tmp_path / "desktop"
@@ -193,6 +211,10 @@ def make_runtime(
     }
     if telegram is not None:
         fields["telegram"] = telegram
+    if routines is not None:
+        fields["routines"] = routines
+    if daily_summary is not None:
+        fields["daily_summary"] = daily_summary
     settings = Settings(**fields)
     chosen = provider if provider is not None else ScriptedProvider(list(responses or []))
     return create_runtime(tmp_path / "unused.yaml", never, provider=chosen, settings=settings)
@@ -691,3 +713,240 @@ def test_telegram_privacy_record_survives_interleaved_briefing_turn(tmp_path: Pa
     assert "kullanici" in channel._private_turns
     channel.observe({"event": "turn_start", "turn_id": "yeni", "unattended": False})
     assert channel._private_turns == set()
+
+
+# 6. Uyku/kilit uyanma ve yakalama --------------------------------------------------------
+
+
+class WatchingScheduler(ProactiveScheduler):
+    """Her `tick()` tamamlandığında sinyal veren test zamanlayıcısı."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.ticks = 0
+        self.tick_done = asyncio.Event()
+
+    async def tick(self) -> int:
+        try:
+            return await super().tick()
+        finally:
+            self.ticks += 1
+            self.tick_done.set()
+
+
+async def test_serve_wakes_immediately_on_system_resume_and_deduplicates_signals(
+    tmp_path: Path,
+) -> None:
+    runtime = make_runtime(tmp_path, poll_seconds=300)
+    clock, panel = Clock(NOW), Panel()
+    due = NOW + timedelta(minutes=10)
+    reminder_id = add(runtime, "Toplantı notu", due)
+    store: ProactiveStore = runtime.context.services["proactive_store"]
+    scheduler = WatchingScheduler(
+        runtime,
+        store,
+        Deliverer(runtime.settings, runtime.audit, panel=panel, toast=None),
+        clock=clock,
+        owner="a",
+    )
+    stop = asyncio.Event()
+    task = asyncio.create_task(scheduler.serve(stop))
+    try:
+        await asyncio.wait_for(scheduler.tick_done.wait(), timeout=2.0)
+        await asyncio.sleep(0)
+        assert panel.items == []
+
+        scheduler.tick_done.clear()
+        clock.now = NOW + timedelta(minutes=40)
+        # Windows art arda PBT_APMRESUMEAUTOMATIC ve PBT_APMRESUMESUSPEND gönderebilir.
+        scheduler.notify_system_resume()
+        scheduler.notify_system_resume()
+        await asyncio.wait_for(scheduler.tick_done.wait(), timeout=2.0)
+
+        assert len(panel.items) == 1
+        assert panel.items[0][0] == "Hatırlatma"
+        assert "Gecikmeli: 2026-10-15 09:10 için kurulmuştu." in panel.items[0][1]
+        assert store.occurrence_state(reminder_event_id(reminder_id), due) == "delivered"
+
+        scheduler.tick_done.clear()
+        scheduler.notify_system_resume()
+        await asyncio.wait_for(scheduler.tick_done.wait(), timeout=2.0)
+        assert len(panel.items) == 1
+    finally:
+        stop.set()
+        await asyncio.wait_for(task, timeout=2.0)
+    assert await scheduler.tick() == 0
+    assert len(panel.items) == 1
+
+    # İptal edilen serve() bekleyen görev sızdırmaz ve uyanma bağlarını temizler.
+    scheduler.tick_done.clear()
+    cancelled_task = asyncio.create_task(scheduler.serve(asyncio.Event()))
+    await asyncio.wait_for(scheduler.tick_done.wait(), timeout=2.0)
+    await asyncio.sleep(0)
+    cancelled_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(cancelled_task, timeout=2.0)
+    assert scheduler._wake is None
+    assert scheduler._wake_loop is None
+
+
+async def test_overdue_reminder_catches_up_on_next_tick_without_resume_signal(
+    tmp_path: Path,
+) -> None:
+    runtime = make_runtime(tmp_path)
+    clock, panel = Clock(NOW), Panel()
+    due = NOW + timedelta(minutes=10)
+    add(runtime, "İlacı al", due)
+    scheduler = scheduler_for(runtime, panel, clock)
+    assert await scheduler.tick() == 0
+    assert panel.items == []
+
+    clock.now = NOW + timedelta(minutes=45)
+    assert await scheduler.tick() == 1
+    assert len(panel.items) == 1
+    assert panel.items[0][0] == "Hatırlatma"
+    assert "Gecikmeli: 2026-10-15 09:10 için kurulmuştu." in panel.items[0][1]
+    assert await scheduler.tick() == 0
+    assert len(panel.items) == 1
+
+
+async def test_configurable_reminder_grace_and_missed_summary_cap(tmp_path: Path) -> None:
+    runtime = make_runtime(tmp_path, reminder_grace_hours=2.0)
+    panel = Panel()
+    add(runtime, "Yakın gecikme", NOW - timedelta(hours=1))
+    old_count = MISSED_LIST_LIMIT + 2
+    old_items: list[tuple[int, datetime]] = []
+    for index in range(old_count):
+        due = NOW - timedelta(hours=3, minutes=index * 5)
+        old_items.append((add(runtime, f"Eski {index}", due), due))
+
+    scheduler = scheduler_for(runtime, panel, Clock())
+    await scheduler.tick()
+
+    assert [title for title, _ in panel.items] == [
+        "Hatırlatma",
+        f"Kaçırılan {old_count} hatırlatma",
+    ]
+    assert "Gecikmeli:" in panel.items[0][1]
+    assert "... ve 2 hatırlatma daha." in panel.items[1][1]
+    store: ProactiveStore = runtime.context.services["proactive_store"]
+    for reminder_id, due in old_items:
+        assert store.occurrence_state(reminder_event_id(reminder_id), due) == "missed"
+    assert await scheduler.tick() == 0
+    assert len(panel.items) == 2
+
+
+async def test_repeating_schedules_do_not_burst_after_multiday_sleep(tmp_path: Path) -> None:
+    runtime = make_runtime(
+        tmp_path,
+        [Completion(content="Günaydın.")],
+        briefings=(briefing(name="gunluk", at=time(9, 0), days=(0, 1, 2, 3, 4, 5, 6)),),
+        briefing_grace_hours=2.0,
+        routines=RoutinesConfig(enabled=True),
+        daily_summary=DailySummaryConfig(enabled=True, at="09:00"),
+    )
+    RoutineStore(runtime.settings.state_dir / "routines.json").save(
+        [
+            Routine(
+                name="sabah",
+                steps=[RoutineStep(tool="system_info", arguments={})],
+                schedule=RoutineSchedule(at="09:00", days=(0, 1, 2, 3, 4, 5, 6)),
+            )
+        ]
+    )
+    audit_lines: list[str] = []
+    for day_offset in range(11):
+        stamp = (NOW - timedelta(hours=1) + timedelta(days=day_offset)).isoformat()
+        audit_lines.append(
+            json.dumps({"event": "turn_start", "timestamp": stamp, "turn_id": f"t{day_offset}"})
+        )
+        audit_lines.append(
+            json.dumps(
+                {
+                    "event": "turn_end",
+                    "timestamp": stamp,
+                    "turn_id": f"t{day_offset}",
+                    "stop_reason": "completed",
+                }
+            )
+        )
+    runtime.settings.audit_path.write_text("\n".join(audit_lines) + "\n", encoding="utf-8")
+
+    clock, panel = Clock(NOW - timedelta(hours=1)), Panel()
+    scheduler = scheduler_for(runtime, panel, clock)
+    assert await scheduler.tick() == 0
+
+    # 5 günlük uyku sonrası 5. günün 2 saatlik süre payı içinde uyanma: yalnız tek oluşum.
+    clock.now = NOW + timedelta(days=5, minutes=30)
+    assert await scheduler.tick() == 3
+    assert [title for title, _ in panel.items] == [
+        "Brifing · gunluk",
+        "Rutin zamanı",
+        "Günün özeti hazır",
+    ]
+    assert "2026-10-20" in panel.items[2][1]
+    assert list((runtime.settings.state_dir / "gunluk").glob("*.md")) == [
+        runtime.settings.state_dir / "gunluk" / "2026-10-20.md"
+    ]
+    assert await scheduler.tick() == 0
+    assert len(panel.items) == 3
+
+    # Çok günlük uyku sonrası süre payı dışında uyanma: hiçbiri tetiklenmez.
+    clock.now = NOW + timedelta(days=10, hours=3, minutes=30)
+    assert await scheduler.tick() == 0
+    assert len(panel.items) == 3
+
+
+async def test_dual_scheduler_and_restart_idempotency_on_resume(tmp_path: Path) -> None:
+    runtime = make_runtime(tmp_path, poll_seconds=300)
+    clock = Clock(NOW)
+    due = NOW + timedelta(minutes=10)
+    reminder_id = add(runtime, "Fatura öde", due)
+    store_a: ProactiveStore = runtime.context.services["proactive_store"]
+    panel_a, panel_b = Panel(), Panel()
+    scheduler_a = WatchingScheduler(
+        runtime,
+        store_a,
+        Deliverer(runtime.settings, runtime.audit, panel=panel_a, toast=None),
+        clock=clock,
+        owner="a",
+    )
+    stop_a = asyncio.Event()
+    task_a = asyncio.create_task(scheduler_a.serve(stop_a))
+    try:
+        await asyncio.wait_for(scheduler_a.tick_done.wait(), timeout=2.0)
+        await asyncio.sleep(0)
+        scheduler_a.tick_done.clear()
+        clock.now = NOW + timedelta(minutes=30)
+        scheduler_a.notify_system_resume()
+        await asyncio.wait_for(scheduler_a.tick_done.wait(), timeout=2.0)
+    finally:
+        stop_a.set()
+        await asyncio.wait_for(task_a, timeout=2.0)
+
+    assert len(panel_a.items) == 1
+    assert "Gecikmeli:" in panel_a.items[0][1]
+
+    store_b = ProactiveStore(runtime.settings.state_dir / "proactive.sqlite3")
+    scheduler_b = WatchingScheduler(
+        runtime,
+        store_b,
+        Deliverer(runtime.settings, runtime.audit, panel=panel_b, toast=None),
+        clock=clock,
+        owner="b",
+    )
+    stop_b = asyncio.Event()
+    task_b = asyncio.create_task(scheduler_b.serve(stop_b))
+    try:
+        await asyncio.wait_for(scheduler_b.tick_done.wait(), timeout=2.0)
+        await asyncio.sleep(0)
+        scheduler_b.tick_done.clear()
+        scheduler_b.notify_system_resume()
+        await asyncio.wait_for(scheduler_b.tick_done.wait(), timeout=2.0)
+    finally:
+        stop_b.set()
+        await asyncio.wait_for(task_b, timeout=2.0)
+
+    assert panel_b.items == []
+    assert await scheduler_b.tick() == 0
+    assert store_a.occurrence_state(reminder_event_id(reminder_id), due) == "delivered"

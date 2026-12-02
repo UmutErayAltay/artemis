@@ -24,6 +24,8 @@ from artemis.brain.conversation import (
 from artemis.brain.emotion import emotion_tags_active
 from artemis.brain.errors import BudgetExceeded, ProviderError
 from artemis.brain.light_mode import (
+    COMPLETION_CHECK_MESSAGE,
+    FILE_MUTATING_TOOLS,
     MAX_REPAIRS,
     NUDGE_MESSAGE,
     REPEAT_HINT,
@@ -32,8 +34,9 @@ from artemis.brain.light_mode import (
     last_turns,
     light_head,
     narrowed_definitions,
+    needs_completion_check,
     needs_nudge,
-    repair_tool_call,
+    repair_tool_calls,
     start_light,
     validation_hint,
     wants_apps,
@@ -485,6 +488,8 @@ class _Turn:
     repeat_hinted: set[str] = field(default_factory=set)
     memory_saved: bool = False
     empty_retries: int = 0
+    succeeded_tools: list[str] = field(default_factory=list)
+    incomplete_file_op: bool = False
     light: LightState | None = None
 
     def remaining(self) -> float:
@@ -967,7 +972,8 @@ class AgentLoop:
         streamed = step_stream is not None and not step_stream.first
         completion = self._repair_completion(turn, completion, definitions, streamed)
         if not completion.tool_calls:
-            if not completion.content.strip() and turn.empty_retries == 0:
+            has_steps_left = turn.steps < settings.max_steps
+            if not completion.content.strip() and turn.empty_retries == 0 and has_steps_left:
                 turn.empty_retries += 1
                 turn.messages.append(
                     Message(
@@ -979,7 +985,7 @@ class AgentLoop:
                     )
                 )
                 return None
-            if turn.light is not None and needs_nudge(
+            if turn.light is not None and not streamed and has_steps_left and needs_nudge(
                 turn.light, turn.text, completion.content, turn.calls,
                 external=turn.state.tainted or turn.state.history_external,
             ):
@@ -991,7 +997,27 @@ class AgentLoop:
                 )
                 turn.messages.append(Message(role="user", content=NUDGE_MESSAGE))
                 return None
-            answer = completion.content or "Model boş yanıt döndürdü."
+            if turn.light is not None and needs_completion_check(
+                turn.light,
+                turn.text,
+                completion.content,
+                calls=turn.calls,
+                succeeded_tools=turn.succeeded_tools,
+                incomplete_file_op=turn.incomplete_file_op,
+                denied=bool(turn.denied),
+                streamed=streamed,
+                has_steps_left=has_steps_left,
+            ):
+                turn.light.completion_checked = True
+                audit.emit("light_mode_completion_check", turn_id=state.turn_id)
+                turn.messages.append(
+                    Message(role="assistant", content=completion.content, private=turn.private_seen)
+                )
+                turn.messages.append(Message(role="user", content=COMPLETION_CHECK_MESSAGE))
+                return None
+            answer = (
+                completion.content if completion.content.strip() else "Model boş yanıt döndürdü."
+            )
             return "completed", honest_memory_claim(answer, turn.memory_saved, turn.text)
         assistant_message = Message(
             role="assistant",
@@ -1015,7 +1041,7 @@ class AgentLoop:
         self, turn: _Turn, completion: Completion, definitions: list[ToolDefinition],
         streamed: bool,
     ) -> Completion:
-        """Hafif kip: içerik tek bir araç çağrısı JSON'uysa ToolCall'a çevirir (ADR 0092).
+        """Hafif kip: içerik onarılabilir araç çağrısıysa ToolCall listesine çevirir (ADR 0092).
 
         Yalnız biçim düzelir; çağrı yine `_call_tool` ve SafetyGate'ten geçer. Tur başına en çok
         `MAX_REPAIRS`. Metin kullanıcıya akıtıldıysa onarılmaz: görünen yanıtla çalışan iş
@@ -1023,17 +1049,18 @@ class AgentLoop:
         light = turn.light
         if light is None or completion.tool_calls or streamed or light.repairs >= MAX_REPAIRS:
             return completion
-        repaired = repair_tool_call(
+        repaired = repair_tool_calls(
             completion.content, self.gate.registry, {d.name for d in definitions}
         )
-        if repaired is None:
+        if not repaired:
             return completion
         light.repairs += 1
-        self.context.audit.emit(
-            "light_mode_repair", turn_id=turn.state.turn_id, tool=repaired.name,
-            arguments=repaired.arguments,
-        )
-        return completion.model_copy(update={"content": "", "tool_calls": [repaired]})
+        for call in repaired:
+            self.context.audit.emit(
+                "light_mode_repair", turn_id=turn.state.turn_id, tool=call.name,
+                arguments=call.arguments,
+            )
+        return completion.model_copy(update={"content": "", "tool_calls": repaired})
 
     async def _call_tool(
         self, turn: _Turn, call: ToolCall, completion: Completion
@@ -1103,6 +1130,12 @@ class AgentLoop:
             # etkinin kendisi yasak kalır: aynı ekleme/taşıma iki kez yürümez.
             turn.seen.clear()
             turn.seen.add(fingerprint)
+        if result.success:
+            turn.succeeded_tools.append(call.name)
+            if call.name in FILE_MUTATING_TOOLS:
+                turn.incomplete_file_op = False
+        elif result.status != "denied" and call.name in FILE_MUTATING_TOOLS:
+            turn.incomplete_file_op = True
         if call.name in MEMORY_WRITE_TOOLS and result.success:
             turn.memory_saved = True
         private = self._result_private(result)

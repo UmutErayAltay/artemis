@@ -286,3 +286,117 @@ async def test_copy_file_source_growing_past_limit_leaves_no_partial(
     result = await run(ctx, "copy_file", source="a.txt", destination="yedek/a.txt")
     assert not result.success
     assert not (root / "yedek/a.txt").exists()
+
+
+# --- H9 hedef yol güvenliği ---
+
+
+async def test_move_files_rejects_rooted_unc_whitespace_and_dot_dirs(ctx: ToolContext) -> None:
+    root = ctx.workspace
+    _seed(root)
+    (root / "metin").mkdir()
+    bad_dirs = (
+        "/", "/metin", "/src", "\\metin", "\\rooted", "\\\\server\\share",
+        "   ", ".", "./", "../x", "C:\\x", "CON", "a:b",
+    )
+    for bad in bad_dirs:
+        r_src = await run(ctx, "move_files", source_dir=bad, destination_dir="dst", pattern="*")
+        assert not r_src.success, bad
+        r_dst = await run(ctx, "move_files", source_dir="src", destination_dir=bad, pattern="*")
+        assert not r_dst.success, bad
+    assert sorted(p.name for p in (root / "src").iterdir()) == ["a.txt", "b.txt", "c.md"]
+    assert not any((root / "dst").iterdir())
+    assert not any((root / "metin").iterdir())
+    # Sondaki eğik çizgili gerçek göreli yollar çalışmaya devam eder.
+    ok = await run(ctx, "move_files", source_dir="src/", destination_dir="dst/", pattern="*.txt")
+    assert ok.success and sorted(p.name for p in (root / "dst").iterdir()) == ["a.txt", "b.txt"]
+
+
+async def test_move_files_rejects_symlink_destination_dir_and_broken_symlink_target(
+    ctx: ToolContext, tmp_path: Path
+) -> None:
+    root = ctx.workspace
+    _seed(root)
+    outside = tmp_path / "disarida"
+    outside.mkdir()
+    try:
+        (root / "link_dst").symlink_to(outside, target_is_directory=True)
+        (root / "link_src").symlink_to(root / "src", target_is_directory=True)
+        (root / "dst" / "a.txt").symlink_to(tmp_path / "yok.txt")
+    except OSError:
+        pytest.skip("Bu platformda symlink yetkisi yok")
+    res_dst = await run(
+        ctx, "move_files", source_dir="src", destination_dir="link_dst", pattern="*.txt"
+    )
+    assert not res_dst.success and not any(outside.iterdir())
+    res_src = await run(
+        ctx, "move_files", source_dir="link_src", destination_dir="dst", pattern="*.txt"
+    )
+    assert not res_src.success
+    partial = await run(
+        ctx, "move_files", source_dir="src", destination_dir="dst", names=["a.txt", "b.txt"]
+    )
+    assert not partial.success and partial.status == "partial"
+    status = {row["name"]: row["status"] for row in partial.data["files"]}
+    # Symlink hedef `safe_join(allow_symlinks=False)` ile reddedilir: atlanmaz, başarısız sayılır.
+    assert status == {"a.txt": "failed", "b.txt": "moved"}
+    assert (root / "dst" / "a.txt").is_symlink()
+    assert (root / "src" / "a.txt").read_text(encoding="utf-8") == "a.txt"
+
+
+async def test_missing_destination_parent_never_auto_created_across_file_tools(
+    ctx: ToolContext,
+) -> None:
+    root = ctx.workspace
+    (root / "a.txt").write_text("veri", encoding="utf-8")
+    checks = [
+        await run(ctx, "create_file", path="yok/yeni.txt", content="merhaba"),
+        await run(ctx, "move_file", source="a.txt", destination="yok/a.txt"),
+        await run(ctx, "copy_file", source="a.txt", destination="yok/a.txt"),
+        await run(ctx, "move_files", source_dir="", destination_dir="yok", names=["a.txt"]),
+    ]
+    for result in checks:
+        assert not result.success and "create_directory" in result.message
+    assert not (root / "yok").exists()
+    assert (root / "a.txt").read_text(encoding="utf-8") == "veri"
+
+
+async def test_broken_symlink_destination_never_overwritten_across_file_tools(
+    ctx: ToolContext, tmp_path: Path
+) -> None:
+    root = ctx.workspace
+    (root / "src.txt").write_text("yeni", encoding="utf-8")
+    (root / "mevcut.txt").write_text("eski", encoding="utf-8")
+    for result in (
+        await run(ctx, "create_file", path="mevcut.txt", content="ezme"),
+        await run(ctx, "move_file", source="src.txt", destination="mevcut.txt"),
+        await run(ctx, "copy_file", source="src.txt", destination="mevcut.txt"),
+        await run(ctx, "rename_file", path="src.txt", new_name="mevcut.txt"),
+    ):
+        assert not result.success
+        assert (root / "mevcut.txt").read_text(encoding="utf-8") == "eski"
+        assert (root / "src.txt").read_text(encoding="utf-8") == "yeni"
+    try:
+        (root / "kirik.txt").symlink_to(tmp_path / "olmayan_hedef.txt")
+    except OSError:
+        pytest.skip("Bu platformda symlink yetkisi yok")
+    for result in (
+        await run(ctx, "create_file", path="kirik.txt", content="ezme"),
+        await run(ctx, "move_file", source="src.txt", destination="kirik.txt"),
+        await run(ctx, "copy_file", source="src.txt", destination="kirik.txt"),
+        await run(ctx, "rename_file", path="src.txt", new_name="kirik.txt"),
+    ):
+        assert not result.success
+        assert (root / "kirik.txt").is_symlink()
+        assert (root / "src.txt").read_text(encoding="utf-8") == "yeni"
+
+
+async def test_move_files_does_not_descend_into_subdirectories(ctx: ToolContext) -> None:
+    root = ctx.workspace
+    _seed(root)
+    (root / "src" / "sub").mkdir()
+    (root / "src" / "sub" / "deep.txt").write_text("derin", encoding="utf-8")
+    result = await run(ctx, "move_files", source_dir="src", destination_dir="dst", pattern="*.txt")
+    assert result.success
+    assert sorted(p.name for p in (root / "dst").iterdir()) == ["a.txt", "b.txt"]
+    assert (root / "src" / "sub" / "deep.txt").read_text(encoding="utf-8") == "derin"

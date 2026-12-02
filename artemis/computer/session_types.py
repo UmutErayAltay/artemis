@@ -114,30 +114,45 @@ class _Layout:
 
 
 def _signature(
-    action: Action, point: tuple[int, int] | None = None
+    action: Action,
+    point: tuple[int, int] | None = None,
+    *,
+    hwnd: int | None = None,
+    element_tag: tuple[str, int] | None = None,
 ) -> tuple[Any, ...] | None:
     """click/hover/type/key için döngü imzası; scroll ve wait yasal olarak tekrarlanır, muaftır.
 
-    click_element kimliği her adımda yeniden verilir; imza çözülmüş noktanın 40 px ızgarasıdır,
-    yoksa aynı düğmeye tekrar tekrar tıklama koruması hiç tetiklenmezdi."""
+    click_element kimliği her adımda yeniden verilir; imza çözülmüş noktanın 40 px ızgarası ile
+    pencere (hwnd), düğme, çift tıklama ve öğe kimliğini (tür, ad özeti) birlikte taşır."""
     if action.type in ("click", "hover"):
-        # 40 px ızgara: bir piksel kayan aynı konum aynı sayılsın.
+        # 40 px ızgara: bir piksel kayan aynı konum aynı sayılsın; düğme/çift/pencere ayrılır.
         return (
             action.type,
             action.screen,
             round((action.x or 0) / 40),
             round((action.y or 0) / 40),
+            action.button,
+            action.double,
+            hwnd,
         )
     if action.type == "click_element":
         if point is None:
             return None
-        return ("click_element", round(point[0] / 40), round(point[1] / 40))
+        return (
+            "click_element",
+            round(point[0] / 40),
+            round(point[1] / 40),
+            action.button,
+            action.double,
+            hwnd,
+            element_tag,
+        )
     if action.type == "type":
-        return ("type", action.screen, hash(action.text))
+        return ("type", action.screen, hwnd, hash(action.text))
     if action.type == "key":
         keys = parse_keys(action.keys or "")
         # Ok/Tab gibi yürüyüş tuşları (video sarma, form gezinme) yasal olarak art arda basılır.
         if keys in _REPEATABLE_KEYS:
             return None
-        return ("key", action.screen, ",".join(keys))
+        return ("key", action.screen, hwnd, ",".join(keys))
     return None
