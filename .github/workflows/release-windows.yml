@@ -19,6 +19,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       signed: ${{ steps.signing.outputs.signpath }}
     steps:
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -58,44 +59,6 @@ jobs:
           "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      - name: Build PyInstaller bundle
-        shell: pwsh
-        run: |
-          python -m PyInstaller packaging/artemis.spec --noconfirm --clean --distpath dist --workpath build/pyinstaller
-
-      - name: Smoke test packaged desktop imports
-        # v0.2.5 paketinde numpy alt modülü eksikti ve masaüstü hiç açılmıyordu; testler kaynaktan
-        # koştuğu için yakalamadı. Paketli exe masaüstü ve ses zincirini içe aktaramazsa yayın durur.
-        shell: pwsh
-        run: |
-          foreach ($module in @("artemis.channels.desktop.app", "artemis.channels.voice.core", "artemis.channels.voice.stt_catalog")) {
-            & "dist/Artemis/artemis-cli.exe" -m $module
-            if ($LASTEXITCODE -ne 0) { throw "Paketli exe $module modulunu yukleyemedi (cikis $LASTEXITCODE)" }
-          }
-
-      - name: Locate or install Inno Setup 6
-        shell: pwsh
-        run: |
-          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-          if ($null -eq $iscc) {
-            $candidates = @(
-              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-            )
-            foreach ($candidate in $candidates) {
-              if (Test-Path -Path $candidate) {
-                $iscc = Get-Item $candidate
-                break
-              }
-            }
-          }
-          if ($null -eq $iscc) {
-            choco install innosetup -y --no-progress
-            $iscc = Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          }
-          $isccPath = if ($iscc -is [System.Management.Automation.CommandInfo]) { $iscc.Source } else { $iscc.FullName }
-          "ISCC_PATH=$isccPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
       - name: Resolve signing mode
         id: signing
         shell: pwsh
@@ -112,43 +75,6 @@ jobs:
             -not [string]::IsNullOrEmpty($env:SIGNPATH_SIGNING_POLICY_SLUG)
           )
           "signpath=$($signpath.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
-      - name: Build Inno Setup installer
-        shell: pwsh
-        run: |
-          & "$env:ISCC_PATH" "/DMyAppVersion=$env:APP_VERSION" "packaging\artemis.iss"
-
-      - name: Upload unsigned installer for SignPath
-        id: upload_unsigned
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: artemis-unsigned-${{ env.APP_VERSION }}
-          path: dist/installer/Artemis-Setup-${{ env.APP_VERSION }}.exe
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Sign installer via SignPath
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: default
-          connector-url: https://githubactions.signpath.io
-          github-artifact-id: ${{ steps.upload_unsigned.outputs.artifact-id }}
-          output-artifact-directory: dist/installer
-          wait-for-completion: true
-
-      - name: Unsigned build fallback notice
-        if: ${{ steps.signing.outputs.signpath != 'true' }}
-        shell: pwsh
-        run: |
-          $msg = "SignPath secrets are not configured; continuing with unsigned build and SHA256SUMS.txt manifest."
-          Write-Host $msg
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Signing Status`n- $msg"
 
       - name: Build EMA sidecar add-on
         shell: pwsh
@@ -208,7 +134,89 @@ jobs:
       - name: Package EMA sidecar archive
         shell: pwsh
         run: |
-          python scripts/package_ema_addon.py dist/artemis-ema dist/installer $env:APP_VERSION
+          python scripts/package_ema_addon.py dist/artemis-ema dist/installer $env:APP_VERSION --pin artemis/channels/voice/ema_pin.py
+
+      - name: Build PyInstaller bundle
+        shell: pwsh
+        run: |
+          python -m PyInstaller packaging/artemis.spec --noconfirm --clean --distpath dist --workpath build/pyinstaller
+
+      - name: Smoke test packaged desktop imports
+        # v0.2.5 paketinde numpy alt modülü eksikti ve masaüstü hiç açılmıyordu; testler kaynaktan
+        # koştuğu için yakalamadı. Paketli exe masaüstü ve ses zincirini içe aktaramazsa yayın durur.
+        shell: pwsh
+        run: |
+          foreach ($module in @("artemis.channels.desktop.app", "artemis.channels.voice.core", "artemis.channels.voice.stt_catalog")) {
+            & "dist/Artemis/artemis-cli.exe" -m $module
+            if ($LASTEXITCODE -ne 0) { throw "Paketli exe $module modulunu yukleyemedi (cikis $LASTEXITCODE)" }
+          }
+
+      - name: Verify EMA digest embedded in app
+        # K9-5: EMA ozeti indirilen release'ten degil uygulamanin kendisinden gelir.
+        shell: pwsh
+        run: |
+          & "dist/Artemis/artemis-cli.exe" -m artemis.channels.voice.ema_pin
+          if ($LASTEXITCODE -ne 0) { throw "Paketli uygulamada EMA ozeti gomulu degil." }
+
+      - name: Locate or install Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if ($null -eq $iscc) {
+            $candidates = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+            )
+            foreach ($candidate in $candidates) {
+              if (Test-Path -Path $candidate) {
+                $iscc = Get-Item $candidate
+                break
+              }
+            }
+          }
+          if ($null -eq $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = Get-Item "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          $isccPath = if ($iscc -is [System.Management.Automation.CommandInfo]) { $iscc.Source } else { $iscc.FullName }
+          "ISCC_PATH=$isccPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          & "$env:ISCC_PATH" "/DMyAppVersion=$env:APP_VERSION" "packaging\artemis.iss"
+
+      - name: Upload unsigned installer for SignPath
+        id: upload_unsigned
+        if: ${{ steps.signing.outputs.signpath == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: artemis-unsigned-${{ env.APP_VERSION }}
+          path: dist/installer/Artemis-Setup-${{ env.APP_VERSION }}.exe
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Sign installer via SignPath
+        if: ${{ steps.signing.outputs.signpath == 'true' }}
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: default
+          connector-url: https://githubactions.signpath.io
+          github-artifact-id: ${{ steps.upload_unsigned.outputs.artifact-id }}
+          output-artifact-directory: dist/installer
+          wait-for-completion: true
+
+      - name: Unsigned build fallback notice
+        if: ${{ steps.signing.outputs.signpath != 'true' }}
+        shell: pwsh
+        run: |
+          $msg = "SignPath secrets are not configured; continuing with unsigned build and SHA256SUMS.txt manifest."
+          Write-Host $msg
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Signing Status`n- $msg"
 
       - name: Generate SHA256SUMS.txt manifest
         shell: pwsh
@@ -245,6 +253,7 @@ jobs:
     permissions:
       contents: write
     steps:
+
       - name: Download installer artifacts
         uses: actions/download-artifact@v4
         with:

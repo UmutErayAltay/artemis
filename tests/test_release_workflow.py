@@ -89,6 +89,7 @@ def test_release_windows_workflow_structure_and_signing_fallback() -> None:
         i
         for i, s in enumerate(steps)
         if str(s.get("uses", "")).startswith("signpath/github-action-submit-signing-request")
+        and s["with"]["output-artifact-directory"] == "dist/installer"
     )
     assert upload_unsigned_idx < signpath_idx
     signpath_step = steps[signpath_idx]
@@ -233,6 +234,13 @@ def test_release_workflow_builds_smoke_tests_signs_and_packages_ema_sidecar() ->
     )
 
     assert "scripts/package_ema_addon.py" in str(steps[pkg_idx]["run"])
+    # K9-5: EMA özeti ana uygulamaya gömülür; EMA paketi uygulamadan önce hazırlanmalı.
+    assert "--pin artemis/channels/voice/ema_pin.py" in str(steps[pkg_idx]["run"])
+    assert names.index("Resolve signing mode") < sign_ema_idx
+    app_idx = names.index("Build PyInstaller bundle")
+    verify_idx = names.index("Verify EMA digest embedded in app")
+    assert pkg_idx < app_idx < verify_idx
+    assert "artemis.channels.voice.ema_pin" in str(steps[verify_idx]["run"])
     assert "Artemis-EMA-" in str(steps[sha_idx]["run"])
 
     upload_all = steps[names.index("Upload installer artifacts")]
@@ -306,3 +314,28 @@ def test_package_ema_addon_zips_tree_with_versioned_name(tmp_path: Path) -> None
         package(tmp_path / "bos", tmp_path / "installer", "0.3.0")
     with pytest.raises(ValueError):
         package(src, tmp_path / "installer", "")
+
+
+def test_package_ema_addon_pin_writes_digests(tmp_path: Path) -> None:
+    import hashlib
+    import importlib.util
+    import shutil
+
+    spec = importlib.util.spec_from_file_location(
+        "package_ema_addon", ROOT / "scripts" / "package_ema_addon.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    src = tmp_path / "artemis-ema"
+    src.mkdir()
+    (src / "artemis-ema.exe").write_bytes(b"exe")
+    pin = tmp_path / "ema_pin.py"
+    shutil.copy(ROOT / "artemis" / "channels" / "voice" / "ema_pin.py", pin)
+
+    assert module.main([str(src), str(tmp_path / "out"), "1.2.3", "--pin", str(pin)]) == 0
+    zip_sha = hashlib.sha256((tmp_path / "out" / "Artemis-EMA-1.2.3.zip").read_bytes())
+    text = pin.read_text(encoding="utf-8")
+    assert f'EMA_ZIP_SHA256: str | None = "{zip_sha.hexdigest()}"' in text
+    assert f'EMA_EXE_SHA256: str | None = "{hashlib.sha256(b"exe").hexdigest()}"' in text
