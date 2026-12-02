@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from artemis.brain.errors import ProviderError
 from artemis.brain.models import Message
 from artemis.brain.providers import Provider
-from artemis.brain.strict_rules import STRICT_COMPUTER_RULES, destructive_unrequested
+from artemis.brain.strict_rules import STRICT_COMPUTER_RULES
 from artemis.computer.actions import (
     SYSTEM_PROMPT,
     SYSTEM_PROMPT_UIA,
@@ -29,9 +29,16 @@ from artemis.computer.actions import (
     mask_screen_secrets,
     parse_action,
     parse_keys,
-    parse_verdict,
-    process_block_reason,
-    scale_point,
+)
+from artemis.computer.navigation import (
+    EpisodeGoal,
+    build_goal_context,
+    clicked_element,
+    is_navigation_action,
+    is_strict_repeat_click,
+    read_foreground_title,
+    resolve_episode_goal,
+    settle_after_navigation,
 )
 from artemis.computer.planner import (
     _ELEMENTS_HEADER as _ELEMENTS_HEADER,
@@ -56,10 +63,8 @@ from artemis.computer.planner import (
     ObservationSnapshot,
     StrategyVerdict,
     build_executor_messages,
-    build_verify_messages,
     consult_strategist_decision,
     describe_action,
-    describe_screens_context,
     is_give_up_question,
     is_no_progress,
     make_observation_snapshot,
@@ -74,16 +79,13 @@ from artemis.computer.planner import (
 from artemis.computer.planner import (
     StepRecord as StepRecord,
 )
+from artemis.computer.session_guard import InputGuardMixin
 from artemis.computer.session_types import (
     _DEADLINE_MARGIN,
     _MAX_BLOCKS,
-    _MIN_INTERACTIVE_UIA,
-    _NO_COORDS_IN_UIA,
-    _POINTER_ACTIONS,
-    _REFOCUS_POLL_SECONDS,
-    _REFOCUS_SECONDS,
-    _REPEAT_BLOCK,
-    _RETRY_PROMPT,
+    _NAV_IDLE_GRACE_SECONDS,
+    _NAV_SETTLE_MAX_SECONDS,
+    _NAV_SETTLE_POLL_SECONDS,
     ComputerBackend,
     Reason,
     _Audit,
@@ -91,12 +93,13 @@ from artemis.computer.session_types import (
     _Screen,
     _signature,
     _Stale,
+    _StepView,
 )
 from artemis.computer.session_types import SCREEN_LOCK as SCREEN_LOCK
 from artemis.computer.session_types import ScreenBusyError as ScreenBusyError
 from artemis.computer.session_types import SessionResult as SessionResult
+from artemis.computer.session_verify import VerifyMixin
 from artemis.config.settings import ComputerUseConfig
-from artemis.tools.base import run_blocking
 
 if TYPE_CHECKING:
     from artemis.computer.windows import UiElement
@@ -105,7 +108,7 @@ _render_elements = render_elements
 
 
 
-class ComputerSession:
+class ComputerSession(VerifyMixin, InputGuardMixin):
     def __init__(
         self,
         *,
@@ -162,6 +165,15 @@ class ComputerSession:
         # ADR 0070: OS düzeyi kanıt. Yazılan metin yalnız bellekte tutulur, asla loglanmaz.
         self._os_issues: dict[tuple[Any, ...], str] = {}  # imza → sorun
         self._last_typed: tuple[str, int | None] | None = None
+        self._blocks = 0
+        self._fallback_image = False
+        self._fg_title: str | None = None
+        # Oturum başı başlık/bölüm çapası ve son girdinin penceresi (gezinti sonrası oturma için).
+        self._initial_title: str | None = None
+        self._episode_goal: EpisodeGoal | None = None
+        self._baseline_captured = False
+        self._last_action_window: str | None = None
+        self._last_action_hwnd = 0
 
     async def run(
         self,
@@ -184,9 +196,6 @@ class ComputerSession:
 
     def _end(self, turn_id: str, reason: str) -> None:
         self._audit.emit("computer_session_end", turn_id=turn_id, reason=reason, steps=self._steps)
-
-    def _result(self, reason: Reason, summary: str) -> SessionResult:
-        return SessionResult(reason, summary, self._steps)
 
     def _system_prompt_for(self, observation: str, step_images: bool) -> str:
         if observation == "both" or (observation == "hybrid" and step_images):
@@ -219,11 +228,13 @@ class ComputerSession:
     ) -> SessionResult:
         self._goal = goal
         self._user_text = user_text
-        memory = self._memory
-        blocks = 0
-        observation = self._config.observation
-        with_uia = observation in ("uia", "both", "hybrid")
-        fallback_image = False
+        self._blocks = 0
+        self._fallback_image = False
+        self._initial_title = None
+        self._episode_goal = None
+        self._baseline_captured = False
+        self._last_action_window = None
+        self._last_action_hwnd = 0
         prev_snapshot: ObservationSnapshot | None = None
         last_applied_action: Action | None = None
         while True:
@@ -236,75 +247,19 @@ class ComputerSession:
             if limit - self._clock() <= 0:
                 return self._result("timeout", "Oturum süresi doldu.")
 
-            step_images = observation in ("screen", "both") or (
-                observation == "hybrid" and (fallback_image or self._vision_steps_left > 0)
+            view = await self._observe_step(limit)
+            if isinstance(view, SessionResult):
+                return view
+            layout = view.layout
+            messages, curr_snapshot = await self._build_step_messages(
+                goal, view, prev_snapshot, last_applied_action
             )
-            fallback_image = False
-            if self._vision_steps_left > 0:
-                self._vision_steps_left -= 1
-            captured = await self._capture(limit, with_images=step_images)
-            if isinstance(captured, SessionResult):
-                return captured
-            screens = captured
-            # Yakalama anındaki düzen: girdi gönderilmeden hemen önce karşılaştırılır (_act).
-            layout = self._layout
-            elements: list[UiElement] = []
-            elements_block = ""
-            if with_uia:
-                elements = await self._read_elements(
-                    layout.window[0] if layout else 0, limit=limit
-                )
-                if observation == "hybrid" and not step_images and (
-                    not elements or self._last_used_vision
-                ):
-                    step_images = True
-                    recaptured = await self._recapture_hybrid(
-                        elements, layout.window if layout else None, limit
-                    )
-                    if isinstance(recaptured, SessionResult):
-                        return recaptured
-                    screens, elements = recaptured
-                    layout = self._layout
-                self._elements = {item.id: item for item in elements}
-                elements_block = "\n" + _render_elements(elements)
-            self._step_has_image = step_images
-            system_prompt = self._system_prompt_for(observation, step_images)
-
-            screens_context, window_title = await self._window_context_and_title()
-            curr_snapshot = make_observation_snapshot(
-                hwnd=layout.window[0] if layout else None,
-                window_title=window_title,
-                elements=elements,
-                screens=screens,
-            )
-            observation_note = summarize_observation_change(
-                prev_snapshot, curr_snapshot, last_applied_action
-            )
-            messages = build_executor_messages(
-                goal=goal,
-                screens=screens,
-                memory_text=memory.render(),
-                screens_context=screens_context,
-                elements_block=elements_block,
-                system_prompt=system_prompt,
-                step_images=step_images,
-                observation_note=observation_note,
-            )
-            try:
-                if self._clock() >= limit:
-                    return self._result("timeout", "Oturum süresi doldu.")
-                action = await self._ask(messages, limit, parse_action)
-            except ProviderError as error:
-                return self._result("error", f"Model çağrısı başarısız: {error}")
-            if self._stop.is_set():
-                return self._result("stopped", "Kullanıcı oturumu durdurdu.")
-            if self._clock() >= limit:
-                return self._result("timeout", "Oturum süresi doldu.")
-            if action is None:
-                return self._result("invalid", "Model iki denemede de geçerli eylem döndürmedi.")
+            action = await self._next_action(messages, limit)
+            if isinstance(action, SessionResult):
+                return action
 
             # Önceki eylemin sonucu bu yanıtın `observed` alanındadır (done/ask_user dahil).
-            memory.learn(action)
+            self._memory.learn(action)
             if is_no_progress(action.observed):
                 self._stalled_steps += 1
             elif action.observed:
@@ -312,113 +267,305 @@ class ComputerSession:
             if action.type == "done":
                 return await self._verify(goal, turn_id, action.text or "", limit)
             if action.type == "ask_user":
-                raw_text = action.text or ""
-                if self._planner is not None and is_give_up_question(raw_text):
-                    verdict = await self._consult_strategist(
-                        goal=goal, turn_id=turn_id, trigger="give_up", reason_text=raw_text,
-                        limit=limit, memory=memory, elements_block=elements_block,
-                    )
-                    if verdict is not None and verdict.decision == "try":
-                        if observation == "hybrid":
-                            fallback_image = True
-                        await self._sleep(self._config.step_delay_seconds)
-                        continue
-                    if verdict is not None and verdict.decision == "ask_user" and verdict.question:
-                        return self._result("ask_user", mask_screen_secrets(verdict.question))
-                if self._stop.is_set():
-                    return self._result("stopped", "Kullanıcı oturumu durdurdu.")
-                # Modelin sorusu ekrandan okunan sırları yankılayabilir; kullanıcıya maskeli gider.
-                return self._result("ask_user", mask_screen_secrets(raw_text))
+                ended = await self._on_ask_user(action, goal, turn_id, limit, view)
+                if ended is not None:
+                    return ended
+                continue
 
             resolved = self._element_point(action) if action.type == "click_element" else None
             signature = self._action_signature(
                 action, resolved if isinstance(resolved, tuple) else None, layout
             )
-            repeat = signature is not None and memory.is_repeat(signature)
+            repeat = signature is not None and self._memory.is_repeat(signature)
             # Tekrar, mevcut engel sayacından geçer; hiçbir güvenlik denetimi atlanmaz/gevşetilmez.
             outcome = self._repeat_hint(action) if repeat else await self._act(
-                action, turn_id, screens, layout, limit
+                action, turn_id, view.screens, layout, limit
             )
             if isinstance(outcome, SessionResult):
                 return outcome
             if outcome is not None:
-                blocks += 1
-                self._audit.emit(
-                    "computer_blocked", turn_id=turn_id, action=action.type, reason=outcome
-                )
-                if blocks >= _MAX_BLOCKS:
-                    return self._result("blocked", outcome)
-                if repeat:
-                    note = outcome
-                    if observation == "hybrid":
-                        fallback_image = True
-                elif isinstance(outcome, _Stale):
-                    # Pencere yasak değil; yalnız görüntü eskidi. Model hedefi bırakmamalı.
-                    note = (
-                        f"ATLANDI ({action.type}): {outcome}; girdi gönderilmedi. "
-                        "Yeni görüntüye bakıp adımı yeniden planla."
-                    )
-                else:
-                    note = (
-                        f"ENGELLENDİ ({action.type}): {outcome}. Bu pencereye girdi "
-                        "gönderilemez; başka bir yol dene ya da ask_user kullan."
-                    )
-                    if observation == "hybrid":
-                        fallback_image = True
-                memory.add(StepRecord(note=note))
-                if not isinstance(outcome, _Stale):
-                    verdict = await self._consult_strategist(
-                        goal=goal, turn_id=turn_id,
-                        trigger="repeat" if repeat else "blocked",
-                        reason_text=outcome, limit=limit, memory=memory,
-                        elements_block=elements_block,
-                    )
-                    if verdict is not None and verdict.decision == "ask_user" and verdict.question:
-                        return self._result("ask_user", mask_screen_secrets(verdict.question))
-                    if (
-                        verdict is not None
-                        and verdict.decision == "try"
-                        and observation == "hybrid"
-                    ):
-                        fallback_image = True
-                await self._sleep(self._config.step_delay_seconds)
+                ended = await self._on_blocked(action, outcome, repeat, goal, turn_id, limit, view)
+                if ended is not None:
+                    return ended
                 continue
 
             prev_snapshot = curr_snapshot
             last_applied_action = action
-            if self._stalled_steps >= 2:
-                verdict = await self._consult_strategist(
-                    goal=goal, turn_id=turn_id, trigger="stalled",
-                    reason_text=action.observed or "Son adımlarda ekran ilerlemedi.",
-                    limit=limit, memory=memory, elements_block=elements_block,
-                )
-                if verdict is not None and verdict.decision == "ask_user" and verdict.question:
-                    return self._result("ask_user", mask_screen_secrets(verdict.question))
-                if verdict is not None and verdict.decision == "try" and observation == "hybrid":
-                    fallback_image = True
-            await self._sleep(self._config.step_delay_seconds)
+            ended = await self._on_applied(
+                action, goal, turn_id, limit, view, self._fg_title
+            )
+            if ended is not None:
+                return ended
 
-    async def _window_context_and_title(self) -> tuple[str, str]:
-        """Görünür pencere listesini ve ön plan pencere başlığını döndürür."""
-        reader = getattr(self._backend, "visible_windows", None)
+    async def _build_step_messages(
+        self,
+        goal: str,
+        view: _StepView,
+        prev_snapshot: ObservationSnapshot | None,
+        last_applied_action: Action | None,
+    ) -> tuple[list[Message], ObservationSnapshot]:
+        """Yürütücü istemini kurar; ilk adımda başlık ve bölüm hedefi çapasını da kaydeder."""
+        layout = view.layout
+        screens_context, window_title = await self._window_context_and_title()
+        fg_title = await read_foreground_title(self._backend, layout.window[0] if layout else 0)
+        if not self._baseline_captured:
+            # Oturum başındaki başlık ve bölüm hedefi çapası: göreceli hedefler ("sonraki
+            # bölüm") sonradan yeniden artırılmasın.
+            self._baseline_captured = True
+            self._initial_title = fg_title
+            self._episode_goal = resolve_episode_goal(goal, fg_title, view.elements)
+        self._fg_title = fg_title
+        snapshot = make_observation_snapshot(
+            hwnd=layout.window[0] if layout else None,
+            window_title=window_title,
+            elements=view.elements,
+            screens=view.screens,
+        )
+        messages = build_executor_messages(
+            goal=goal,
+            screens=view.screens,
+            memory_text=self._memory.render(),
+            screens_context=screens_context,
+            elements_block=view.elements_block,
+            system_prompt=self._system_prompt_for(self._config.observation, view.step_images),
+            step_images=view.step_images,
+            observation_note=summarize_observation_change(
+                prev_snapshot, snapshot, last_applied_action
+            ),
+            goal_context=build_goal_context(self._initial_title, fg_title, self._episode_goal),
+        )
+        return messages, snapshot
+
+    async def _observe_step(self, limit: float) -> _StepView | SessionResult:
+        """Adımın ekranlarını ve (kipe göre) UIA/OCR öğelerini alır; hybrid'de görüntüyü ekler."""
+        observation = self._config.observation
+        with_uia = observation in ("uia", "both", "hybrid")
+        step_images = observation in ("screen", "both") or (
+            observation == "hybrid" and (self._fallback_image or self._vision_steps_left > 0)
+        )
+        self._fallback_image = False
+        if self._vision_steps_left > 0:
+            self._vision_steps_left -= 1
+        captured = await self._capture(limit, with_images=step_images)
+        if isinstance(captured, SessionResult):
+            return captured
+        screens = captured
+        # Yakalama anındaki düzen: girdi gönderilmeden hemen önce karşılaştırılır (_act).
         layout = self._layout
-        if not callable(reader) or layout is None:
-            return "", ""
-        try:
-            windows = list(await asyncio.to_thread(reader))
-        except (OSError, RuntimeError):
-            return "", ""
-        fg_hwnd = layout.window[0]
-        title = next((win.title for win in windows if win.hwnd == fg_hwnd), "")
-        if not title and windows:
-            title = windows[0].title
-        ctx = describe_screens_context(layout.monitors, layout.window, windows, self._own_pid)
-        return ctx, title
+        elements: list[UiElement] = []
+        elements_block = ""
+        if with_uia:
+            elements = await self._read_elements(layout.window[0] if layout else 0, limit=limit)
+            if observation == "hybrid" and not step_images and (
+                not elements or self._last_used_vision
+            ):
+                step_images = True
+                recaptured = await self._recapture_hybrid(
+                    elements, layout.window if layout else None, limit
+                )
+                if isinstance(recaptured, SessionResult):
+                    return recaptured
+                screens, elements = recaptured
+                layout = self._layout
+            self._elements = {item.id: item for item in elements}
+            elements_block = "\n" + _render_elements(elements)
+        self._step_has_image = step_images
+        return _StepView(screens, layout, elements, elements_block, step_images)
 
-    async def _read_window_context(self) -> str:
-        """Görünür pencere listesini ekrana ve tam ekran durumuna göre biçimlendirir."""
-        ctx, _title = await self._window_context_and_title()
-        return ctx
+    async def _next_action(self, messages: list[Message], limit: float) -> Action | SessionResult:
+        """Modelden sıradaki eylemi ister; süre/durdurma/sağlayıcı hatasını sonuca çevirir."""
+        try:
+            if self._clock() >= limit:
+                return self._result("timeout", "Oturum süresi doldu.")
+            action = await self._ask(messages, limit, parse_action)
+        except ProviderError as error:
+            return self._result("error", f"Model çağrısı başarısız: {error}")
+        if self._stop.is_set():
+            return self._result("stopped", "Kullanıcı oturumu durdurdu.")
+        if self._clock() >= limit:
+            return self._result("timeout", "Oturum süresi doldu.")
+        if action is None:
+            return self._result("invalid", "Model iki denemede de geçerli eylem döndürmedi.")
+        return action
+
+    def _strategist_outcome(
+        self, verdict: StrategyVerdict | None, *, try_marks_image: bool = True
+    ) -> SessionResult | None:
+        """Stratejist `ask_user` dediyse oturum sonucu; `try` ise hybrid'de görüntü açılır."""
+        if verdict is not None and verdict.decision == "ask_user" and verdict.question:
+            return self._result("ask_user", mask_screen_secrets(verdict.question))
+        if (
+            try_marks_image
+            and verdict is not None
+            and verdict.decision == "try"
+            and self._config.observation == "hybrid"
+        ):
+            self._fallback_image = True
+        return None
+
+    async def _on_ask_user(
+        self, action: Action, goal: str, turn_id: str, limit: float, view: _StepView
+    ) -> SessionResult | None:
+        """`ask_user` eylemi: vazgeçme sorusuysa stratejiste danışır; None: döngü sürer."""
+        raw_text = action.text or ""
+        if self._planner is not None and is_give_up_question(raw_text):
+            verdict = await self._consult_strategist(
+                goal=goal, turn_id=turn_id, trigger="give_up", reason_text=raw_text,
+                limit=limit, memory=self._memory, elements_block=view.elements_block,
+            )
+            if verdict is not None and verdict.decision == "try":
+                self._strategist_outcome(verdict)
+                await self._sleep(self._config.step_delay_seconds)
+                return None
+            ended = self._strategist_outcome(verdict, try_marks_image=False)
+            if ended is not None:
+                return ended
+        if self._stop.is_set():
+            return self._result("stopped", "Kullanıcı oturumu durdurdu.")
+        # Modelin sorusu ekrandan okunan sırları yankılayabilir; kullanıcıya maskeli gider.
+        return self._result("ask_user", mask_screen_secrets(raw_text))
+
+    async def _on_blocked(
+        self,
+        action: Action,
+        outcome: str,
+        repeat: bool,
+        goal: str,
+        turn_id: str,
+        limit: float,
+        view: _StepView,
+    ) -> SessionResult | None:
+        """Engellenen/atlanan adım: modele not düşer, gerekirse stratejiste danışır."""
+        self._blocks += 1
+        self._audit.emit("computer_blocked", turn_id=turn_id, action=action.type, reason=outcome)
+        if self._blocks >= _MAX_BLOCKS:
+            return self._result("blocked", outcome)
+        hybrid = self._config.observation == "hybrid"
+        if repeat:
+            note = outcome
+            self._fallback_image = self._fallback_image or hybrid
+        elif isinstance(outcome, _Stale):
+            # Pencere yasak değil; yalnız görüntü eskidi. Model hedefi bırakmamalı.
+            note = (
+                f"ATLANDI ({action.type}): {outcome}; girdi gönderilmedi. "
+                "Yeni görüntüye bakıp adımı yeniden planla."
+            )
+        else:
+            note = (
+                f"ENGELLENDİ ({action.type}): {outcome}. Bu pencereye girdi "
+                "gönderilemez; başka bir yol dene ya da ask_user kullan."
+            )
+            self._fallback_image = self._fallback_image or hybrid
+        self._memory.add(StepRecord(note=note))
+        if not isinstance(outcome, _Stale):
+            verdict = await self._consult_strategist(
+                goal=goal, turn_id=turn_id, trigger="repeat" if repeat else "blocked",
+                reason_text=outcome, limit=limit, memory=self._memory,
+                elements_block=view.elements_block,
+            )
+            ended = self._strategist_outcome(verdict)
+            if ended is not None:
+                return ended
+        await self._sleep(self._config.step_delay_seconds)
+        return None
+
+    async def _on_applied(
+        self,
+        action: Action,
+        goal: str,
+        turn_id: str,
+        limit: float,
+        view: _StepView,
+        pre_title: str | None,
+    ) -> SessionResult | None:
+        """Uygulanan adım sonrası: duraksamada stratejist, ardından gecikme ve sayfa oturması."""
+        if self._stalled_steps >= 2:
+            verdict = await self._consult_strategist(
+                goal=goal, turn_id=turn_id, trigger="stalled",
+                reason_text=action.observed or "Son adımlarda ekran ilerlemedi.",
+                limit=limit, memory=self._memory, elements_block=view.elements_block,
+            )
+            ended = self._strategist_outcome(verdict)
+            if ended is not None:
+                return ended
+        resolved: tuple[int, int] | None = None
+        if action.type in ("click", "click_element", "hover"):
+            candidate, error = self._resolve_action_point(action, view.screens)
+            if error is None:
+                resolved = candidate
+        await self._settle_after_action(
+            action=action,
+            clicked_element=clicked_element(action, resolved, self._elements),
+            pre_title=pre_title,
+            with_uia=self._config.observation in ("uia", "both", "hybrid"),
+            limit=limit,
+        )
+        return None
+
+    async def _settle_after_action(
+        self,
+        *,
+        action: Action,
+        clicked_element: UiElement | None,
+        pre_title: str | None,
+        with_uia: bool,
+        limit: float,
+    ) -> None:
+        """Eylem sonrası gecikmeyi ve gezinti sonrasında sayfa/başlık oturmasını bekler."""
+        if self._stop.is_set():
+            return
+        remaining = limit - self._clock()
+        if remaining <= 0:
+            return
+        delay = min(self._config.step_delay_seconds, remaining)
+        if delay > 0:
+            await self._sleep(delay)
+        if self._stop.is_set() or self._clock() >= limit:
+            return
+        if not is_navigation_action(action, clicked_element, self._last_action_window):
+            return
+        has_title = callable(getattr(self._backend, "window_title", None)) or callable(
+            getattr(self._backend, "visible_windows", None)
+        )
+        check_uia = (
+            with_uia
+            and is_strict_repeat_click(action, clicked_element)
+            and callable(getattr(self._backend, "ui_elements", None))
+        )
+        if not has_title and not check_uia:
+            return
+        hwnd = self._last_action_hwnd or (self._layout.window[0] if self._layout else 0)
+
+        async def read_elements() -> list[UiElement]:
+            reader = getattr(self._backend, "ui_elements", None)
+            if not callable(reader) or hwnd <= 0:
+                return []
+            try:
+                return list(await asyncio.to_thread(reader, hwnd))
+            except (OSError, RuntimeError, ValueError):
+                return []
+
+        _new_title, state_note, warning_note = await settle_after_navigation(
+            pre_title=pre_title,
+            read_title=lambda: read_foreground_title(self._backend, hwnd),
+            read_elements=read_elements,
+            clock=self._clock,
+            sleep=self._sleep,
+            stop=self._stop,
+            has_title=has_title,
+            check_uia=check_uia,
+            limit=limit,
+            poll_seconds=_NAV_SETTLE_POLL_SECONDS,
+            max_seconds=_NAV_SETTLE_MAX_SECONDS,
+            idle_grace_seconds=_NAV_IDLE_GRACE_SECONDS,
+        )
+        if state_note is not None:
+            for record in reversed(self._memory.steps):
+                if not record.note:
+                    record.state_note = state_note
+                    break
+        if warning_note is not None:
+            self._memory.add(StepRecord(note=warning_note))
 
     async def _consult_strategist(
         self,
@@ -472,440 +619,6 @@ class ComputerSession:
             self._vision_steps_left = max(self._vision_steps_left, len(verdict.plan) + 1)
         return verdict
 
-    def _element_point(self, action: Action) -> tuple[int, int] | str:
-        """Öğenin tıklama noktası ya da engel nedeni. Dikdörtgen UIA'dan (başka sürecin
-        bildirdiği veri) gelir: ön plan penceresinin içinde ve bir monitörde olmalıdır, yoksa
-        bozuk/kötü niyetli bir dikdörtgen tıklamayı pencere dışına taşırdı."""
-        element = self._elements.get(action.element or 0)
-        if element is None:
-            return f"Öğe {action.element} güncel listede yok"
-        layout = self._layout
-        if layout is None:
-            return "Pencere düzeni doğrulanamadı; öğeye tıklanmadı"
-        ex, ey, ew, eh = element.rect
-        left, top, right, bottom = layout.window[1]
-        if ew <= 0 or eh <= 0 or ex < left or ey < top or ex + ew > right or ey + eh > bottom:
-            return f"Öğe {action.element} ön plan penceresinin dışında; tıklanmadı"
-        tx = ex + (
-            round((ew - 1) * action.ratio) if action.ratio is not None else ew // 2
-        )
-        point = (tx, ey + eh // 2)
-        if not any(
-            mx <= point[0] < mx + mw and my <= point[1] < my + mh
-            for mx, my, mw, mh in layout.monitors
-        ):
-            return f"Öğe {action.element} hiçbir ekranda değil; tıklanmadı"
-        return point
-
-    async def _destructive_target(
-        self, action: Action, point: tuple[int, int] | None, turn_id: str
-    ) -> str | None:
-        """ADR 0078 kapısı; öğeye, koordinata ya da odaktaki öğeye giden her girdide çalışır.
-
-        Öğe: click_element'te seçilen öğe; koordinatlı tıklamada noktayı içeren en küçük öğe
-        (both kipinde UIA listesi vardır); onaylayan tuşta (enter/space) ya da odağı tetikleyen
-        yazımda (satır sonu veya yalnız boşluk) odaktaki öğe. Öğe listesi boşsa (screen kipi
-        veya boş UIA sonucu) odaktaki öğenin adı `focused_name` ile okunur; okunamazsa adım
-        engellenmez ancak `computer_focus_unreadable` denetime yazılır."""
-        element: UiElement | None = None
-        typed_text = action.text or ""
-        activates_focused = (
-            action.type == "key"
-            and bool(set(parse_keys(action.keys or "")) & {"enter", "space"})
-        ) or (
-            action.type == "type"
-            and (
-                "\r" in typed_text
-                or "\n" in typed_text
-                or (bool(typed_text) and typed_text.isspace())
-            )
-        )
-        if action.type == "click_element":
-            element = self._elements.get(action.element or 0)
-        elif action.type in ("click", "scroll") and point is not None:
-            hits = [
-                item for item in self._elements.values()
-                if item.rect[0] <= point[0] < item.rect[0] + item.rect[2]
-                and item.rect[1] <= point[1] < item.rect[1] + item.rect[3]
-            ]
-            element = min(hits, key=lambda item: item.rect[2] * item.rect[3], default=None)
-        elif action.type == "key" and (
-            "delete" in (keys := parse_keys(action.keys or "")) or set(keys) == {"ctrl", "d"}
-        ):
-            # Delete/Shift+Delete ve Gezgin'in Ctrl+D'si seçili dosyayı tıklamasız siler: hedef
-            # silme istemiyorsa odaktaki öğeden bağımsız engellenir (metin düzeltmede backspace).
-            from artemis.computer.windows import UiElement as _Key
-
-            element = _Key(0, "Key", "Sil", (0, 0, 0, 0), interactive=True, focused=False)
-        elif activates_focused:
-            if not self._elements:
-                # screen kipinde veya boş UIA sonucunda öğe listesi yoktur: yine de odak
-                # adı UIA'dan okunup yıkıcı öğeye basılmasını engeller (ADR 0078).
-                try:
-                    focus_name = await asyncio.to_thread(self._backend.focused_name, 3.0)
-                except (OSError, RuntimeError):
-                    focus_name = None
-                if not focus_name:
-                    self._audit.emit("computer_focus_unreadable", turn_id=turn_id)
-                    return None
-                from artemis.computer.windows import UiElement as _Focus
-
-                element = _Focus(
-                    0, "Focus", focus_name, (0, 0, 0, 0), interactive=True, focused=True
-                )
-            else:
-                element = next((item for item in self._elements.values() if item.focused), None)
-                if element is None and self._last_used_vision:
-                    # OCR öğelerinde odak bilgisi yoktur (focused=False): enter/boşluk veya satır
-                    # sonu yazımı farkında olmadan yıkıcı bir denetimi etkinleştirebilir.
-                    return (
-                        "Odaktaki öğe bilinmiyor (görsel öğe listesi); "
-                        "enter/boşluk yerine hedef öğeye click_element ile tıkla."
-                    )
-        if element is None:
-            return None
-        safe_name = mask_screen_secrets(_LIST_SYNTAX.sub(" ", element.name))
-        reason = destructive_unrequested(safe_name, self._goal, self._user_text)
-        if reason is not None:
-            self._audit.emit(
-                "computer_destructive_blocked", turn_id=turn_id, element_kind=element.kind
-            )
-        return reason
-
-    def _repeat_hint(self, action: Action) -> str:
-        """Tekrar engeli notu; click_element için alternatif etkileşimli öğeler ve klavye önerir."""
-        if action.type == "type":
-            return (
-                "AYNI METİN TEKRARLANMADI (type): Bu metni az önce yazdın; tekrar yazma. "
-                "Aramayı/formu tetiklemek için enter bas veya listeden bir öğeye tıkla."
-            )
-        if action.type != "click_element":
-            return _REPEAT_BLOCK
-        repeated = self._elements.get(action.element or 0)
-        repeated_name = repeated.name if repeated is not None else None
-        list_hint = (
-            " Liste öğesini açmak için double=true veya enter dene; "
-            "hedef görünmüyorsa pagedown/end kullan."
-            if repeated is not None and repeated.kind == "ListItem" and not action.double
-            else ""
-        )
-        alternatives: list[str] = []
-        for item in self._elements.values():
-            if not item.interactive or item.name == repeated_name:
-                continue
-            name = mask_screen_secrets(_LIST_SYNTAX.sub(" ", item.name))
-            kind = " ".join(_LIST_SYNTAX.sub(" ", item.kind).split())[:40]
-            alternatives.append(f'[{item.id}] {kind} "{name}"')
-            if len(alternatives) >= 5:
-                break
-        if alternatives:
-            return (
-                f"{_REPEAT_BLOCK}{list_hint} Diğer öğeler: {', '.join(alternatives)}. "
-                "Klavye dene: tab, enter, ctrl+s, alt+f."
-            )
-        return f"{_REPEAT_BLOCK}{list_hint} Klavye dene: tab, enter, ctrl+s, alt+f."
-
-    def _element_label(self, action: Action) -> str | None:
-        """Onay penceresi için öğe türü ve (maskeli) adı; kullanıcı neye tıklanacağını görür."""
-        if action.type != "click_element":
-            return None
-        element = self._elements.get(action.element or 0)
-        if element is None:
-            return None
-        name = mask_screen_secrets(_LIST_SYNTAX.sub(" ", element.name))
-        kind = " ".join(_LIST_SYNTAX.sub(" ", element.kind).split())[:40]
-        return f'{kind} "{name}"'
-
-    async def _read_vision_elements(
-        self, hwnd: int, start_id: int, *, limit: float
-    ) -> list[UiElement]:
-        """UIA yetersiz kaldığında Windows OCR ile görsel öğe listesi çıkarır."""
-        # Süre dolduysa veya Esc basıldıysa engelleyici thread işi başlatılmaz.
-        if self._stop.is_set() or self._clock() >= limit:
-            return []
-        reader = getattr(self._backend, "vision_elements", None)
-        try:
-            if reader is not None:
-                return list(await asyncio.to_thread(reader, hwnd, start_id))
-            from artemis.computer.vision_elements import vision_elements
-
-            return list(await asyncio.to_thread(vision_elements, hwnd, start_id=start_id))
-        except (OSError, RuntimeError, ValueError):
-            return []
-
-    async def _read_elements(self, hwnd: int, *, limit: float) -> list[UiElement]:
-        """Ön plan penceresinin UIA öğelerini okur; azsa görsel OCR öğeleriyle tamamlar."""
-        if hwnd <= 0:
-            return []
-        # Süre dolduysa veya Esc basıldıysa UIA/OCR okuma iş parçacığı başlatılmaz.
-        if self._stop.is_set() or self._clock() >= limit:
-            return []
-        reader = getattr(self._backend, "ui_elements", None)
-        elements: list[UiElement] = []
-        if reader is not None:
-            try:
-                elements = list(await asyncio.to_thread(reader, hwnd))
-            except (OSError, RuntimeError, ValueError):
-                elements = []
-        self._last_used_vision = False
-        interactive_count = sum(1 for item in elements if item.interactive)
-        if interactive_count < _MIN_INTERACTIVE_UIA:
-            visual = await self._read_vision_elements(
-                hwnd, start_id=len(elements) + 1, limit=limit
-            )
-            if visual:
-                self._last_used_vision = True
-                self._audit.emit(
-                    "computer_vision_fallback",
-                    hwnd=hwnd,
-                    uia_count=len(elements),
-                    vision_count=len(visual),
-                )
-                elements.extend(visual)
-        return elements
-
-    async def _capture(
-        self, limit: float, *, with_images: bool = True, emit_frame: bool = True
-    ) -> list[_Screen] | SessionResult:
-        """Her monitörün taze görüntüsünü (ya da `with_images=False` iken yalnız düzenini) alır."""
-        try:
-            # Her monitör ayrı görüntü: sanal masaüstünü tek görüntüye küçültmek
-            # yazıyı okunmaz yapardı (ADR 0039 ek karar).
-            screens: list[_Screen] = []
-            monitor_rects = await asyncio.to_thread(self._backend.monitors)
-            self._layout = None
-            try:
-                window = await asyncio.to_thread(self._backend.foreground_window)
-                self._layout = _Layout(list(monitor_rects), window)
-            except (OSError, RuntimeError):
-                # Düzen kaydedilemedi: _act bunu "doğrulanamadı" sayıp girdi göndermez.
-                pass
-            if with_images:
-                # Geç yükleme: png numpy ister; numpy yalnız ses/hafıza ekleriyle gelir ve araç
-                # keşfi bu modülü içe aktardığı için üstte yüklense temel kurulum çökerdi.
-                from artemis.computer.png import screenshot_png
-
-                for left, top, width, height in monitor_rects:
-                    if self._clock() >= limit:
-                        return self._result("timeout", "Oturum süresi doldu.")
-                    if self._stop.is_set():
-                        return self._result("stopped", "Kullanıcı oturumu durdurdu.")
-                    buffer, width, height = await asyncio.to_thread(
-                        self._backend.capture, left, top, width, height
-                    )
-                    # PNG sıkıştırma ana döngüyü bloklamasın (Esc/iptal gecikmesin).
-                    png, shot_size = await asyncio.to_thread(
-                        screenshot_png, buffer, width, height, self._config.screenshot_width
-                    )
-                    screens.append(_Screen((left, top), (width, height), shot_size, png))
-            else:
-                for left, top, width, height in monitor_rects:
-                    screens.append(_Screen((left, top), (width, height), (width, height), b""))
-        except ImportError:
-            return self._result(
-                "error", "Ekran görüntüsü için numpy gerekli (`pip install numpy`)."
-            )
-        except (OSError, RuntimeError, ValueError) as error:
-            return self._result("error", f"Ekran görüntüsü alınamadı: {error}")
-        if not screens:
-            return self._result("error", "Ekran bulunamadı.")
-        if with_images and emit_frame and self._on_frame is not None:
-            # Bütün monitörler gider: model hepsini görür, kullanıcı da hepsini görmeli.
-            self._on_frame(tuple(screen.png for screen in screens))
-        return screens
-
-    async def _verify(self, goal: str, turn_id: str, done_text: str, limit: float) -> SessionResult:
-        """`done` sonrası taze görüntüyle (ya da `uia` kipinde öğe listesiyle) sonucu doğrular.
-
-        Doğrulama çalışamazsa (sağlayıcı hatası, süre, Esc) oturum nedeni "error" olmaz: iş
-        zaten yapılmış olabilir, yalnız doğrulanamamıştır.
-        """
-        verdict: tuple[bool, str]
-        observation = self._config.observation
-        with_images = observation in ("screen", "both")
-        if self._stop.is_set() or self._clock() >= limit:
-            verdict = (False, "Doğrulama çalışamadı: süre doldu ya da durduruldu.")
-        else:
-            captured = await self._capture(limit, with_images=with_images)
-            if isinstance(captured, SessionResult):
-                verdict = (False, f"Doğrulama çalışamadı: {captured.summary}")
-            else:
-                elements_list: list[UiElement] | None = None
-                re_captured: SessionResult | None = None
-                if observation == "hybrid":
-                    hwnd = self._layout.window[0] if self._layout else 0
-                    elements_list = await self._read_elements(hwnd, limit=limit)
-                    # OCR fallback kullanıldıysa (_last_used_vision) UIA yetersizdi; doğrulama
-                    # _loop gibi taze ekran görüntüsünü de eklemelidir.
-                    if not elements_list or self._last_used_vision:
-                        with_images = True
-                        recaptured = await self._recapture_hybrid(
-                            elements_list,
-                            self._layout.window if self._layout else None,
-                            limit,
-                        )
-                        if isinstance(recaptured, SessionResult):
-                            re_captured = recaptured
-                        else:
-                            captured, elements_list = recaptured
-                if re_captured is not None:
-                    verdict = (False, f"Doğrulama çalışamadı: {re_captured.summary}")
-                elif with_images:
-                    elements_block = ""
-                    if observation in ("both", "hybrid"):
-                        if elements_list is None:
-                            hwnd = self._layout.window[0] if self._layout else 0
-                            elements_list = await self._read_elements(hwnd, limit=limit)
-                        elements_block = "\n" + render_elements(elements_list)
-                    messages = build_verify_messages(
-                        goal=goal,
-                        done_text=done_text,
-                        screens=captured,
-                        elements_block=elements_block,
-                        with_images=True,
-                        elements=[],
-                    )
-                else:
-                    if elements_list is None:
-                        hwnd = self._layout.window[0] if self._layout else 0
-                        elements = await self._read_elements(hwnd, limit=limit)
-                    else:
-                        elements = elements_list
-                    messages = build_verify_messages(
-                        goal=goal,
-                        done_text=done_text,
-                        screens=(),
-                        elements_block="",
-                        with_images=False,
-                        elements=elements,
-                    )
-                try:
-                    parsed = await self._ask(messages, limit, parse_verdict)
-                except ProviderError as error:
-                    verdict = (False, f"Doğrulama çalışamadı: model çağrısı başarısız ({error}).")
-                else:
-                    if self._stop.is_set() or self._clock() >= limit:
-                        # Esc/süre sonrası gelen "evet" kullanıcının durdurduğu bir oturumu
-                        # başarılı göstermesin.
-                        verdict = (False, "Doğrulama çalışamadı: süre doldu ya da durduruldu.")
-                    elif parsed is None:
-                        verdict = (False, "Doğrulama çalışamadı: model geçerli yanıt vermedi.")
-                    else:
-                        verdict = (parsed.verified, parsed.evidence)
-        os_ok, os_text = await self._os_check(limit, ask_ui=verdict[0])
-        verdict = (
-            verdict[0] and os_ok is not False,
-            f"{verdict[1]} | OS: {os_text}",
-        )
-        self._audit.emit(
-            "computer_verify", turn_id=turn_id, verified=verdict[0], evidence=verdict[1],
-            os_check="unknown" if os_ok is None else "ok" if os_ok else "contradiction",
-        )
-        # "Bitti" notu da modelin ekrandan aktardığı metin olabilir; kanıtla aynı süzgeçten geçer.
-        note = mask_screen_secrets(done_text)
-        return SessionResult("done", note, self._steps, verdict[0], verdict[1])
-
-    async def _recapture_hybrid(
-        self, elements: list[UiElement], prev_window: Any, limit: float
-    ) -> tuple[list[_Screen], list[UiElement]] | SessionResult:
-        """Hybrid yeniden yakalamada pencere değişmişse UIA öğelerini yeni pencereye eşitler."""
-        captured = await self._capture(limit, with_images=True)
-        if isinstance(captured, SessionResult):
-            return captured
-        cur_window = self._layout.window if self._layout else None
-        if prev_window is None or cur_window is None or cur_window != prev_window:
-            elements = await self._read_elements(
-                cur_window[0] if cur_window else 0, limit=limit
-            )
-        return captured, elements
-
-    async def _os_check(self, limit: float, *, ask_ui: bool) -> tuple[bool | None, str]:
-        """OS kanıtı (ADR 0070): girdi sonuçları ve yazımda odaktaki alan. Modelin "hayır"ını
-        "evet" yapmaz; yalnız "evet"i geri çevirebilir. None: doğrulanamadı."""
-        if self._os_issues:
-            return False, f"çelişki: {next(iter(self._os_issues.values()))}"
-        if not ask_ui or self._last_typed is None or self._stop.is_set():
-            return None, "doğrulanamadı"
-        text, target_id = self._last_typed
-        remaining = limit - self._clock()
-        if not text or target_id is None or remaining <= 0:
-            return None, "doğrulanamadı"
-        try:
-            window = await asyncio.to_thread(self._backend.foreground_window)
-            if window[0] != target_id:
-                return None, "doğrulanamadı"
-            found = await asyncio.to_thread(
-                self._backend.focused_value_contains, text, min(3.0, remaining)
-            )
-        except (OSError, RuntimeError):
-            return None, "doğrulanamadı"
-        if found is None:
-            return None, "doğrulanamadı"
-        if not found:
-            return False, "çelişki: odaktaki alanda yazılan metin bulunamadı"
-        return True, "doğrulandı"
-
-    async def _ask[T](
-        self,
-        messages: list[Message],
-        limit: float,
-        parse: Callable[[str], T],
-        *,
-        provider: Provider | None = None,
-    ) -> T | None:
-        """Modelden eylem/karar ister; bozuksa YENİ görüntü almadan bir kez yeniden dener."""
-        target = provider or self._provider
-        for attempt in range(2):
-            timeout = min(self._provider_timeout, limit - self._clock())
-            if timeout <= 0 or self._stop.is_set():
-                return None
-            completion = await target.complete(messages, [], timeout=timeout)
-            try:
-                return parse(completion.content)
-            except ValueError as error:
-                if attempt:
-                    return None
-                messages.append(Message(role="assistant", content=completion.content))
-                # Neden geçersiz olduğunu söylemezsek model aynı hatayı tekrarlıyor.
-                messages.append(Message(role="user", content=f"{error}\n{_RETRY_PROMPT}"))
-        return None
-
-    def _resolve_action_point(
-        self, action: Action, screens: list[_Screen]
-    ) -> tuple[tuple[int, int] | None, SessionResult | str | None]:
-        """İşaretçi/öğe eyleminin hedef ekran noktasını ve varsa kip/koordinat engelini döner."""
-        # Koordinat yalnız görüntülü adımda anlamlıdır ve görüntü koordinatıdır (ölçeklenir). Öğe
-        # listesi sanal masaüstü koordinatı gösterir; o öğeye click_element ile gidilir. İki sistemi
-        # öğe dikdörtgenine bakarak karıştırmak, pencereyi kaplayan Pane yüzünden her koordinatı
-        # ölçeksiz bırakıyordu.
-        if (
-            self._config.observation == "uia"
-            or (self._config.observation == "hybrid" and not self._step_has_image)
-        ) and action.type in _POINTER_ACTIONS:
-            return None, _NO_COORDS_IN_UIA
-        if action.type in _POINTER_ACTIONS and action.screen > len(screens):
-            return None, f"Ekran {action.screen} yok; {len(screens)} ekran görülüyor"
-        if action.type == "click_element":
-            resolved = self._element_point(action)
-            return (None, resolved) if isinstance(resolved, str) else (resolved, None)
-        if action.x is not None and action.y is not None:
-            screen = screens[min(action.screen, len(screens)) - 1]
-            try:
-                scaled = scale_point(action.x, action.y, screen.shot, screen.size)
-                return (scaled[0] + screen.origin[0], scaled[1] + screen.origin[1]), None
-            except ValueError as error:
-                # Görüntü dışındaki nokta başka bir monitörün sanal koordinatıysa (model listedeki
-                # 2. monitör konumunu screen=1 ile verdi) oraya gidilir; değilse geçersizdir.
-                if action.screen == 1 and any(
-                    item is not screen
-                    and item.origin[0] <= action.x < item.origin[0] + item.size[0]
-                    and item.origin[1] <= action.y < item.origin[1] + item.size[1]
-                    for item in screens
-                ):
-                    return (action.x, action.y), None
-                return None, self._result("invalid", str(error))
-        return None, None
-
     async def _act(
         self,
         action: Action,
@@ -929,23 +642,10 @@ class ComputerSession:
                 min(action.seconds or 0.0, max(0.0, limit - self._clock()))
             )  # arka uca dokunmaz
         else:
-            if action.type == "key":
-                key_blocked = key_block_reason(parse_keys(action.keys or ""))
-                if key_blocked:
-                    return key_blocked
-            destructive = await self._destructive_target(action, point, turn_id)
-            if destructive is not None:
-                return destructive
-            blocked, window, target_id = await self._target(target_kind, point)
-            if blocked:
-                if point is not None and layout is not None:
-                    wl, wt, wr, wb = layout.window[1]
-                    if not (wl <= point[0] < wr and wt <= point[1] < wb):
-                        return (
-                            f"{blocked} (nokta {point} ön plan penceresi dışında; "
-                            "pencere içi koordinat ver veya click_element kullan)"
-                        )
-                return blocked
+            gated = await self._input_gates(action, point, layout, turn_id, target_kind)
+            if not isinstance(gated, tuple):
+                return gated
+            window, target_id = gated
 
         sensitive = is_sensitive(action)
         approved: bool | None = None
@@ -957,25 +657,7 @@ class ComputerSession:
             # atlamanın kendisi auto_approved ile görünür.
             auto_approved = True
         elif sensitive:
-            approved = await asyncio.to_thread(
-                self._approve,
-                "computer_action",
-                {
-                    "eylem": action.type,
-                    "konum": list(point) if point else None,
-                    # Öğe tıklamasında kullanıcı neye tıklanacağını (tür + maskeli ad) görür.
-                    **(
-                        {"oge": self._element_label(action)}
-                        if action.type == "click_element"
-                        else {}
-                    ),
-                    "metin": action.text,
-                    "tuslar": action.keys,
-                    # Model gerekçesi ekrandaki sırları yankılayabilir; onayda maskelenir.
-                    "gerekce": mask_screen_secrets(action.reason),
-                    "pencere": window,
-                },
-            )
+            approved = await self._ask_approval(action, point, window)
             if not approved:
                 return self._result("rejected", "Hassas adım kullanıcı tarafından reddedildi.")
             # Onay, kullanıcının gördüğü pencereye verildi. Onay penceresi kapanınca odak bir süre
@@ -1002,35 +684,121 @@ class ComputerSession:
             return self._result("error", f"Eylem uygulanamadı: {error}")
         issue_key = self._action_signature(action, point, layout) or (action.type,)
         if outcome != "sent":
-            if outcome == "unsupported":
-                self._os_issues[issue_key] = f"{action.type} eylemi arka uçta desteklenmiyor"
-                return "Bu arka uç hover eylemini desteklemiyor; farklı bir eylem dene."
-            self._os_issues[issue_key] = (
-                f"{action.type} girdisi gönderilemedi ({outcome})"
-                + (f", {typed} karakter yazıldı" if typed else "")
-            )
-            stopped: Reason = "stopped" if outcome == "stopped" else "timeout"
-            if typed:
-                # Yarım yazım başarı değildir ve gönderilen girdi geri alınmış sayılmaz.
-                total = len(action.text or "")
-                self._audit.emit(
-                    "computer_input_partial", turn_id=turn_id, action=action.type,
-                    sent=typed, total=total, reason=outcome,
-                )
-                return self._result(
-                    "blocked" if outcome == "target" else stopped,
-                    f"Yazım yarıda kesildi ({outcome}): {total} karakterin {typed} tanesi "
-                    "gönderildi; gönderilen kısım geri alınmadı.",
-                )
-            if outcome == "target":
-                return _Stale("Hedef pencere girdi gönderilmeden hemen önce değişti")
-            return self._result(stopped, "İptal veya süre sınırı nedeniyle girdi gönderilmedi.")
+            return self._input_failed(action, issue_key, outcome, typed, turn_id)
 
         self._os_issues.pop(issue_key, None)
         if action.type == "type":
             self._last_typed = (action.text or "", target_id)
         elif action.type != "wait":
             self._last_typed = None  # UIA yalnız yazımın hemen ardından anlamlı
+        self._last_action_window = window
+        self._last_action_hwnd = target_id or (layout.window[0] if layout else 0)
+        self._record_step(
+            action, point, layout, turn_id, window,
+            sensitive=sensitive, approved=approved, auto_approved=auto_approved,
+        )
+        return None
+
+    async def _input_gates(
+        self,
+        action: Action,
+        point: tuple[int, int] | None,
+        layout: _Layout | None,
+        turn_id: str,
+        target_kind: str,
+    ) -> tuple[str | None, int | None] | SessionResult | str:
+        """Tuş/yıkıcı öğe/hedef pencere kapıları; geçerse `(pencere adı, pencere kimliği)`."""
+        if action.type == "key":
+            key_blocked = key_block_reason(parse_keys(action.keys or ""))
+            if key_blocked:
+                return key_blocked
+        destructive = await self._destructive_target(action, point, turn_id)
+        if destructive is not None:
+            return destructive
+        blocked, window, target_id = await self._target(target_kind, point)
+        if blocked:
+            if point is not None and layout is not None:
+                wl, wt, wr, wb = layout.window[1]
+                if not (wl <= point[0] < wr and wt <= point[1] < wb):
+                    return (
+                        f"{blocked} (nokta {point} ön plan penceresi dışında; "
+                        "pencere içi koordinat ver veya click_element kullan)"
+                    )
+            return blocked
+        return window, target_id
+
+    async def _ask_approval(
+        self, action: Action, point: tuple[int, int] | None, window: str | None
+    ) -> bool:
+        """Hassas adımı kullanıcıya sorar; kullanıcı tam eylemi, konumu ve pencereyi görür."""
+        return bool(
+            await asyncio.to_thread(
+                self._approve,
+                "computer_action",
+                {
+                    "eylem": action.type,
+                    "konum": list(point) if point else None,
+                    # Öğe tıklamasında kullanıcı neye tıklanacağını (tür + maskeli ad) görür.
+                    **(
+                        {"oge": self._element_label(action)}
+                        if action.type == "click_element"
+                        else {}
+                    ),
+                    "metin": action.text,
+                    "tuslar": action.keys,
+                    # Model gerekçesi ekrandaki sırları yankılayabilir; onayda maskelenir.
+                    "gerekce": mask_screen_secrets(action.reason),
+                    "pencere": window,
+                },
+            )
+        )
+
+    def _input_failed(
+        self,
+        action: Action,
+        issue_key: tuple[Any, ...],
+        outcome: str,
+        typed: int,
+        turn_id: str,
+    ) -> SessionResult | str:
+        """Girdi gönderilemediğinde OS kanıtını kaydeder; engel nedeni ya da oturum sonucu döner."""
+        if outcome == "unsupported":
+            self._os_issues[issue_key] = f"{action.type} eylemi arka uçta desteklenmiyor"
+            return "Bu arka uç hover eylemini desteklemiyor; farklı bir eylem dene."
+        self._os_issues[issue_key] = (
+            f"{action.type} girdisi gönderilemedi ({outcome})"
+            + (f", {typed} karakter yazıldı" if typed else "")
+        )
+        stopped: Reason = "stopped" if outcome == "stopped" else "timeout"
+        if typed:
+            # Yarım yazım başarı değildir ve gönderilen girdi geri alınmış sayılmaz.
+            total = len(action.text or "")
+            self._audit.emit(
+                "computer_input_partial", turn_id=turn_id, action=action.type,
+                sent=typed, total=total, reason=outcome,
+            )
+            return self._result(
+                "blocked" if outcome == "target" else stopped,
+                f"Yazım yarıda kesildi ({outcome}): {total} karakterin {typed} tanesi "
+                "gönderildi; gönderilen kısım geri alınmadı.",
+            )
+        if outcome == "target":
+            return _Stale("Hedef pencere girdi gönderilmeden hemen önce değişti")
+        return self._result(stopped, "İptal veya süre sınırı nedeniyle girdi gönderilmedi.")
+
+    def _record_step(
+        self,
+        action: Action,
+        point: tuple[int, int] | None,
+        layout: _Layout | None,
+        turn_id: str,
+        window: str | None,
+        *,
+        sensitive: bool,
+        approved: bool | None,
+        auto_approved: bool,
+    ) -> None:
+        """Uygulanan adımı belleğe, kullanıcı geri bildirimine ve denetim kaydına işler."""
         self._steps += 1
         # Model gerekçesi ekrandan gelen sır içerebilir; bellek ve denetimde maskelenir.
         masked_reason = mask_screen_secrets(action.reason)
@@ -1067,170 +835,3 @@ class ComputerSession:
             observed=mask_screen_secrets(action.observed or "")[:200] or None,
             progress=mask_screen_secrets(action.progress or "")[:200] or None,
         )
-        return None
-
-    async def _stale_reason(self, layout: _Layout | None, *, check_window: bool) -> str | None:
-        """Görüntü alındıktan beri ekran düzeni/ön plan değiştiyse engel nedeni döner.
-
-        Model saniyelerce düşünür; bu sürede monitör çıkarılmış/taşınmış, DPI değişmiş, bir
-        açılır pencere odağı almış ya da hedef pencere kaymış olabilir. Koordinatlar yakalama
-        anındaki düzene göre ölçeklendiği için girdi modelin görmediği yere düşerdi; süreç
-        denylist'i bunu yakalamaz (pencere hâlâ "izinli"). Okunamıyorsa güvenli sayılmaz.
-        """
-        if layout is None:
-            return _Stale("Ekran düzeni doğrulanamadı")
-        try:
-            monitors = await asyncio.to_thread(self._backend.monitors)
-            window = (
-                await asyncio.to_thread(self._backend.foreground_window)
-                if check_window
-                else None
-            )
-            # Onay diyalogu odağı çaldığı için kimlik değişimi atlanır; ancak aynı pencere
-            # onay sırasında taşınmış/boyutlanmışsa koordinatlar eskimiş demektir.
-            current_rect = (
-                None
-                if check_window
-                else await asyncio.to_thread(self._backend.window_rect, layout.window[0])
-            )
-        except (OSError, RuntimeError) as error:
-            return _Stale(f"Ekran düzeni okunamadı ({error})")
-        if monitors != layout.monitors:
-            return _Stale("Ekran düzeni değişti")
-        if check_window and window != layout.window:
-            return _Stale("Ön plandaki pencere değişti veya taşındı")
-        if not check_window and current_rect != layout.window[1]:
-            return _Stale("Hedef pencere onay sırasında taşındı veya boyutu değişti")
-        return None
-
-    def _holder(self, action_type: str, point: tuple[int, int] | None) -> tuple[str, int]:
-        """Girdiyi alacak pencerenin (exe, pid): tıklama/kaydırma noktaya, yazma/tuş ön plana."""
-        if action_type in _POINTER_ACTIONS and point is not None:
-            return self._backend.process_at(point[0], point[1])
-        return self._backend.foreground_process()
-
-    def _current_window(self, action_type: str, point: tuple[int, int] | None) -> int | None:
-        """Girdiyi alacak pencerenin kimliği; okunamazsa None (güvenli sayılmaz)."""
-        try:
-            if action_type in _POINTER_ACTIONS and point is not None:
-                return self._backend.window_at(point[0], point[1])
-            return self._backend.foreground_window()[0]
-        except (OSError, RuntimeError):
-            return None
-
-    async def _await_approved_target(
-        self, action_type: str, point: tuple[int, int] | None, approved: int | None, limit: float
-    ) -> str | None:
-        """Onaylanan pencere yeniden girdi hedefi olana dek (kısa süre) bekler.
-
-        Artemis'in kendi penceresi (onay penceresi/panel) önde kaldıkça beklenir; bütün pencere
-        denetimini kaldırmak yerine yalnız bu geçici odak tanınır. Başka bir pencere öne geçtiyse
-        ya da süre dolduysa adım `_Stale` ile yeniden planlanır: sonraki adım yine onaya gelir.
-        """
-        give_up = min(limit, self._clock() + _REFOCUS_SECONDS)
-        while not self._stop.is_set():
-            try:
-                exe, pid = await asyncio.to_thread(self._holder, action_type, point)
-            except (OSError, RuntimeError):
-                return "Hedef pencere belirlenemedi."
-            current = await asyncio.to_thread(self._current_window, action_type, point)
-            if pid == self._own_pid:
-                if self._clock() >= give_up:
-                    return _Stale("Onaylanan pencere yeniden öne gelmedi; girdi gönderilmedi")
-                await self._sleep(_REFOCUS_POLL_SECONDS)
-                continue
-            if current is None or current != approved:
-                return _Stale(
-                    "Onay verilen pencere değişti; girdi gönderilmedi, adım yeniden onaya gelir"
-                )
-            return process_block_reason(exe, pid, self._own_pid)
-        return None  # durdurma çağıranda denetlenir
-
-    async def _target(
-        self, action_type: str, point: tuple[int, int] | None
-    ) -> tuple[str | None, str | None, int | None]:
-        """(engel nedeni, pencere adı, pencere kimliği): girdinin düşeceği pencere denetlenir.
-
-        Tıklama/kaydırma noktadaki pencereye gider (ve onu öne getirir); yazma/tuş ön plana.
-        Tıklamada ön plana bakmak yanlıştı: panelden komut verilince ön plan hep Artemis'ti ve
-        ilk tıklama Brave'e olsa da oturum engelleniyordu.
-        """
-        # Seçim eylem türüne göredir, koordinatın varlığına göre değil: doğrulayıcı type/key
-        # eyleminde x/y'yi reddetmiyor; modelin verdiği zararsız bir nokta yazmanın gittiği
-        # ön planı (ör. terminal) denetimden kaçırmasın.
-        if action_type in _POINTER_ACTIONS and point is None:
-            return "İşaretçi eyleminde konum yok.", None, None
-        exe, pid = await asyncio.to_thread(self._holder, action_type, point)
-        if not exe:
-            return "Hedef pencere belirlenemedi.", None, None
-        blocked = process_block_reason(exe, pid, self._own_pid)
-        if blocked:
-            return blocked, None, None
-        target_id = await asyncio.to_thread(self._current_window, action_type, point)
-        if target_id is None:
-            return "Hedef pencere belirlenemedi.", None, None
-        return None, exe.replace("\\", "/").rsplit("/", 1)[-1], target_id
-
-    async def _execute(
-        self,
-        action: Action,
-        point: tuple[int, int] | None,
-        limit: float,
-        target_id: int | None,
-    ) -> tuple[str, int]:
-        """(sonuç, yazılan kod noktası): "sent", "stopped", "timeout" ya da "target".
-
-        Son denetim OS girdisinden hemen önce, girdiyi gönderen thread'dedir (executor
-        kuyruğunda beklenmiş olabilir): iptal, mutlak süre ve hedef pencere kimliği. Yazımda
-        aynı denetim her karakterden önce yinelenir: Esc/süre sonrası ya da odak başka pencereye
-        geçince kalan metin gönderilmez (ADR 0056).
-        """
-
-        target_kind = "click" if action.type == "click_element" else action.type
-
-        def check() -> str | None:
-            if self._stop.is_set():
-                return "stopped"
-            if self._clock() >= limit:
-                return "timeout"
-            if target_id is not None and self._current_window(target_kind, point) != target_id:
-                return "target"
-            return None
-
-        def send() -> tuple[str, int]:
-            early = check()
-            if early:
-                return early, 0
-            backend = self._backend
-            if action.type in ("click", "click_element") and point:
-                backend.click(point[0], point[1], action.button, action.double)
-            elif action.type == "hover" and point:
-                hover_fn = getattr(backend, "hover", None)
-                if not callable(hover_fn):
-                    return "unsupported", 0
-                hover_fn(point[0], point[1])
-            elif action.type == "scroll" and point:
-                backend.scroll(point[0], point[1], action.dy or 0)
-            elif action.type == "type":
-                why: list[str] = []
-
-                def should_continue() -> bool:
-                    reason = check()
-                    if reason:
-                        why.append(reason)
-                    return reason is None
-
-                typed = backend.type_text(action.text or "", should_continue)
-                return (why[0] if why else "sent"), typed
-            elif action.type == "key":
-                parsed = parse_keys(action.keys or "")
-                for index in range(action.repeat):
-                    if index > 0:
-                        reason = check()
-                        if reason:
-                            return reason, 0
-                    backend.press_keys(parsed)
-            return "sent", 0
-
-        # İptalde de girdi thread'i bitene dek görev açık kalır (temizlik sürüyor sayılır).
-        return await run_blocking(send)

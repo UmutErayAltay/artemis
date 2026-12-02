@@ -531,9 +531,11 @@ def build_executor_messages(
     system_prompt: str,
     step_images: bool,
     observation_note: str = "",
+    goal_context: str = "",
 ) -> list[Message]:
     """Yürütücü adımının sistem, durum ve (varsa) monitör görüntüsü mesajlarını kurar."""
     listing = _screen_listing(screens)
+    goal_part = f"\n{goal_context}" if goal_context else ""
     ctx_part = f"\n{screens_context}" if screens_context else ""
     obs_part = f"\n{observation_note}" if observation_note else ""
     return [
@@ -541,7 +543,8 @@ def build_executor_messages(
         Message(
             role="user",
             content=(
-                f"Hedef: {goal}\nEkran sayısı: {len(screens)}. {listing}.{ctx_part}\n"
+                f"Hedef: {goal}{goal_part}\n"
+                f"Ekran sayısı: {len(screens)}. {listing}.{ctx_part}\n"
                 f"{memory_text}{obs_part}{elements_block}"
             ),
         ),
@@ -583,8 +586,10 @@ def build_verify_messages(
     elements_block: str,
     with_images: bool,
     elements: list[UiElement],
+    context_block: str = "",
 ) -> list[Message]:
     """Oturum sonu doğrulaması için görüntü veya UIA mesajlarını kurar."""
+    ctx_part = f"\n{context_block}" if context_block else ""
     if with_images:
         return [
             Message(role="system", content=VERIFY_PROMPT),
@@ -592,7 +597,7 @@ def build_verify_messages(
                 role="user",
                 content=(
                     f"Hedef: {goal}\nModelin bitti notu: {done_text}\n"
-                    f"Ekran sayısı: {len(screens)}.{elements_block}"
+                    f"Ekran sayısı: {len(screens)}.{ctx_part}{elements_block}"
                 ),
             ),
             *_image_messages(screens),
@@ -601,7 +606,10 @@ def build_verify_messages(
         Message(role="system", content=VERIFY_PROMPT_UIA),
         Message(
             role="user",
-            content=f"Hedef: {goal}\nModelin bitti notu: {done_text}\n{render_elements(elements)}",
+            content=(
+                f"Hedef: {goal}\nModelin bitti notu: {done_text}{ctx_part}\n"
+                f"{render_elements(elements)}"
+            ),
         ),
     ]
 
@@ -622,6 +630,8 @@ class StepRecord:
     result: str = _PENDING
     # Döngü koruması imzası; type için metnin kendisi değil hash'i (düz metin bellekte kalmasın).
     signature: tuple[Any, ...] | None = field(default=None, repr=False)
+    # Gezinti sonrası oturma notu (ör. başlık değişti); satırın sonuna eklenir.
+    state_note: str = ""
     note: str = ""
     # Aynı mesajdaki önceki computer_use çağrısından devralınan kayıt.
     prior: bool = False
@@ -630,7 +640,8 @@ class StepRecord:
         if self.note:
             return self.note
         target = f" {self.target}" if self.target else ""
-        return f"Adım {self.n}: {self.action}{target} — {self.reason} → SONUÇ: {self.result}"
+        state = f" ({self.state_note})" if self.state_note else ""
+        return f"Adım {self.n}: {self.action}{target} — {self.reason} → SONUÇ: {self.result}{state}"
 
 
 @dataclass
