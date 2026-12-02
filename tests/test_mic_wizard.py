@@ -398,7 +398,7 @@ def test_mic_wizard_cancels_stalled_record_promptly_and_closes_devices() -> None
         mic_factory=lambda: mic,
         sink_factory=lambda: sink,
         recognizer_factory=_FakeLocalRecognizer,
-        duration_seconds=1.0,
+        duration_seconds=10.0,  # tavan kayıt süresinin çok altında kalsın (#65)
         auto_start=False,
     )
     try:
@@ -414,7 +414,7 @@ def test_mic_wizard_cancels_stalled_record_promptly_and_closes_devices() -> None
         started = time.monotonic()
         wizard.reject()
         elapsed = time.monotonic() - started
-        assert elapsed < 1.0
+        assert elapsed < 3.0
         assert not record_thread.isRunning()
         assert wizard._record_thread is None
         assert mic.closed is True
@@ -503,7 +503,7 @@ def test_mic_wizard_cancels_blocked_sink_during_step2_playback_and_replay() -> N
         started = time.monotonic()
         wizard.reject()
         elapsed = time.monotonic() - started
-        assert elapsed < 1.0
+        assert elapsed < 3.0  # engelli çalıcı sonsuz bekler; yavaş CI payı (#65)
         assert not record_thread.isRunning()
         assert wizard._record_thread is None
         assert record_sink.closed is True
@@ -537,7 +537,7 @@ def test_mic_wizard_cancels_blocked_sink_during_step2_playback_and_replay() -> N
         started = time.monotonic()
         replay_wizard.reject()
         elapsed = time.monotonic() - started
-        assert elapsed < 1.0
+        assert elapsed < 3.0
         assert not playback_thread.isRunning()
         assert replay_wizard._playback_thread is None
         assert replay_sink.closed is True

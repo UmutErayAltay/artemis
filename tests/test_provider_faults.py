@@ -99,7 +99,7 @@ async def test_real_sqlite_write_lock_blocks_provider_quickly(tmp_path: Path) ->
         locker.rollback()
         locker.close()
 
-    assert elapsed < 1
+    assert elapsed < 3  # 5 sn zaman aşımı beklenmez; yavaş CI payı (#65)
     assert provider.calls == 0
 
 

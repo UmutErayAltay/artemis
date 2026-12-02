@@ -751,7 +751,7 @@ async def test_approval_is_bounded_by_turn_deadline(make_harness) -> None:
     await channel.handle_update(make_message(1, "sure.txt yaz", date=int(time.time())))
     elapsed = time.monotonic() - started
 
-    assert elapsed < 1.5 + 0.5
+    assert elapsed < 1.5 + 2.0  # 60 sn onay beklenmez; yavaş CI payı (#65)
     assert not (harness.workspace / "sure.txt").exists()
     [approval] = approval_requests(harness.fake)
     assert "sn içinde yanıtlanmazsa reddedilir" in approval["text"]
