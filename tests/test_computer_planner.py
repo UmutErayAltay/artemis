@@ -134,6 +134,18 @@ async def test_hybrid_give_up_triggers_silent_strategist_with_all_monitors() -> 
     backend.window = (7, (1920, 0, 3840, 1080))
     backend.point_window = 7
 
+    def on_click(x: int, y: int, button: str = "left", double: bool = False) -> None:
+        FakeBackend.click(backend, x, y, button, double)
+        backend.windows[0] = WindowInfo(
+            hwnd=7,
+            title="Anime Site - Bölüm 6 - Brave",
+            exe=r"C:\Program Files\Brave\brave.exe",
+            pid=222,
+            rect=(1920, 0, 3840, 1080),
+        )
+
+    backend.click = on_click  # type: ignore[method-assign]
+
     steps: list[str] = []
     frames: list[tuple[bytes, ...]] = []
     audit = Audit()

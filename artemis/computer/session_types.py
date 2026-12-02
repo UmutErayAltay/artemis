@@ -45,6 +45,10 @@ _DEADLINE_MARGIN = 2.0
 # öne gelmesi en çok bu kadar beklenir, sonra adım yeniden planlanır (ADR 0056).
 _REFOCUS_SECONDS = 1.5
 _REFOCUS_POLL_SECONDS = 0.1
+# Gezinti tıklaması sonrasında sayfa/pencere başlığının oturması için sınırlı bekleme.
+_NAV_SETTLE_POLL_SECONDS = 0.25
+_NAV_SETTLE_MAX_SECONDS = 3.0
+_NAV_IDLE_GRACE_SECONDS = 1.25
 
 # Tek fiziksel ekran, tek süreç: masaüstü ve Telegram oturumları aynı fare/klavyeyi sürer
 # (ADR 0053). Kilit süreç genelindedir çünkü iki host ayrı iş parçacıklarında, birbirinden
@@ -156,3 +160,14 @@ def _signature(
             return None
         return ("key", action.screen, hwnd, ",".join(keys))
     return None
+
+
+@dataclass
+class _StepView:
+    """Bir adımın gözlemi: ekranlar, yakalama anındaki düzen, öğeler ve istem bloğu."""
+
+    screens: list[_Screen]
+    layout: _Layout | None
+    elements: list[UiElement]
+    elements_block: str
+    step_images: bool

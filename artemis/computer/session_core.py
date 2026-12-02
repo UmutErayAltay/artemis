@@ -1,0 +1,40 @@
+"""Oturum mixin'lerinin paylaştığı durum bildirimleri (session.py'den ayrıldı).
+
+`ComputerSession.__init__` bu alanları doldurur; mixin'ler yalnız tip bilgisi için bildirir.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
+
+from artemis.computer.session_types import ComputerBackend, Reason, SessionResult, _Audit, _Layout
+from artemis.config.settings import ComputerUseConfig
+
+if TYPE_CHECKING:
+    from artemis.computer.windows import UiElement
+
+
+class SessionCore:
+    """Oturum durumu alanları ve sonuç üreticisi; tek davranışı `_result`."""
+
+    _backend: ComputerBackend
+    _audit: _Audit
+    _config: ComputerUseConfig
+    _own_pid: int
+    _stop: threading.Event
+    _clock: Callable[[], float]
+    _sleep: Callable[[float], Awaitable[None]]
+    _on_frame: Callable[[tuple[bytes, ...]], None] | None
+    _layout: _Layout | None
+    _goal: str
+    _user_text: str | None
+    _elements: dict[int, UiElement]
+    _step_has_image: bool
+    _last_used_vision: bool
+    _steps: int
+    _mode: Callable[[], str]
+
+    def _result(self, reason: Reason, summary: str) -> SessionResult:
+        return SessionResult(reason, summary, self._steps)

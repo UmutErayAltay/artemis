@@ -334,3 +334,39 @@ def test_visible_windows_excludes_progman_workerw_and_dwm_cloaked(
 
     monkeypatch.setattr(w.sys, "platform", "linux")
     assert w.visible_windows() == []
+
+
+def test_window_title_reads_sanitizes_and_handles_invalid_or_non_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    titles = {
+        7: "Anime\tBölüm\n432   -  Brave",
+        8: "   ",
+        9: "X" * 220,
+    }
+
+    class _FakeUser32:
+        def GetWindowTextLengthW(self, hwnd: int) -> int:
+            return len(titles.get(hwnd, ""))
+
+        def GetWindowTextW(self, hwnd: int, buf: Any, size: int) -> int:
+            text = titles.get(hwnd, "")[: size - 1]
+            buf.value = text
+            return len(text)
+
+    monkeypatch.setattr(w.sys, "platform", "win32")
+    monkeypatch.setattr(w, "_libs", lambda: (_FakeUser32(), None, None))
+    assert w.window_title(7) == "Anime Bölüm 432 - Brave"
+    assert w.window_title(8) == ""
+    assert w.window_title(9) == "X" * 160
+    assert w.window_title(0) == ""
+    assert w.window_title(-5) == ""
+
+    def boom() -> tuple[Any, Any, Any]:
+        raise OSError("user32 yok")
+
+    monkeypatch.setattr(w, "_libs", boom)
+    assert w.window_title(7) == ""
+
+    monkeypatch.setattr(w.sys, "platform", "linux")
+    assert w.window_title(7) == ""

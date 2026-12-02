@@ -1,0 +1,386 @@
+"""Oturumun girdi güvenlik ve uygulama katmanı (session.py'den davranış değişmeden ayrıldı).
+
+Hedef çözümü, yıkıcı öğe kapısı, eskilik denetimi, onaylı pencereye bağlama ve OS girdisinin
+gönderilmesi burada durur; `ComputerSession` bu mixin'i devralır.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING
+
+from artemis.brain.strict_rules import destructive_unrequested
+from artemis.computer.actions import (
+    Action,
+    mask_screen_secrets,
+    parse_keys,
+    process_block_reason,
+    scale_point,
+)
+from artemis.computer.planner import _LIST_SYNTAX
+from artemis.computer.session_core import SessionCore
+from artemis.computer.session_types import (
+    _NO_COORDS_IN_UIA,
+    _POINTER_ACTIONS,
+    _REFOCUS_POLL_SECONDS,
+    _REFOCUS_SECONDS,
+    _REPEAT_BLOCK,
+    SessionResult,
+    _Layout,
+    _Screen,
+    _Stale,
+)
+from artemis.tools.base import run_blocking
+
+if TYPE_CHECKING:
+    from artemis.computer.windows import UiElement
+
+
+class InputGuardMixin(SessionCore):
+    """Girdi göndermeden önceki kapılar ve girdinin kendisi."""
+
+    def _element_point(self, action: Action) -> tuple[int, int] | str:
+        """Öğenin tıklama noktası ya da engel nedeni. Dikdörtgen UIA'dan (başka sürecin
+        bildirdiği veri) gelir: ön plan penceresinin içinde ve bir monitörde olmalıdır, yoksa
+        bozuk/kötü niyetli bir dikdörtgen tıklamayı pencere dışına taşırdı."""
+        element = self._elements.get(action.element or 0)
+        if element is None:
+            return f"Öğe {action.element} güncel listede yok"
+        layout = self._layout
+        if layout is None:
+            return "Pencere düzeni doğrulanamadı; öğeye tıklanmadı"
+        ex, ey, ew, eh = element.rect
+        left, top, right, bottom = layout.window[1]
+        if ew <= 0 or eh <= 0 or ex < left or ey < top or ex + ew > right or ey + eh > bottom:
+            return f"Öğe {action.element} ön plan penceresinin dışında; tıklanmadı"
+        tx = ex + (
+            round((ew - 1) * action.ratio) if action.ratio is not None else ew // 2
+        )
+        point = (tx, ey + eh // 2)
+        if not any(
+            mx <= point[0] < mx + mw and my <= point[1] < my + mh
+            for mx, my, mw, mh in layout.monitors
+        ):
+            return f"Öğe {action.element} hiçbir ekranda değil; tıklanmadı"
+        return point
+
+    async def _destructive_target(
+        self, action: Action, point: tuple[int, int] | None, turn_id: str
+    ) -> str | None:
+        """ADR 0078 kapısı; öğeye, koordinata ya da odaktaki öğeye giden her girdide çalışır.
+
+        Öğe: click_element'te seçilen öğe; koordinatlı tıklamada noktayı içeren en küçük öğe
+        (both kipinde UIA listesi vardır); onaylayan tuşta (enter/space) ya da odağı tetikleyen
+        yazımda (satır sonu veya yalnız boşluk) odaktaki öğe. Öğe listesi boşsa (screen kipi
+        veya boş UIA sonucu) odaktaki öğenin adı `focused_name` ile okunur; okunamazsa adım
+        engellenmez ancak `computer_focus_unreadable` denetime yazılır."""
+        element: UiElement | None = None
+        typed_text = action.text or ""
+        activates_focused = (
+            action.type == "key"
+            and bool(set(parse_keys(action.keys or "")) & {"enter", "space"})
+        ) or (
+            action.type == "type"
+            and (
+                "\r" in typed_text
+                or "\n" in typed_text
+                or (bool(typed_text) and typed_text.isspace())
+            )
+        )
+        if action.type == "click_element":
+            element = self._elements.get(action.element or 0)
+        elif action.type in ("click", "scroll") and point is not None:
+            hits = [
+                item for item in self._elements.values()
+                if item.rect[0] <= point[0] < item.rect[0] + item.rect[2]
+                and item.rect[1] <= point[1] < item.rect[1] + item.rect[3]
+            ]
+            element = min(hits, key=lambda item: item.rect[2] * item.rect[3], default=None)
+        elif action.type == "key" and (
+            "delete" in (keys := parse_keys(action.keys or "")) or set(keys) == {"ctrl", "d"}
+        ):
+            # Delete/Shift+Delete ve Gezgin'in Ctrl+D'si seçili dosyayı tıklamasız siler: hedef
+            # silme istemiyorsa odaktaki öğeden bağımsız engellenir (metin düzeltmede backspace).
+            from artemis.computer.windows import UiElement as _Key
+
+            element = _Key(0, "Key", "Sil", (0, 0, 0, 0), interactive=True, focused=False)
+        elif activates_focused:
+            if not self._elements:
+                # screen kipinde veya boş UIA sonucunda öğe listesi yoktur: yine de odak
+                # adı UIA'dan okunup yıkıcı öğeye basılmasını engeller (ADR 0078).
+                try:
+                    focus_name = await asyncio.to_thread(self._backend.focused_name, 3.0)
+                except (OSError, RuntimeError):
+                    focus_name = None
+                if not focus_name:
+                    self._audit.emit("computer_focus_unreadable", turn_id=turn_id)
+                    return None
+                from artemis.computer.windows import UiElement as _Focus
+
+                element = _Focus(
+                    0, "Focus", focus_name, (0, 0, 0, 0), interactive=True, focused=True
+                )
+            else:
+                element = next((item for item in self._elements.values() if item.focused), None)
+                if element is None and self._last_used_vision:
+                    # OCR öğelerinde odak bilgisi yoktur (focused=False): enter/boşluk veya satır
+                    # sonu yazımı farkında olmadan yıkıcı bir denetimi etkinleştirebilir.
+                    return (
+                        "Odaktaki öğe bilinmiyor (görsel öğe listesi); "
+                        "enter/boşluk yerine hedef öğeye click_element ile tıkla."
+                    )
+        if element is None:
+            return None
+        safe_name = mask_screen_secrets(_LIST_SYNTAX.sub(" ", element.name))
+        reason = destructive_unrequested(safe_name, self._goal, self._user_text)
+        if reason is not None:
+            self._audit.emit(
+                "computer_destructive_blocked", turn_id=turn_id, element_kind=element.kind
+            )
+        return reason
+
+    def _repeat_hint(self, action: Action) -> str:
+        """Tekrar engeli notu; click_element için alternatif etkileşimli öğeler ve klavye önerir."""
+        if action.type == "type":
+            return (
+                "AYNI METİN TEKRARLANMADI (type): Bu metni az önce yazdın; tekrar yazma. "
+                "Aramayı/formu tetiklemek için enter bas veya listeden bir öğeye tıkla."
+            )
+        if action.type != "click_element":
+            return _REPEAT_BLOCK
+        repeated = self._elements.get(action.element or 0)
+        repeated_name = repeated.name if repeated is not None else None
+        list_hint = (
+            " Liste öğesini açmak için double=true veya enter dene; "
+            "hedef görünmüyorsa pagedown/end kullan."
+            if repeated is not None and repeated.kind == "ListItem" and not action.double
+            else ""
+        )
+        alternatives: list[str] = []
+        for item in self._elements.values():
+            if not item.interactive or item.name == repeated_name:
+                continue
+            name = mask_screen_secrets(_LIST_SYNTAX.sub(" ", item.name))
+            kind = " ".join(_LIST_SYNTAX.sub(" ", item.kind).split())[:40]
+            alternatives.append(f'[{item.id}] {kind} "{name}"')
+            if len(alternatives) >= 5:
+                break
+        if alternatives:
+            return (
+                f"{_REPEAT_BLOCK}{list_hint} Diğer öğeler: {', '.join(alternatives)}. "
+                "Klavye dene: tab, enter, ctrl+s, alt+f."
+            )
+        return f"{_REPEAT_BLOCK}{list_hint} Klavye dene: tab, enter, ctrl+s, alt+f."
+
+    def _element_label(self, action: Action) -> str | None:
+        """Onay penceresi için öğe türü ve (maskeli) adı; kullanıcı neye tıklanacağını görür."""
+        if action.type != "click_element":
+            return None
+        element = self._elements.get(action.element or 0)
+        if element is None:
+            return None
+        name = mask_screen_secrets(_LIST_SYNTAX.sub(" ", element.name))
+        kind = " ".join(_LIST_SYNTAX.sub(" ", element.kind).split())[:40]
+        return f'{kind} "{name}"'
+
+    def _resolve_action_point(
+        self, action: Action, screens: list[_Screen]
+    ) -> tuple[tuple[int, int] | None, SessionResult | str | None]:
+        """İşaretçi/öğe eyleminin hedef ekran noktasını ve varsa kip/koordinat engelini döner."""
+        # Koordinat yalnız görüntülü adımda anlamlıdır ve görüntü koordinatıdır (ölçeklenir). Öğe
+        # listesi sanal masaüstü koordinatı gösterir; o öğeye click_element ile gidilir. İki sistemi
+        # öğe dikdörtgenine bakarak karıştırmak, pencereyi kaplayan Pane yüzünden her koordinatı
+        # ölçeksiz bırakıyordu.
+        if (
+            self._config.observation == "uia"
+            or (self._config.observation == "hybrid" and not self._step_has_image)
+        ) and action.type in _POINTER_ACTIONS:
+            return None, _NO_COORDS_IN_UIA
+        if action.type in _POINTER_ACTIONS and action.screen > len(screens):
+            return None, f"Ekran {action.screen} yok; {len(screens)} ekran görülüyor"
+        if action.type == "click_element":
+            resolved = self._element_point(action)
+            return (None, resolved) if isinstance(resolved, str) else (resolved, None)
+        if action.x is not None and action.y is not None:
+            screen = screens[min(action.screen, len(screens)) - 1]
+            try:
+                scaled = scale_point(action.x, action.y, screen.shot, screen.size)
+                return (scaled[0] + screen.origin[0], scaled[1] + screen.origin[1]), None
+            except ValueError as error:
+                # Görüntü dışındaki nokta başka bir monitörün sanal koordinatıysa (model listedeki
+                # 2. monitör konumunu screen=1 ile verdi) oraya gidilir; değilse geçersizdir.
+                if action.screen == 1 and any(
+                    item is not screen
+                    and item.origin[0] <= action.x < item.origin[0] + item.size[0]
+                    and item.origin[1] <= action.y < item.origin[1] + item.size[1]
+                    for item in screens
+                ):
+                    return (action.x, action.y), None
+                return None, self._result("invalid", str(error))
+        return None, None
+
+    async def _stale_reason(self, layout: _Layout | None, *, check_window: bool) -> str | None:
+        """Görüntü alındıktan beri ekran düzeni/ön plan değiştiyse engel nedeni döner.
+
+        Model saniyelerce düşünür; bu sürede monitör çıkarılmış/taşınmış, DPI değişmiş, bir
+        açılır pencere odağı almış ya da hedef pencere kaymış olabilir. Koordinatlar yakalama
+        anındaki düzene göre ölçeklendiği için girdi modelin görmediği yere düşerdi; süreç
+        denylist'i bunu yakalamaz (pencere hâlâ "izinli"). Okunamıyorsa güvenli sayılmaz.
+        """
+        if layout is None:
+            return _Stale("Ekran düzeni doğrulanamadı")
+        try:
+            monitors = await asyncio.to_thread(self._backend.monitors)
+            window = (
+                await asyncio.to_thread(self._backend.foreground_window)
+                if check_window
+                else None
+            )
+            # Onay diyalogu odağı çaldığı için kimlik değişimi atlanır; ancak aynı pencere
+            # onay sırasında taşınmış/boyutlanmışsa koordinatlar eskimiş demektir.
+            current_rect = (
+                None
+                if check_window
+                else await asyncio.to_thread(self._backend.window_rect, layout.window[0])
+            )
+        except (OSError, RuntimeError) as error:
+            return _Stale(f"Ekran düzeni okunamadı ({error})")
+        if monitors != layout.monitors:
+            return _Stale("Ekran düzeni değişti")
+        if check_window and window != layout.window:
+            return _Stale("Ön plandaki pencere değişti veya taşındı")
+        if not check_window and current_rect != layout.window[1]:
+            return _Stale("Hedef pencere onay sırasında taşındı veya boyutu değişti")
+        return None
+
+    def _holder(self, action_type: str, point: tuple[int, int] | None) -> tuple[str, int]:
+        """Girdiyi alacak pencerenin (exe, pid): tıklama/kaydırma noktaya, yazma/tuş ön plana."""
+        if action_type in _POINTER_ACTIONS and point is not None:
+            return self._backend.process_at(point[0], point[1])
+        return self._backend.foreground_process()
+
+    def _current_window(self, action_type: str, point: tuple[int, int] | None) -> int | None:
+        """Girdiyi alacak pencerenin kimliği; okunamazsa None (güvenli sayılmaz)."""
+        try:
+            if action_type in _POINTER_ACTIONS and point is not None:
+                return self._backend.window_at(point[0], point[1])
+            return self._backend.foreground_window()[0]
+        except (OSError, RuntimeError):
+            return None
+
+    async def _await_approved_target(
+        self, action_type: str, point: tuple[int, int] | None, approved: int | None, limit: float
+    ) -> str | None:
+        """Onaylanan pencere yeniden girdi hedefi olana dek (kısa süre) bekler.
+
+        Artemis'in kendi penceresi (onay penceresi/panel) önde kaldıkça beklenir; bütün pencere
+        denetimini kaldırmak yerine yalnız bu geçici odak tanınır. Başka bir pencere öne geçtiyse
+        ya da süre dolduysa adım `_Stale` ile yeniden planlanır: sonraki adım yine onaya gelir.
+        """
+        give_up = min(limit, self._clock() + _REFOCUS_SECONDS)
+        while not self._stop.is_set():
+            try:
+                exe, pid = await asyncio.to_thread(self._holder, action_type, point)
+            except (OSError, RuntimeError):
+                return "Hedef pencere belirlenemedi."
+            current = await asyncio.to_thread(self._current_window, action_type, point)
+            if pid == self._own_pid:
+                if self._clock() >= give_up:
+                    return _Stale("Onaylanan pencere yeniden öne gelmedi; girdi gönderilmedi")
+                await self._sleep(_REFOCUS_POLL_SECONDS)
+                continue
+            if current is None or current != approved:
+                return _Stale(
+                    "Onay verilen pencere değişti; girdi gönderilmedi, adım yeniden onaya gelir"
+                )
+            return process_block_reason(exe, pid, self._own_pid)
+        return None  # durdurma çağıranda denetlenir
+
+    async def _target(
+        self, action_type: str, point: tuple[int, int] | None
+    ) -> tuple[str | None, str | None, int | None]:
+        """(engel nedeni, pencere adı, pencere kimliği): girdinin düşeceği pencere denetlenir.
+
+        Tıklama/kaydırma noktadaki pencereye gider (ve onu öne getirir); yazma/tuş ön plana.
+        Tıklamada ön plana bakmak yanlıştı: panelden komut verilince ön plan hep Artemis'ti ve
+        ilk tıklama Brave'e olsa da oturum engelleniyordu.
+        """
+        # Seçim eylem türüne göredir, koordinatın varlığına göre değil: doğrulayıcı type/key
+        # eyleminde x/y'yi reddetmiyor; modelin verdiği zararsız bir nokta yazmanın gittiği
+        # ön planı (ör. terminal) denetimden kaçırmasın.
+        if action_type in _POINTER_ACTIONS and point is None:
+            return "İşaretçi eyleminde konum yok.", None, None
+        exe, pid = await asyncio.to_thread(self._holder, action_type, point)
+        if not exe:
+            return "Hedef pencere belirlenemedi.", None, None
+        blocked = process_block_reason(exe, pid, self._own_pid)
+        if blocked:
+            return blocked, None, None
+        target_id = await asyncio.to_thread(self._current_window, action_type, point)
+        if target_id is None:
+            return "Hedef pencere belirlenemedi.", None, None
+        return None, exe.replace("\\", "/").rsplit("/", 1)[-1], target_id
+
+    async def _execute(
+        self,
+        action: Action,
+        point: tuple[int, int] | None,
+        limit: float,
+        target_id: int | None,
+    ) -> tuple[str, int]:
+        """(sonuç, yazılan kod noktası): "sent", "stopped", "timeout" ya da "target".
+
+        Son denetim OS girdisinden hemen önce, girdiyi gönderen thread'dedir (executor
+        kuyruğunda beklenmiş olabilir): iptal, mutlak süre ve hedef pencere kimliği. Yazımda
+        aynı denetim her karakterden önce yinelenir: Esc/süre sonrası ya da odak başka pencereye
+        geçince kalan metin gönderilmez (ADR 0056).
+        """
+
+        target_kind = "click" if action.type == "click_element" else action.type
+
+        def check() -> str | None:
+            if self._stop.is_set():
+                return "stopped"
+            if self._clock() >= limit:
+                return "timeout"
+            if target_id is not None and self._current_window(target_kind, point) != target_id:
+                return "target"
+            return None
+
+        def send() -> tuple[str, int]:
+            early = check()
+            if early:
+                return early, 0
+            backend = self._backend
+            if action.type in ("click", "click_element") and point:
+                backend.click(point[0], point[1], action.button, action.double)
+            elif action.type == "hover" and point:
+                hover_fn = getattr(backend, "hover", None)
+                if not callable(hover_fn):
+                    return "unsupported", 0
+                hover_fn(point[0], point[1])
+            elif action.type == "scroll" and point:
+                backend.scroll(point[0], point[1], action.dy or 0)
+            elif action.type == "type":
+                why: list[str] = []
+
+                def should_continue() -> bool:
+                    reason = check()
+                    if reason:
+                        why.append(reason)
+                    return reason is None
+
+                typed = backend.type_text(action.text or "", should_continue)
+                return (why[0] if why else "sent"), typed
+            elif action.type == "key":
+                parsed = parse_keys(action.keys or "")
+                for index in range(action.repeat):
+                    if index > 0:
+                        reason = check()
+                        if reason:
+                            return reason, 0
+                    backend.press_keys(parsed)
+            return "sent", 0
+
+        # İptalde de girdi thread'i bitene dek görev açık kalır (temizlik sürüyor sayılır).
+        return await run_blocking(send)

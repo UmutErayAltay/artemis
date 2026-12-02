@@ -430,6 +430,23 @@ def window_rect(hwnd: int) -> tuple[int, int, int, int]:
     return int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)
 
 
+def window_title(hwnd: int) -> str:
+    """Verilen pencere kimliğinin temizlenmiş başlığını döndürür; Windows dışı veya hatada `""`."""
+    if sys.platform != "win32" or hwnd <= 0:
+        return ""
+    try:
+        user32 = _libs()[0]
+        length = int(user32.GetWindowTextLengthW(hwnd))
+        if length <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(length + 2)
+        if int(user32.GetWindowTextW(hwnd, buf, length + 2)) <= 0:
+            return ""
+        return _sanitize_text(buf.value, 160)
+    except (OSError, RuntimeError, ValueError, ctypes.ArgumentError):
+        return ""
+
+
 def process_at(x: int, y: int) -> tuple[str, int]:
     """Fiziksel (x, y) noktasındaki üst düzey pencerenin (exe yolu, pid).
 
