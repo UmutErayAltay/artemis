@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import collections
 import importlib
 import importlib.util
 import json
@@ -92,6 +93,7 @@ class EmaSynthesizer:
         self._exe_verified = False
         self._proc: asyncio.subprocess.Process | None = None
         self._stderr_task: asyncio.Task[None] | None = None
+        self._stderr_tail: collections.deque[str] = collections.deque(maxlen=5)
         self._sidecar_errors: dict[int, str] = {}
         self._sidecar_lock = asyncio.Lock()
         self._req_id = 0
@@ -213,6 +215,7 @@ class EmaSynthesizer:
                 parsed = json.loads(line)
             except ValueError:
                 logger.debug("EMA yan süreç stderr: %s", line)
+                self._stderr_tail.append(line[:200])
                 continue
             if (
                 isinstance(parsed, dict)
@@ -221,11 +224,22 @@ class EmaSynthesizer:
             ):
                 self._sidecar_errors[parsed["id"]] = parsed["error"]
 
+    async def _crash_message(self) -> str:
+        """Çökme mesajı oluşturur; stderr kuyruğundan son hatayı ekler."""
+        if self._stderr_task is not None and not self._stderr_task.done():
+            await asyncio.wait({self._stderr_task}, timeout=0.2)
+        msg = "EMA ses motoru beklenmedik biçimde kapandı."
+        if self._stderr_tail:
+            logger.warning("EMA yan süreç kapandı; son stderr: %s", " | ".join(self._stderr_tail))
+            msg += " Son hata: " + self._stderr_tail[-1]
+        return msg
+
     async def _ensure_sidecar(self, cmd: tuple[str, ...]) -> asyncio.subprocess.Process:
         if self._proc is not None and self._proc.returncode is None:
             return self._proc
         await self._kill_sidecar()
         self._sidecar_errors.clear()
+        self._stderr_tail.clear()
         env = child_environment()
         if sys.platform == "win32":
             proc = await asyncio.create_subprocess_exec(
@@ -298,17 +312,17 @@ class EmaSynthesizer:
                     proc.stdin.write(request_line)
                     await proc.stdin.drain()
                 except (BrokenPipeError, ConnectionResetError, OSError) as error:
+                    msg = await self._crash_message()
                     await self._kill_sidecar()
-                    raise RuntimeError("EMA ses motoru beklenmedik biçimde kapandı.") from error
+                    raise RuntimeError(msg) from error
 
                 while not cancelled.is_set():
                     try:
                         header = await _read_exactly_or_cancel(proc.stdout, 4, cancelled)
                     except asyncio.IncompleteReadError as error:
+                        msg = await self._crash_message()
                         await self._kill_sidecar()
-                        raise RuntimeError(
-                            "EMA ses motoru beklenmedik biçimde kapandı."
-                        ) from error
+                        raise RuntimeError(msg) from error
                     if header is None:
                         await self._kill_sidecar()
                         return
@@ -324,10 +338,9 @@ class EmaSynthesizer:
                                 proc.stdout, name_len, cancelled
                             )
                         except asyncio.IncompleteReadError as error:
+                            msg = await self._crash_message()
                             await self._kill_sidecar()
-                            raise RuntimeError(
-                                "EMA ses motoru beklenmedik biçimde kapandı."
-                            ) from error
+                            raise RuntimeError(msg) from error
                         if raw_name is None:
                             await self._kill_sidecar()
                             return
@@ -352,10 +365,9 @@ class EmaSynthesizer:
                             proc.stdout, frame_len, cancelled
                         )
                     except asyncio.IncompleteReadError as error:
+                        msg = await self._crash_message()
                         await self._kill_sidecar()
-                        raise RuntimeError(
-                            "EMA ses motoru beklenmedik biçimde kapandı."
-                        ) from error
+                        raise RuntimeError(msg) from error
                     if payload is None:
                         await self._kill_sidecar()
                         return

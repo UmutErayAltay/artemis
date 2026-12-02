@@ -32,6 +32,11 @@ _VERSION_RE = re.compile(r"^\d+(?:\.\d+)+(?:[a-zA-Z0-9._-]+)?$")
 _SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _COPY_CHUNK_BYTES = 64 * 1024
+# Windows ayrılmış aygıt adları (uzantılı biçimleri de: "NUL.txt") ve ADS/yasak karakterler (#59).
+_RESERVED_NAME_RE = re.compile(
+    r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])(?:\..*)?$", re.IGNORECASE
+)
+_FORBIDDEN_CHARS = frozenset('<>:"|?*') | {chr(c) for c in range(32)}
 
 UrlFetchFn = Callable[[str], bytes]
 StreamFetchFn = Callable[[str], Iterable[bytes]]
@@ -243,6 +248,13 @@ def _validate_zip_member_path(raw_name: str, dest_root: Path) -> Path:
         raise ValueError(f"Geçersiz arşiv yolu: {raw_name!r}")
     if any(part == ".." for part in parts):
         raise ValueError(f"Arşivde yol kaçışı (..) reddedildi: {raw_name!r}")
+    for part in parts:
+        if (
+            _FORBIDDEN_CHARS.intersection(part)
+            or _RESERVED_NAME_RE.match(part.rstrip(" ."))
+            or part != part.rstrip(" .")
+        ):
+            raise ValueError(f"Arşivde Windows'ta geçersiz ad reddedildi: {raw_name!r}")
     target = (dest_root / Path(*parts)).resolve()
     if not target.is_relative_to(dest_root):
         raise ValueError(f"Arşiv hedef klasör dışına çıkıyor: {raw_name!r}")

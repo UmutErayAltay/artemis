@@ -138,6 +138,16 @@ jobs:
           output-artifact-directory: dist/artemis-ema
           wait-for-completion: true
 
+      - name: Smoke test signed EMA sidecar
+        # #63: imza exe'yi değiştirir; paketlenen imzalı exe de açılıp ses üretmeli.
+        if: ${{ steps.signing.outputs.signpath == 'true' }}
+        shell: pwsh
+        run: |
+          # SignPath'ten dönen exe çalıştırılmadan önce geçerli Authenticode imzası taşımalı.
+          $sig = Get-AuthenticodeSignature "dist/artemis-ema/artemis-ema.exe"
+          if ($sig.Status -ne "Valid") { throw "İmzalı EMA exe imzası geçersiz: $($sig.Status)" }
+          python scripts/smoke_test_ema_sidecar.py dist/artemis-ema/artemis-ema.exe
+
       - name: Package EMA sidecar archive
         shell: pwsh
         run: |

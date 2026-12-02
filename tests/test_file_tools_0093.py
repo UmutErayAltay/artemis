@@ -1,5 +1,6 @@
 """ADR 0093: copy_file, move_files, yol kuralı. Tüm dosyalar tmp_path altında."""
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -415,3 +416,29 @@ async def test_move_files_reports_failed_when_move_verified_declines(
     assert not res.success
     assert [row["status"] for row in res.data["files"]] == ["failed"]
     assert (root / "src" / "a.txt").is_file()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Junction yalnız Windows'ta var")
+async def test_move_files_rejects_junction_dirs_on_windows(
+    ctx: ToolContext, tmp_path: Path
+) -> None:
+    """#66: symlink yetkisi olmayan Windows'ta da bağlantı kaçışı test edilir (junction)."""
+    import _winapi
+
+    root = ctx.workspace
+    _seed(root)
+    outside = tmp_path / "disarida"
+    outside.mkdir()
+    _winapi.CreateJunction(str(outside), str(root / "link_dst"))
+    _winapi.CreateJunction(str(root / "src"), str(root / "link_src"))
+    res_dst = await run(
+        ctx, "move_files", source_dir="src", destination_dir="link_dst", pattern="*.txt"
+    )
+    assert not res_dst.success and not any(outside.iterdir())
+    res_src = await run(
+        ctx, "move_files", source_dir="link_src", destination_dir="dst", pattern="*.txt"
+    )
+    assert not res_src.success
+    copy = await run(ctx, "copy_file", source="src/a.txt", destination="link_dst/a.txt")
+    assert not copy.success and not any(outside.iterdir())
+    assert (root / "src" / "a.txt").read_text(encoding="utf-8") == "a.txt"

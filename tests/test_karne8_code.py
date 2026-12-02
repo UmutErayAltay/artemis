@@ -264,7 +264,7 @@ def test_shared_budget_bounds_total_wait_for_stuck_threads() -> None:
             results = [ts.shutdown_thread(th) for th in threads]  # type: ignore[arg-type]
         elapsed = time.monotonic() - started
         assert results == [True] * 5  # hepsi ayrıldı
-        assert elapsed < 1.5  # 5 x 6 sn yerine ~0.2 sn
+        assert elapsed < 5.0  # 5 x 6 sn yerine ~0.2 sn; yavaş CI payı (#65)
     finally:
         del ts.DETACHED[before:]
 

@@ -72,9 +72,10 @@ def test_release_windows_workflow_structure_and_signing_fallback() -> None:
         assert secret_name in signing_env
     assert "GITHUB_OUTPUT" in signing_run
     assert "signpath" in signing_run
-    # ADR 0088: tek imza yolu SignPath; PFX/Authenticode yolu kaldırıldı
+    # ADR 0088: tek imza yolu SignPath; yerel PFX imzalama yolu kaldırıldı (doğrulama serbest)
     assert "WINDOWS_CERT_PFX" not in raw
-    assert "authenticode" not in raw.casefold()
+    assert "set-authenticodesignature" not in raw.casefold()
+    assert "signtool" not in raw.casefold()
 
     # SignPath imzalama: imzasız kurucu yükleme adımı SignPath adımından önce gelmeli
     upload_unsigned_idx = next(
@@ -213,6 +214,11 @@ def test_release_workflow_builds_smoke_tests_signs_and_packages_ema_sidecar() ->
     sha_idx = names.index("Generate SHA256SUMS.txt manifest")
 
     assert build_idx < dl_idx < smoke_idx < upload_ema_idx < sign_ema_idx < pkg_idx < sha_idx
+    signed_smoke_idx = names.index("Smoke test signed EMA sidecar")
+    assert sign_ema_idx < signed_smoke_idx < pkg_idx
+    assert "steps.signing.outputs.signpath == 'true'" in str(steps[signed_smoke_idx]["if"])
+    signed_run = str(steps[signed_smoke_idx]["run"])
+    assert signed_run.index("Get-AuthenticodeSignature") < signed_run.index("smoke_test_ema")
 
     build_run = str(steps[build_idx]["run"])
     assert "https://download.pytorch.org/whl/cpu" in build_run

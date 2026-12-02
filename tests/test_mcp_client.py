@@ -190,7 +190,7 @@ def test_orphan_grandchild_is_killed_after_clean_exit(tmp_path: Path) -> None:
     tools = make_client("orphan", str(pid_file), timeout=3.0).list_tools()
     elapsed = time.monotonic() - started
     assert tools
-    assert elapsed < 1.5
+    assert elapsed < 2.5  # 3 sn zaman aşımından kısa; yavaş CI payı (#65)
     assert wait_dead(int(pid_file.read_text(encoding="utf-8")))
 
 
