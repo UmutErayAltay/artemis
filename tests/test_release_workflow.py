@@ -74,8 +74,13 @@ def test_release_windows_workflow_structure_and_signing_fallback() -> None:
     assert "signpath" in signing_run
     # ADR 0088: tek imza yolu SignPath; yerel PFX imzalama yolu kaldırıldı (doğrulama serbest)
     assert "WINDOWS_CERT_PFX" not in raw
-    assert "set-authenticodesignature" not in raw.casefold()
-    assert "signtool" not in raw.casefold()
+    lowered = raw.casefold()
+    for tool in ("set-authenticodesignature", "signtool", "osslsigncode", "jsign"):
+        assert tool not in lowered
+    # Authenticode'a yalnız doğrulama için dokunulur.
+    assert set(re.findall(r"[\w-]*authenticode\w*", lowered)) <= {"get-authenticodesignature"}
+    assert not re.search(r"pfx|importpfxcertificate|new-selfsignedcertificate", lowered)
+    assert not re.search(r"secrets\.\w*(pfx|cert|codesign)", lowered)
 
     # SignPath imzalama: imzasız kurucu yükleme adımı SignPath adımından önce gelmeli
     upload_unsigned_idx = next(
@@ -217,6 +222,9 @@ def test_release_workflow_builds_smoke_tests_signs_and_packages_ema_sidecar() ->
     signed_smoke_idx = names.index("Smoke test signed EMA sidecar")
     assert sign_ema_idx < signed_smoke_idx < pkg_idx
     assert "steps.signing.outputs.signpath == 'true'" in str(steps[signed_smoke_idx]["if"])
+    verify_inst = names.index("Verify signed installer")
+    assert names.index("Sign installer via SignPath") < verify_inst < sha_idx
+    assert "Get-AuthenticodeSignature" in str(steps[verify_inst]["run"])
     signed_run = str(steps[signed_smoke_idx]["run"])
     assert signed_run.index("Get-AuthenticodeSignature") < signed_run.index("smoke_test_ema")
 

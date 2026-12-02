@@ -143,7 +143,7 @@ jobs:
         if: ${{ steps.signing.outputs.signpath == 'true' }}
         shell: pwsh
         run: |
-          # SignPath'ten dönen exe çalıştırılmadan önce geçerli Authenticode imzası taşımalı.
+          # SignPath'ten dönen exe çalıştırılmadan önce geçerli kod imzası taşımalı.
           $sig = Get-AuthenticodeSignature "dist/artemis-ema/artemis-ema.exe"
           if ($sig.Status -ne "Valid") { throw "İmzalı EMA exe imzası geçersiz: $($sig.Status)" }
           python scripts/smoke_test_ema_sidecar.py dist/artemis-ema/artemis-ema.exe
@@ -226,6 +226,14 @@ jobs:
           github-artifact-id: ${{ steps.upload_unsigned.outputs.artifact-id }}
           output-artifact-directory: dist/installer
           wait-for-completion: true
+
+      - name: Verify signed installer
+        # SignPath'ten dönen kurucu, özet listesine girmeden önce geçerli imza taşımalı.
+        if: ${{ steps.signing.outputs.signpath == 'true' }}
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature "dist/installer/Artemis-Setup-$env:APP_VERSION.exe"
+          if ($sig.Status -ne "Valid") { throw "İmzalı kurucu imzası geçersiz: $($sig.Status)" }
 
       - name: Unsigned build fallback notice
         if: ${{ steps.signing.outputs.signpath != 'true' }}
