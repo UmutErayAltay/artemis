@@ -663,7 +663,7 @@ def test_default_url_fetch_rejects_oversized_body(monkeypatch: pytest.MonkeyPatc
 
     from artemis.channels.voice import model_health as mh
 
-    monkeypatch.setattr(mh, "MAX_DOWNLOAD_BYTES", 10)
+    monkeypatch.setattr("artemis.channels.voice.model_download.MAX_DOWNLOAD_BYTES", 10)
     real_client = httpx.Client
 
     def make(payload: bytes) -> None:
