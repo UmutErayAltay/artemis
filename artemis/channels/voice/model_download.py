@@ -36,9 +36,16 @@ from artemis.channels.voice.piper_voices import (
 from artemis.config.settings import Settings
 
 
+# Yönlendirmeler dahil yalnız bu alan adları (ve alt alanları) indirilir (K9-6).
+_ALLOWED_DOWNLOAD_HOSTS = ("huggingface.co", "hf.co", "github.com", "githubusercontent.com")
+
+
 def _require_https_request(request: httpx.Request) -> None:
     if request.url.scheme != "https":
         raise ValueError("Yalnız HTTPS adresleri indirilebilir (yönlendirme reddedildi).")
+    host = (request.url.host or "").lower().rstrip(".")
+    if not any(host == h or host.endswith("." + h) for h in _ALLOWED_DOWNLOAD_HOSTS):
+        raise ValueError(f"İndirme bu sunucuya yönlendirilemez: {host}")
 
 
 # Tek dosya için üst sınır: sahte/bozuk sunucu belleği şişirmesin (en büyük model ~100 MB).

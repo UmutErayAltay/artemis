@@ -81,9 +81,16 @@ def parse_sha256sums(text: str, filename: str) -> str:
     return seen[target]
 
 
+# Yönlendirmeler dahil yalnız bu alan adları (ve alt alanları) indirilir (K9-6).
+_ALLOWED_DOWNLOAD_HOSTS = ("github.com", "githubusercontent.com")
+
+
 def _require_https_request(request: httpx.Request) -> None:
     if request.url.scheme != "https":
         raise ValueError("Yalnız HTTPS adresleri indirilebilir (yönlendirme reddedildi).")
+    host = (request.url.host or "").lower().rstrip(".")
+    if not any(host == h or host.endswith("." + h) for h in _ALLOWED_DOWNLOAD_HOSTS):
+        raise ValueError(f"İndirme bu sunucuya yönlendirilemez: {host}")
 
 
 def _validate_release_url(url: str) -> None:

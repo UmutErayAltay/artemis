@@ -655,7 +655,7 @@ def test_default_url_fetch_maps_httpx_errors_to_oserror(
             ),
         )
         with pytest.raises(OSError, match="Model indirilemedi"):
-            mh._default_url_fetch("https://example.invalid/model.onnx")
+            mh._default_url_fetch("https://huggingface.co/model.onnx")
 
 
 def test_default_url_fetch_rejects_oversized_body(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -678,9 +678,9 @@ def test_default_url_fetch_rejects_oversized_body(monkeypatch: pytest.MonkeyPatc
 
     make(b"x" * 11)
     with pytest.raises(OSError, match="boyut sınırını"):
-        mh._default_url_fetch("https://example.invalid/model.onnx")
+        mh._default_url_fetch("https://huggingface.co/model.onnx")
     make(b"x" * 10)
-    assert mh._default_url_fetch("https://example.invalid/model.onnx") == b"x" * 10
+    assert mh._default_url_fetch("https://huggingface.co/model.onnx") == b"x" * 10
 
 
 def test_model_op_thread_and_widget_emit_failed_on_httpx_error(
@@ -828,3 +828,35 @@ def test_piper_inventory_entries_carry_language(tmp_path: Path) -> None:
     assert langs["piper:tr_TR-dfki-medium"] == "tr"
     assert langs["piper:en_US-lessac-medium"] == "en"
     assert langs["piper:en_GB-alba-medium"] == "en"
+
+
+@pytest.mark.parametrize(
+    ("url", "ok"),
+    [
+        ("https://huggingface.co/rhasspy/piper-voices/resolve/main/x.onnx", True),
+        ("https://cdn-lfs-us-1.hf.co/repos/x", True),
+        ("https://cas-bridge.xethub.hf.co/x", True),
+        ("https://objects.githubusercontent.com/x", True),
+        ("https://evil.example/x.onnx", False),
+        ("https://huggingface.co.evil.example/x", False),
+        ("https://nothf.co/x", False),
+        ("http://huggingface.co/x", False),
+    ],
+)
+def test_download_redirects_limited_to_known_hosts(url: str, ok: bool) -> None:
+    # K9-6: yönlendirme zinciri HF/GitHub dışına çıkamaz.
+    import httpx
+
+    from artemis.channels.voice import ema_addon, model_download
+
+    request = httpx.Request("GET", url)
+    if ok:
+        model_download._require_https_request(request)
+    else:
+        with pytest.raises(ValueError):
+            model_download._require_https_request(request)
+    if "github" in url:
+        ema_addon._require_https_request(request)
+    elif not ok or "hf.co" in url or "huggingface" in url:
+        with pytest.raises(ValueError):
+            ema_addon._require_https_request(request)
