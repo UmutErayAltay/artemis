@@ -359,3 +359,6 @@ def test_package_ema_addon_pin_writes_digests(tmp_path: Path) -> None:
     text = pin.read_text(encoding="utf-8")
     assert f'EMA_ZIP_SHA256: str | None = "{zip_sha.hexdigest()}"' in text
     assert f'EMA_EXE_SHA256: str | None = "{hashlib.sha256(b"exe").hexdigest()}"' in text
+    from artemis.channels.voice import ema_pin
+
+    assert f'EMA_TREE_SHA256: str | None = "{ema_pin.tree_digest(src)}"' in text

@@ -14,6 +14,7 @@ from pathlib import Path
 
 EMA_ZIP_SHA256: str | None = None
 EMA_EXE_SHA256: str | None = None
+EMA_TREE_SHA256: str | None = None
 
 EMA_TAMPERED_MSG = "EMA ses motoru dosyası doğrulanamadı; eklentiyi kaldırıp yeniden kurun."
 
@@ -36,6 +37,30 @@ def verify_ema_executable(exe: Path, expected: str | None = None) -> None:
         raise RuntimeError(EMA_TAMPERED_MSG)
 
 
+def tree_digest(root: Path) -> str:
+    """Klasördeki her dosyanın (posix göreli yol, sha256) çiftlerinin sıralı özeti (K10-1)."""
+    outer = hashlib.sha256()
+    entries = sorted(
+        (path.relative_to(root).as_posix(), path) for path in root.rglob("*") if path.is_file()
+    )
+    for rel, path in entries:
+        outer.update(f"{rel}\x00{sha256_file(path)}\n".encode())
+    return outer.hexdigest()
+
+
+def verify_ema_tree(root: Path, expected: str | None = None) -> None:
+    """Gömülü ağaç özeti varsa eklenti klasörünün tamamını (DLL, .pyd, model) doğrular."""
+    pinned = EMA_TREE_SHA256 if expected is None else expected
+    if not pinned:
+        return
+    try:
+        actual = tree_digest(root)
+    except OSError as error:
+        raise RuntimeError(EMA_TAMPERED_MSG) from error
+    if actual != pinned.lower():
+        raise RuntimeError(EMA_TAMPERED_MSG)
+
+
 if __name__ == "__main__":
     # Release iş akışı paketli exe'de özetin gömüldüğünü bununla doğrular.
-    sys.exit(0 if EMA_ZIP_SHA256 and EMA_EXE_SHA256 else 1)
+    sys.exit(0 if EMA_ZIP_SHA256 and EMA_EXE_SHA256 and EMA_TREE_SHA256 else 1)

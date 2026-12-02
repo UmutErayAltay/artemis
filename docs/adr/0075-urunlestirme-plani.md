@@ -1,5 +1,7 @@
 # ADR 0075 — Ürünleştirme planı ve kullanıcı başına ayar klasörü
 
+**Durum:** Faz 2'deki "EMA kurucuya gömülmez" kararı ADR 0091 ile ayrıntılandırıldı (isteğe bağlı yan süreç eklentisi); EMA için bu ADR yerine 0091 geçerlidir.
+
 **Bağlam:** Bugüne dek Artemis geliştirici deposundan çalıştırıldı; her CLI alt komutu
 `--config` varsayılanı olarak çalışma dizinine göreli `config/config.yaml` bekliyordu. `load_settings`
 (`artemis/config/settings.py`) `state_dir`, `workspace` ve `audit_path` gibi göreli yolları config

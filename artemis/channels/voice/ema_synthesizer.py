@@ -110,7 +110,10 @@ class EmaSynthesizer:
         exe = ema_sidecar_executable(self._addon_dir)
         if exe.is_file():
             if not self._exe_verified:
-                ema_pin.verify_ema_executable(exe)  # K9-5: kurulumdan sonra değişti mi
+                # K9-5/K10-1: kurulumdan sonra exe veya _internal ağacı değişti mi.
+                # Her (yeniden) başlatmada tekrarlanır: _kill_sidecar bayrağı sıfırlar.
+                ema_pin.verify_ema_executable(exe)
+                ema_pin.verify_ema_tree(exe.parent)
                 self._exe_verified = True
             return (str(exe),)
         raise RuntimeError(EMA_NOT_INSTALLED_MSG)
@@ -135,7 +138,7 @@ class EmaSynthesizer:
             try:
                 self._load()
             except ImportError:
-                cmd = self._resolve_sidecar_cmd()
+                cmd = await asyncio.to_thread(self._resolve_sidecar_cmd)  # özet event loop dışında
             else:
                 async for chunk in self._stream_in_process(text, cancelled):
                     yield chunk
@@ -269,6 +272,7 @@ class EmaSynthesizer:
 
     async def _kill_sidecar(self) -> None:
         proc, self._proc = self._proc, None
+        self._exe_verified = False
         stderr_task, self._stderr_task = self._stderr_task, None
         if proc is not None:
             if proc.stdin is not None:
