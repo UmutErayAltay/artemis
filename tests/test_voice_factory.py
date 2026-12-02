@@ -184,6 +184,38 @@ async def test_ema_backend_uses_piper_fallback_when_model_is_set(monkeypatch, tm
     assert controller.synthesizer.local is piper
 
 
+async def test_ema_not_installed_falls_back_to_piper(monkeypatch, tmp_path):
+    # K9-7: EMA kaldırılmış ama tts_backend: ema kalmışsa yerel Piper ile ses sürer.
+    _patch_voice_deps(monkeypatch, object())
+
+    def broken_prepare():
+        raise RuntimeError("EMA kurulu değil")
+
+    piper = SimpleNamespace(prepare=lambda: None)
+    broken = SimpleNamespace(prepare=broken_prepare)
+    monkeypatch.setattr(factory, "EmaSynthesizer", lambda _c: broken)
+    monkeypatch.setattr(factory, "PiperSynthesizer", lambda _c: piper)
+    config = VoiceConfig(tts_backend="ema", piper_model=tmp_path / "voice.onnx")
+    controller = await factory.build_voice_controller(
+        _runtime(config), lambda _: None, lambda _: None
+    )
+    assert controller.synthesizer is piper
+
+
+async def test_ema_not_installed_without_piper_still_raises(monkeypatch):
+    _patch_voice_deps(monkeypatch, object())
+
+    def broken_prepare():
+        raise RuntimeError("EMA kurulu değil")
+
+    broken = SimpleNamespace(prepare=broken_prepare)
+    monkeypatch.setattr(factory, "EmaSynthesizer", lambda _c: broken)
+    with pytest.raises(RuntimeError, match="EMA kurulu değil"):
+        await factory.build_voice_controller(
+            _runtime(VoiceConfig(tts_backend="ema")), lambda _: None, lambda _: None
+        )
+
+
 async def test_noise_suppression_off_keeps_raw_microphone(monkeypatch):
     mic = object()
     _patch_voice_deps(monkeypatch, mic)
