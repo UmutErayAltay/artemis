@@ -410,3 +410,18 @@ def test_remove_ema_addon_locked_exe_leaves_install_intact(
     monkeypatch.undo()
     assert ema_addon.remove_ema_addon(addon_dir=addon) is True
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    ["artemis-ema.exe:evil", "sub/NUL.txt", "CON", "lib/com1.dll", "bad|name.txt", "trail. "],
+)
+def test_zip_member_rejects_windows_reserved_and_ads_names(tmp_path: Path, bad_name: str) -> None:
+    """#59: ADS (`:`), aygıt adları ve sondaki nokta/boşluk Windows'ta başka dosyaya yazar."""
+    with pytest.raises(ValueError, match="Windows'ta geçersiz"):
+        ema_addon._validate_zip_member_path(bad_name, tmp_path.resolve())
+
+
+def test_zip_member_allows_normal_bundle_names(tmp_path: Path) -> None:
+    for name in ("_internal/torch/lib/c10.dll", "hf/hub/models--a--b/refs/main", "console.txt"):
+        ema_addon._validate_zip_member_path(name, tmp_path.resolve())
