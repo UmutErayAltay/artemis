@@ -104,6 +104,8 @@ def test_r2_1_and_r2_2_caldav_blocks_cross_host_redirect_and_3xx_put() -> None:
 
     class RedirectHandler(BaseHTTPRequestHandler):
         def _redir(self) -> None:
+            # Gövde okunmadan kapanan soket Windows'ta RST üretir (ConnectionAbortedError).
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
             self.send_response(302)
             self.send_header("Location", f"http://localhost:{sink.server_port}/stolen")
             self.end_headers()
@@ -117,6 +119,8 @@ def test_r2_1_and_r2_2_caldav_blocks_cross_host_redirect_and_3xx_put() -> None:
 
     class SameHostRedirectHandler(BaseHTTPRequestHandler):
         def _redir(self) -> None:
+            # Gövde okunmadan kapanan soket Windows'ta RST üretir (ConnectionAbortedError).
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
             self.send_response(302)
             self.send_header("Location", "/other")
             self.end_headers()
