@@ -5,8 +5,9 @@ Ana PyInstaller paketine PyTorch gömmeden isteğe bağlı EMA ses sentezi sağl
 - `stdin`: UTF-8 JSON satırları (`{"id": n, "text": "..."}` veya `{"cmd": "quit"}`).
 - `stdout`: Yalnız ikili çerçeveler (4 bayt little-endian uint32 uzunluk + PCM s16le mono 24 kHz);
   0 uzunluklu çerçeve isteği sonlandırır. Kitaplık yazıları `stderr`'e yönlendirilir.
-- `stderr`: Hata durumunda `{"id": n, "error": "<TypeName>"}` JSON satırı (ardından `stdout`'a
-  0 uzunluklu bitiş çerçevesi).
+- Hata: `stdout`'a üst biti (`ERROR_FRAME_FLAG`) açık uzunluklu ve hata türü adını taşıyan çerçeve,
+  ardından 0 uzunluklu bitiş çerçevesi. Eski istemciler için `stderr`'e de
+  `{"id": n, "error": "<TypeName>"}` JSON satırı yazılır.
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ EMA_SAMPLE_RATE = 24000
 EMA_CHANNELS = 1
 EMA_SAMPLE_WIDTH = 2
 EMA_REPO = "canberkkkkkk/ema-lightning"
+ERROR_FRAME_FLAG = 0x80000000
+ERROR_NAME_MAX = 64
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +85,17 @@ def write_error(err: TextIO, req_id: object, error: BaseException) -> None:
     err.flush()
 
 
+def fail_request(
+    stdout: BinaryIO, stderr: TextIO, req_id: object, error: BaseException
+) -> None:
+    """Hatayı stderr'e ve sıralı olarak stdout'a (hata + bitiş çerçevesi) bildirir."""
+    write_error(stderr, req_id, error)
+    name = type(error).__name__.encode("ascii", "replace")[:ERROR_NAME_MAX]
+    stdout.write(struct.pack("<I", ERROR_FRAME_FLAG | len(name)))
+    stdout.write(name)
+    write_frame(stdout, b"")
+
+
 def _chunk_to_pcm16(chunk: Any) -> bytes:
     """EMA float32 parçasını (veya ham baytları) 16-bit signed little-endian PCM'e çevirir."""
     if isinstance(chunk, bytes | bytearray):
@@ -112,20 +126,17 @@ def serve(
         try:
             text_line = raw_line.decode("utf-8").strip()
         except UnicodeDecodeError as error:
-            write_error(stderr, None, error)
-            write_frame(stdout, b"")
+            fail_request(stdout, stderr, None, error)
             continue
         if not text_line:
             continue
         try:
             payload = json.loads(text_line)
         except json.JSONDecodeError as error:
-            write_error(stderr, None, error)
-            write_frame(stdout, b"")
+            fail_request(stdout, stderr, None, error)
             continue
         if not isinstance(payload, dict):
-            write_error(stderr, None, ValueError("İstek JSON nesnesi olmalı."))
-            write_frame(stdout, b"")
+            fail_request(stdout, stderr, None, ValueError("İstek JSON nesnesi olmalı."))
             continue
         if payload.get("cmd") == "quit":
             return 0
@@ -133,8 +144,7 @@ def serve(
         req_id = payload.get("id")
         text = payload.get("text")
         if not isinstance(text, str):
-            write_error(stderr, req_id, ValueError("text alanı metin olmalı."))
-            write_frame(stdout, b"")
+            fail_request(stdout, stderr, req_id, ValueError("text alanı metin olmalı."))
             continue
         if not text.strip():
             write_frame(stdout, b"")
@@ -149,8 +159,7 @@ def serve(
                     write_frame(stdout, pcm)
         except (OSError, RuntimeError, ValueError, TypeError, ImportError) as error:
             logger.warning("EMA sentezi başarısız (%s).", type(error).__name__)
-            write_error(stderr, req_id, error)
-            write_frame(stdout, b"")
+            fail_request(stdout, stderr, req_id, error)
             continue
         write_frame(stdout, b"")
     return 0

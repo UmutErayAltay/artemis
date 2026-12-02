@@ -57,6 +57,11 @@ for raw in sys.stdin.buffer:
         sys.stderr.flush()
         send_frame(b"")
         continue
+    if text == "FAIL_INBAND":
+        name = b"OSError"
+        sys.stdout.buffer.write(struct.pack("<I", 0x80000000 | len(name)) + name)
+        send_frame(b"")
+        continue
     if text == "DIE":
         send_frame(b"\\x01\\x00\\x02\\x00")
         os._exit(1)
@@ -123,20 +128,23 @@ def test_ema_serve_protocol_frames_errors_and_quit() -> None:
     assert code == 0
 
     raw = stdout.getvalue()
-    frames: list[bytes] = []
+    frames: list[tuple[bool, bytes]] = []
     pos = 0
     while pos < len(raw):
         (length,) = struct.unpack("<I", raw[pos : pos + 4])
         pos += 4
-        frames.append(raw[pos : pos + length])
+        is_error = bool(length & ema_sidecar.ERROR_FRAME_FLAG)
+        length &= ~ema_sidecar.ERROR_FRAME_FLAG
+        frames.append((is_error, raw[pos : pos + length]))
         pos += length
 
-    # İstek 1: 1 PCM çerçevesi + 0 bitiş; İstek 2 (boş): 0 bitiş; İstek 3 (hata): 0 bitiş
-    assert len(frames) == 4
-    assert len(frames[0]) == 4
-    assert frames[1] == b""
-    assert frames[2] == b""
-    assert frames[3] == b""
+    # İstek 1: PCM + bitiş; 2 (boş): bitiş; 3: hata çerçevesi (stdout'ta, sıralı) + bitiş
+    assert len(frames) == 5
+    assert not frames[0][0] and len(frames[0][1]) == 4
+    assert frames[1] == (False, b"")
+    assert frames[2] == (False, b"")
+    assert frames[3] == (True, b"RuntimeError")
+    assert frames[4] == (False, b"")
 
     err_lines = [json.loads(line) for line in stderr.getvalue().splitlines() if line.strip()]
     assert err_lines == [{"id": 3, "error": "RuntimeError"}]
@@ -206,6 +214,22 @@ async def test_sidecar_error_frame_raises_and_recovers_for_next_request(tmp_path
     try:
         with pytest.raises(RuntimeError, match="ValueError"):
             await asyncio.wait_for(_collect_chunks(synth, "FAIL"), timeout=10.0)
+        ok = await asyncio.wait_for(_collect_chunks(synth, "Sonraki"), timeout=10.0)
+        assert [c.pcm for c in ok] == [b"\x01\x00\x02\x00", b"\x03\x00\x04\x00"]
+    finally:
+        await asyncio.wait_for(synth.close(), timeout=5.0)
+
+
+async def test_sidecar_inband_error_raises_without_stderr(tmp_path: Path) -> None:
+    # K9-2: hata stdout'ta sıralı geldiği için stderr okuma görevinin hızına bağlı değil.
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    synth = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(script), str(log_dir)),
+    )
+    try:
+        with pytest.raises(RuntimeError, match="OSError"):
+            await asyncio.wait_for(_collect_chunks(synth, "FAIL_INBAND"), timeout=10.0)
         ok = await asyncio.wait_for(_collect_chunks(synth, "Sonraki"), timeout=10.0)
         assert [c.pcm for c in ok] == [b"\x01\x00\x02\x00", b"\x03\x00\x04\x00"]
     finally:
