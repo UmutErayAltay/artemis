@@ -193,7 +193,7 @@ def test_installer_removes_stale_internal_files_before_install() -> None:
     # 0.2.6 üstüne kurulumda eski dist-info'lar kaldığı için Hakkında 0.1.0 gösteriyordu.
     iss = (ROOT / "packaging/artemis.iss").read_text(encoding="utf-8")
     section = iss[iss.index("[InstallDelete]") : iss.index("[Files]")]
-    assert 'Type: filesandordirs; Name: "{app}\_internal"' in section
+    assert r'Type: filesandordirs; Name: "{app}\_internal"' in section
     assert "DisableDirPage=yes" in iss  # {app} kullanıcı seçimi değil; silme güvenli
 
 
@@ -232,7 +232,7 @@ def test_release_workflow_builds_smoke_tests_signs_and_packages_ema_sidecar() ->
         sign_ema["with"]["github-artifact-id"]
     )
 
-    assert "Artemis-EMA-" in str(steps[pkg_idx]["run"])
+    assert "scripts/package_ema_addon.py" in str(steps[pkg_idx]["run"])
     assert "Artemis-EMA-" in str(steps[sha_idx]["run"])
 
     upload_all = steps[names.index("Upload installer artifacts")]
@@ -277,3 +277,32 @@ def test_smoke_test_ema_sidecar_passes_and_rejects_zero_pcm(tmp_path: Path) -> N
     )
     with pytest.raises(RuntimeError, match="0 bayt"):
         run_smoke_test([sys.executable, str(empty_script)], timeout=10.0)
+
+
+def test_pwsh_steps_have_no_escaped_quotes_in_inline_python() -> None:
+    # pwsh, `python -c "...\"..."` içindeki \" kaçışını bölüyor (Karne 9 K9-1: sürüm düştü).
+    data = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    for job in data["jobs"].values():
+        for step in job.get("steps", []):
+            run = str(step.get("run", ""))
+            if step.get("shell") == "pwsh" and "python -c" in run:
+                assert '\\"' not in run, step.get("name")
+
+
+def test_package_ema_addon_zips_tree_with_versioned_name(tmp_path: Path) -> None:
+    import zipfile
+
+    from scripts.package_ema_addon import package
+
+    src = tmp_path / "artemis-ema"
+    (src / "_internal").mkdir(parents=True)
+    (src / "artemis-ema.exe").write_bytes(b"MZ")
+    (src / "_internal" / "lib.dll").write_bytes(b"x")
+    out = package(src, tmp_path / "installer", "0.3.0")
+    assert out.name == "Artemis-EMA-0.3.0.zip"
+    with zipfile.ZipFile(out) as zf:
+        assert sorted(zf.namelist()) == ["_internal/lib.dll", "artemis-ema.exe"]
+    with pytest.raises(ValueError):
+        package(tmp_path / "bos", tmp_path / "installer", "0.3.0")
+    with pytest.raises(ValueError):
+        package(src, tmp_path / "installer", "")
