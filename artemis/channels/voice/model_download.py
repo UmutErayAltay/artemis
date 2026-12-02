@@ -35,7 +35,6 @@ from artemis.channels.voice.piper_voices import (
 )
 from artemis.config.settings import Settings
 
-
 # Yönlendirmeler dahil yalnız bu alan adları (ve alt alanları) indirilir (K9-6).
 _ALLOWED_DOWNLOAD_HOSTS = ("huggingface.co", "hf.co", "github.com", "githubusercontent.com")
 
