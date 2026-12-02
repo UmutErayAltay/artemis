@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -215,6 +216,11 @@ def test_release_workflow_builds_smoke_tests_signs_and_packages_ema_sidecar() ->
 
     build_run = str(steps[build_idx]["run"])
     assert "https://download.pytorch.org/whl/cpu" in build_run
+    # K9-9: torch ve HF model sürümü sabit; sürüm yeniden üretilebilir kalır.
+    assert "torch==" in build_run
+    dl_run = str(steps[dl_idx]["run"])
+    assert re.search(r'\$pinnedRevision = "[0-9a-f]{40}"', dl_run)
+    assert "refs/main" in dl_run
     assert "ema-lightning==1.1.2" in build_run
     assert "packaging/ema_sidecar.spec" in build_run
 

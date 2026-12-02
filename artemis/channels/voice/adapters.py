@@ -15,7 +15,7 @@ import subprocess
 import threading
 import unicodedata
 import wave
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import suppress
 from pathlib import Path
 from time import monotonic
@@ -820,6 +820,60 @@ def _decode_mp3_with_pyav(mp3_bytes: bytes) -> bytes:
     return bytes(pcm)
 
 
+def _drain_pcm(pending: bytearray, *, final: bool) -> Iterator[PCMChunk]:
+    """Biriken PCM'den 4096 B bloklar keser; yarım örnek (tek bayt) asla gönderilmez."""
+    while len(pending) >= 4096 or (final and len(pending) >= 2):
+        size = 4096 if len(pending) >= 4096 else len(pending) - (len(pending) & 1)
+        chunk = bytes(pending[:size])
+        del pending[:size]
+        yield PCMChunk(chunk, 24000, 1, 2)
+    if final:
+        pending.clear()
+
+
+class _PyAVMp3Stream:
+    """Edge MP3 paketlerini geldikçe çözer (K9-8): ilk ses tüm yanıtı beklemez."""
+
+    def __init__(self) -> None:
+        try:
+            av = importlib.import_module("av")
+        except ImportError as error:
+            raise RuntimeError("Edge sesi için ffmpeg ya da PyAV gerekli.") from error
+        self._errors = _pyav_error_types() + (OSError, ValueError, RuntimeError)
+        self._invalid = getattr(getattr(av, "error", None), "InvalidDataError", ValueError)
+        self._codec = av.CodecContext.create("mp3", "r")
+        self._resampler = av.AudioResampler(format="s16", layout="mono", rate=24000)
+        self.total = 0
+
+    def _frames_to_pcm(self, frames: Iterable[Any]) -> bytes:
+        pcm = bytearray()
+        for frame in frames:
+            for resampled in self._resampler.resample(frame):
+                pcm.extend(bytes(resampled.planes[0])[: resampled.samples * 2])
+        self.total += len(pcm)
+        if self.total > _EDGE_PCM_MAX_BYTES:
+            raise RuntimeError("Edge sesi beklenenden büyük; durduruldu.")
+        return bytes(pcm)
+
+    def feed(self, data: bytes | None) -> bytes:
+        """MP3 baytı ekler; ``None`` akışı bitirip kalan örnekleri döndürür."""
+        try:
+            frames: list[Any] = []
+            for packet in self._codec.parse(data if data is not None else b""):
+                try:
+                    frames.extend(self._codec.decode(packet))
+                except self._invalid:
+                    # ID3/Xing başlığı ya da bozuk çerçeve: ffmpeg gibi atla; hiç ses
+                    # çıkmazsa akış sonunda boş ses hatası verilir.
+                    continue
+            if data is None:
+                frames.extend(self._codec.decode(None))
+                frames.append(None)  # yeniden örnekleyiciyi boşalt
+            return self._frames_to_pcm(frames)
+        except self._errors as error:
+            raise RuntimeError("PyAV MP3 çözümleyemedi.") from error
+
+
 class EdgeTTSynthesizer:
     """Edge MP3 akışını ffmpeg ile, yoksa süreç içi PyAV ile PCM'e çevirir."""
 
@@ -935,14 +989,51 @@ class EdgeTTSynthesizer:
         edge_errors: tuple[type[Exception], ...],
         cancelled: asyncio.Event,
     ) -> AsyncIterator[PCMChunk]:
-        """ffmpeg yokken MP3 paketlerini toplayıp süreç içi çözücüyle 4096 B PCM üretir."""
-        decoder = self._mp3_decoder
-        if decoder is None:
-            try:
-                importlib.import_module("av")
-            except ImportError as error:
-                raise RuntimeError("Edge sesi için ffmpeg ya da PyAV gerekli.") from error
-            decoder = _decode_mp3_with_pyav
+        """ffmpeg yokken MP3 paketlerini geldikçe süreç içi PyAV ile 4096 B PCM bloklarına çözer."""
+        if self._mp3_decoder is not None:
+            async for chunk in self._stream_buffered(
+                self._mp3_decoder, communicate, edge_errors, cancelled
+            ):
+                yield chunk
+            return
+        mp3 = _PyAVMp3Stream()
+        pending = bytearray()
+        received = 0
+        try:
+            async for packet in communicate.stream():
+                if cancelled.is_set():
+                    return
+                if packet.get("type") != "audio":
+                    continue
+                received += len(packet["data"])
+                if received > _EDGE_MP3_MAX_BYTES:
+                    raise RuntimeError("Edge sesi beklenenden büyük; durduruldu.")
+                pending.extend(await asyncio.to_thread(mp3.feed, bytes(packet["data"])))
+                for chunk in _drain_pcm(pending, final=False):
+                    if cancelled.is_set():
+                        return
+                    yield chunk
+        except edge_errors as error:
+            raise RuntimeError("Edge TTS akışı başarısız oldu.") from error
+        if cancelled.is_set():
+            return
+        pending.extend(await asyncio.to_thread(mp3.feed, None))
+        for chunk in _drain_pcm(pending, final=True):
+            if cancelled.is_set():
+                return
+            yield chunk
+        if mp3.total == 0:
+            # Boş ses başarı sayılmaz (kural 5).
+            raise RuntimeError("Edge sesi çözülemedi (boş ses).")
+
+    async def _stream_buffered(
+        self,
+        decoder: Callable[[bytes], bytes],
+        communicate: Any,
+        edge_errors: tuple[type[Exception], ...],
+        cancelled: asyncio.Event,
+    ) -> AsyncIterator[PCMChunk]:
+        """Enjekte edilmiş tam-tampon çözücü yolu (testler ve özel çözücüler için)."""
         buf = bytearray()
         try:
             async for packet in communicate.stream():
@@ -956,17 +1047,11 @@ class EdgeTTSynthesizer:
             raise RuntimeError("Edge TTS akışı başarısız oldu.") from error
         if cancelled.is_set() or not buf:
             return
-        pcm = await asyncio.to_thread(decoder, bytes(buf))
-        if cancelled.is_set() or not pcm:
-            return
-        # Yarım örnek (tek bayt) oynatıcıyı bozar; hizalı bölümden dilimle.
-        pcm = pcm[: len(pcm) - (len(pcm) & 1)]
-        for offset in range(0, len(pcm), 4096):
+        pending = bytearray(await asyncio.to_thread(decoder, bytes(buf)))
+        for chunk in _drain_pcm(pending, final=True):
             if cancelled.is_set():
                 return
-            chunk = pcm[offset : offset + 4096]
-            if chunk:
-                yield PCMChunk(chunk, 24000, 1, 2)
+            yield chunk
 
     async def _start_process(self) -> asyncio.subprocess.Process:
         async def create() -> asyncio.subprocess.Process:

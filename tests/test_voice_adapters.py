@@ -1244,3 +1244,75 @@ def test_pyav_decoder_rejects_oversized_pcm(monkeypatch) -> None:
         adapters._decode_mp3_with_pyav(b"mp3")
     monkeypatch.setattr(adapters, "_EDGE_PCM_MAX_BYTES", 10_000)
     assert len(adapters._decode_mp3_with_pyav(b"mp3")) == 300
+
+
+def _sine_mp3(seconds: float) -> bytes:
+    av = pytest.importorskip("av")
+    if "mp3" not in av.codecs_available and "libmp3lame" not in av.codecs_available:
+        pytest.skip("PyAV mp3 kodlayıcı içermiyor")
+    import io
+
+    count = int(24000 * seconds)
+    samples = (np.sin(2 * np.pi * 440.0 * np.arange(count) / 24000.0) * 16000).astype("<i2")
+    buf = io.BytesIO()
+    with av.open(buf, mode="w", format="mp3") as out:
+        stream = out.add_stream("mp3", rate=24000)
+        stream.layout = "mono"
+        frame = av.AudioFrame.from_ndarray(samples.reshape(1, -1), format="s16", layout="mono")
+        frame.sample_rate = 24000
+        for packet in stream.encode(frame):
+            out.mux(packet)
+        for packet in stream.encode(None):
+            out.mux(packet)
+    return buf.getvalue()
+
+
+def _edge_synth(monkeypatch, tmp_path, packets: list[bytes], consumed: list[int]):
+    monkeypatch.setattr("artemis.channels.voice.adapters.shutil.which", lambda _cmd: None)
+
+    class Communicate:
+        def __init__(self, _text, _voice):
+            pass
+
+        async def stream(self):
+            for data in packets:
+                consumed.append(len(data))
+                yield {"type": "audio", "data": data}
+
+    edge_module = ModuleType("edge_tts")
+    edge_module.Communicate = Communicate
+    monkeypatch.setitem(sys.modules, "edge_tts", edge_module)
+    return EdgeTTSynthesizer(
+        VoiceConfig(
+            tts_backend="edge",
+            allow_cloud_tts_text=True,
+            edge_voice="tr-TR-EmelNeural",
+            ffmpeg="missing-ffmpeg-binary",
+        ),
+        AuditLog(tmp_path / "audit.jsonl"),
+    )
+
+
+async def test_edge_pyav_streams_first_audio_before_mp3_ends(monkeypatch, tmp_path) -> None:
+    """K9-8: ffmpeg yokken ilk PCM, MP3 akışı bitmeden oynatıcıya gider."""
+    mp3 = _sine_mp3(1.0)
+    packets = [mp3[i : i + 500] for i in range(0, len(mp3), 500)]
+    consumed: list[int] = []
+    synth = _edge_synth(monkeypatch, tmp_path, packets, consumed)
+    first_at: int | None = None
+    total = 0
+    async for chunk in synth.stream("merhaba", asyncio.Event()):
+        if first_at is None:
+            first_at = len(consumed)
+        assert len(chunk.pcm) % 2 == 0
+        total += len(chunk.pcm)
+    assert first_at is not None and first_at < len(packets)
+    assert total >= 24000 * 2 * 0.9  # ~1 sn s16 mono
+
+
+async def test_edge_pyav_empty_audio_is_error_not_success(monkeypatch, tmp_path) -> None:
+    pytest.importorskip("av")
+    synth = _edge_synth(monkeypatch, tmp_path, [b"\x00" * 64], [])
+    with pytest.raises(RuntimeError, match="çözül|PyAV"):
+        async for _chunk in synth.stream("merhaba", asyncio.Event()):
+            pass
