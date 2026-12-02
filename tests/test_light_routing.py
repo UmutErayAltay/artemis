@@ -1,0 +1,118 @@
+"""Hafif kip niyet yönlendirmesi ve araç grupları (ADR 0092)."""
+
+from __future__ import annotations
+
+import pytest
+
+from artemis.brain.light_mode import (
+    ALWAYS_TOOLS,
+    DESTRUCTIVE_TOOLS,
+    MAX_NARROWED_TOOLS,
+    TOOL_GROUPS,
+    route_groups,
+    route_tools,
+)
+from artemis.tools.registry import discover_tools
+
+
+def test_every_registered_tool_belongs_to_exactly_one_group() -> None:
+    registered = {d.name for d in discover_tools().definitions()}
+    grouped = [name for names in TOOL_GROUPS.values() for name in names]
+    assert len(grouped) == len(set(grouped)), "bir araç iki grupta"
+    assert set(grouped) == registered, (
+        f"grupsuz: {registered - set(grouped)}, kayıtsız: {set(grouped) - registered}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "group"),
+    [
+        ("notlar.txt dosyasını oku", "files"),
+        ("masaüstündeki klasörü listele", "files"),
+        ("rename the file report.pdf", "files"),
+        ("Spotify'ı aç", "apps_windows"),
+        ("Chrome penceresini küçült", "apps_windows"),
+        ("yarın 9'da beni hatırlat", "reminders_calendar_mail"),
+        ("do I have a meeting today", "reminders_calendar_mail"),
+        ("okunmamış mailleri göster", "reminders_calendar_mail"),
+        ("sesi kıs", "system_media"),
+        ("bilgisayarı kapat", "system_media"),
+        ("what time is it", "system_media"),
+        ("notlarımda ara", "notes_memory"),
+        ("bundan sonra kısa yanıt ver", "memory_admin"),
+        ("ekranda ne yazıyor", "screen_computer"),
+        ("artemis projesine iş yaptır", "code_agent"),
+        ("bu konuyu araştır", "routines_research"),
+        ("telegram'dan bildirim gönder", "messages"),
+        ("search the web for cats", "web"),
+        ("İNDİRİLENLER klasörü", "files"),  # Türkçe büyük İ
+        ("OPEN the FILE", "files"),  # İngilizce büyük I
+    ],
+)
+def test_routing_examples(text: str, group: str) -> None:
+    assert group in route_groups(text)
+
+
+def test_routing_narrows_and_adds_current_time() -> None:
+    names = route_tools("notlar.txt dosyasını oku")
+    assert names is not None
+    assert names == (TOOL_GROUPS["files"] | ALWAYS_TOOLS) - DESTRUCTIVE_TOOLS
+    assert len(names) <= MAX_NARROWED_TOOLS
+
+
+@pytest.mark.parametrize("text", ["merhaba nasılsın", "tell me a joke", "", "nasıl gidiyor"])
+def test_no_match_means_full_set(text: str) -> None:
+    assert route_tools(text) is None
+
+
+def test_big_union_means_full_set() -> None:
+    text = "dosyayı mail ile gönder, takvime ekle, kodu commit et, telegram'a bildir, sesi kıs"
+    assert len(route_groups(text)) >= 4
+    assert route_tools(text) is None
+
+
+@pytest.mark.parametrize("text", ["masaüstündeki plan.txt'yi özetle", "plan.txt'yi taşı"])
+def test_no_destructive_tool_without_intent(text: str) -> None:
+    names = route_tools(text)
+    assert names is not None and "delete_file" not in names
+    assert {"read_file", "move_file"} <= names
+
+
+@pytest.mark.parametrize(
+    "text", ["plan.txt'yi sil", "eski logları temizle", "dosyayı SİL", "delete plan.txt",
+             "klasörü boşalt", "dosyayı kaldır", "wipe the folder"],
+)
+def test_destructive_tool_offered_with_intent(text: str) -> None:
+    names = route_tools(text)
+    assert names is None or "delete_file" in names  # None: tam set
+
+
+# (araç, niyetli metin, niyetsiz metin): ikisi de aynı gruba yönlenir.
+_DESTRUCTIVE_CASES = [
+    ("delete_file", "plan.txt dosyasını sil", "plan.txt dosyasını oku"),
+    ("memory_forget", "notlarımdan bunu unut", "notlarımı ara"),
+    ("memory_rule_remove", "kuralı kaldır", "kuralı göster"),
+    ("routine_delete", "rutini sil", "rutini listele"),
+    ("app_alias_forget", "uygulama takma adını sil", "uygulama aç"),
+    ("code_agent_discard", "kod taslak discard et", "kod taslak göster"),
+    ("code_agent_clear_finished", "bitmiş ajanları temizle", "ajanları listele"),
+    ("reminder_cancel", "hatırlatmayı iptal et", "hatırlatmaları göster"),
+    ("reminder_cancel", "hatırlatmayı iptal etsene", "hatırlatmaları göster"),
+    ("reminder_cancel", "hatırlatmadan vazgeç", "hatırlatmaları göster"),
+    ("reminder_cancel", "cancel the reminder", "list the reminders"),
+    ("memory_change_undo", "bundan geri al", "bundan sonra kısa yanıt ver"),
+    ("memory_change_undo", "undo the rule", "show the rule"),
+]
+
+
+@pytest.mark.parametrize(("tool", "with_intent", "without"), _DESTRUCTIVE_CASES)
+def test_each_destructive_tool_gated_by_intent(tool: str, with_intent: str, without: str) -> None:
+    names = route_tools(with_intent)
+    assert names is not None and tool in names
+    names = route_tools(without)
+    assert names is None or tool not in names
+
+
+def test_destructive_names_are_registered_tools() -> None:
+    registered = {d.name for d in discover_tools().definitions()}
+    assert registered >= DESTRUCTIVE_TOOLS
