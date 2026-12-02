@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from artemis.channels.voice.core import PCMChunk
+from artemis.channels.voice.ema_sidecar import ERROR_FRAME_FLAG, ERROR_NAME_MAX
 from artemis.config.paths import ema_sidecar_executable
 from artemis.config.settings import VoiceConfig
 from artemis.i18n import t
@@ -286,6 +287,7 @@ class EmaSynthesizer:
                 json.dumps({"id": req_id, "text": text}, ensure_ascii=False) + "\n"
             ).encode("utf-8")
             completed = False
+            inband_error: str | None = None
             try:
                 try:
                     proc.stdin.write(request_line)
@@ -306,10 +308,33 @@ class EmaSynthesizer:
                         await self._kill_sidecar()
                         return
                     (frame_len,) = struct.unpack("<I", header)
+                    if frame_len & ERROR_FRAME_FLAG:
+                        # Hata adı stdout'ta, bitiş çerçevesinden önce gelir (sıra garantili).
+                        name_len = frame_len & ~ERROR_FRAME_FLAG
+                        if name_len > ERROR_NAME_MAX:
+                            await self._kill_sidecar()
+                            raise RuntimeError("EMA ses motoru geçersiz kare üretti.")
+                        try:
+                            raw_name = await _read_exactly_or_cancel(
+                                proc.stdout, name_len, cancelled
+                            )
+                        except asyncio.IncompleteReadError as error:
+                            await self._kill_sidecar()
+                            raise RuntimeError(
+                                "EMA ses motoru beklenmedik biçimde kapandı."
+                            ) from error
+                        if raw_name is None:
+                            await self._kill_sidecar()
+                            return
+                        inband_error = raw_name.decode("ascii", "replace") or "Error"
+                        continue
                     if frame_len == 0:
-                        # Önceki stderr hata JSON satırı okuma görevinden işlensin diye kısa ver.
-                        await asyncio.sleep(0.01)
-                        err_name = self._sidecar_errors.pop(req_id, None)
+                        err_name = inband_error
+                        if err_name is None:
+                            # Eski yan süreç hatayı yalnız stderr'e yazar; okuyucuya kısa süre ver.
+                            await asyncio.sleep(0.01)
+                            err_name = self._sidecar_errors.pop(req_id, None)
+                        self._sidecar_errors.pop(req_id, None)
                         completed = True
                         if err_name is not None:
                             raise RuntimeError(f"EMA sesi üretilemedi ({err_name}).")

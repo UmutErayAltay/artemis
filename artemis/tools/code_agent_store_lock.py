@@ -31,13 +31,19 @@ class StoreOwnership:
     def close(self) -> None:
         if self._stream.closed:
             return
-        if os.name == "nt":
-            msvcrt = importlib.import_module("msvcrt")
+        # Kilit bırakma reddedilse de tutamaç kapanır (kapanış kilidi zaten bırakır);
+        # aksi hâlde sızan tutamaç Windows'ta dosyayı kilitli tutar.
+        try:
+            if os.name == "nt":
+                msvcrt = importlib.import_module("msvcrt")
 
-            self._stream.seek(0)
-            msvcrt.locking(self._stream.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            fcntl = importlib.import_module("fcntl")
+                self._stream.seek(0)
+                msvcrt.locking(self._stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl = importlib.import_module("fcntl")
 
-            fcntl.flock(self._stream.fileno(), fcntl.LOCK_UN)
-        self._stream.close()
+                fcntl.flock(self._stream.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        finally:
+            self._stream.close()

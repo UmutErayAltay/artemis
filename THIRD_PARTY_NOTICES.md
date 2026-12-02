@@ -21,6 +21,9 @@ kendi kaynağı <https://github.com/UmutErayAltay/artemis> adresindedir.
   kaynak: <https://code.qt.io/cgit/pyside/pyside-setup.git/>. Kütüphaneler `_internal\PySide6\`
   altında ayrı DLL'lerdir; kullanıcı bunları uyumlu bir sürümle değiştirebilir.
 - **edge-tts 7.3.0** — **LGPL-3.0** (`srt_composer.py` MIT) — kaynak: <https://github.com/rany2/edge-tts>.
+- **PyAV** (`av`, faster-whisper bağımlılığı; Edge sesi ffmpeg yokken bununla çözülür) —
+  **BSD-3-Clause** — kaynak: <https://github.com/PyAV-Org/PyAV>. PyAV tekerleği **FFmpeg**
+  kütüphanelerini ayrı DLL'ler olarak içerir — **LGPL-2.1-or-later** — kaynak: <https://ffmpeg.org/download.html>.
 - **certifi** — **MPL-2.0** ([LICENSES/MPL-2.0.txt](LICENSES/MPL-2.0.txt)) — kaynak:
   <https://github.com/certifi/python-certifi>.
 

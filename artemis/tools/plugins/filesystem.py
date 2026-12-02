@@ -387,7 +387,10 @@ class MoveFiles(BaseTool):
                 if target.exists() or target.is_symlink():
                     rows.append(_row(name, "skipped_exists", "Hedefte aynı ad var; atlandı."))
                     continue
-                move_verified(source, target)
+                moved_result = move_verified(source, target)
+                if not moved_result.success:
+                    rows.append(_row(name, "failed", moved_result.message))
+                    continue
                 rows.append(_row(name, "moved", "Taşındı."))
             except (OSError, ValueError) as error:
                 rows.append(_row(name, "failed", failure(error).message))

@@ -33,7 +33,7 @@ def test_piper_pair_without_pin_does_not_hash(
     onnx.write_bytes(b"x" * 10)
     cfg.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(
-        "artemis.channels.voice.model_health._sha256_file",
+        "artemis.channels.voice.model_inventory._sha256_file",
         lambda _p: (_ for _ in ()).throw(AssertionError("özet hesaplanmamalı")),
     )
     status, integrity, _msg, size = _check_piper_pair(

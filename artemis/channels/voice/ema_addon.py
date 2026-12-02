@@ -81,9 +81,16 @@ def parse_sha256sums(text: str, filename: str) -> str:
     return seen[target]
 
 
+# Yönlendirmeler dahil yalnız bu alan adları (ve alt alanları) indirilir (K9-6).
+_ALLOWED_DOWNLOAD_HOSTS = ("github.com", "githubusercontent.com")
+
+
 def _require_https_request(request: httpx.Request) -> None:
     if request.url.scheme != "https":
         raise ValueError("Yalnız HTTPS adresleri indirilebilir (yönlendirme reddedildi).")
+    host = (request.url.host or "").lower().rstrip(".")
+    if not any(host == h or host.endswith("." + h) for h in _ALLOWED_DOWNLOAD_HOSTS):
+        raise ValueError(f"İndirme bu sunucuya yönlendirilemez: {host}")
 
 
 def _validate_release_url(url: str) -> None:
@@ -400,5 +407,15 @@ def remove_ema_addon(addon_dir: Path | None = None) -> bool:
         raise ValueError("Kök klasör silinemez.")
     if not target_dir.exists():
         return False
-    shutil.rmtree(target_dir)
+    # Önce tek adımda kenara al: yan süreç exe'yi kilitliyse Windows yeniden adlandırmayı
+    # reddeder ve hiçbir dosya silinmez (yarım kaldırma yok, K9-3).
+    trash_dir = Path(tempfile.mkdtemp(dir=target_dir.parent, prefix=f".{target_dir.name}.del-"))
+    trash_dir.rmdir()
+    try:
+        os.replace(target_dir, trash_dir)
+    except PermissionError as error:
+        raise RuntimeError(
+            "EMA ses motoru şu an kullanımda; sesi kapatıp yeniden deneyin."
+        ) from error
+    shutil.rmtree(trash_dir, ignore_errors=True)
     return True

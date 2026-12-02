@@ -354,9 +354,20 @@ async def _build_synthesizer(
             synthesizer = edge_tts
     elif settings.voice.tts_backend == "ema":
         primary_tts = EmaSynthesizer(settings.voice)
-        await _prepare(primary_tts)
+        has_piper_fallback = bool(settings.voice.tts_local_fallback and settings.voice.piper_model)
+        try:
+            await _prepare(primary_tts)
+        except RuntimeError as error:
+            # EMA kaldırıldı/bozuk: yedek Piper varsa ses tamamen kapanmaz (K9-7).
+            if not has_piper_fallback:
+                raise
+            logger.warning("EMA ses motoru hazırlanamadı, Piper'a geçiliyor: %s", error)
+            local_tts = PiperSynthesizer(settings.voice)
+            await _prepare(local_tts)
+            cleanup.push_async_callback(_close_optional, local_tts)
+            return local_tts, local_tts
         cleanup.push_async_callback(_close_optional, primary_tts)
-        if settings.voice.tts_local_fallback and settings.voice.piper_model:
+        if has_piper_fallback:
             local_tts = PiperSynthesizer(settings.voice)
             await _prepare(local_tts)
             cleanup.push_async_callback(_close_optional, local_tts)

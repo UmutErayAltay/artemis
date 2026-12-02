@@ -149,6 +149,8 @@ voice:
   # ve live_transcript_revision dolu olmalı; kurulamazsa transcript'e döner. Tek başına uyandırmaz.
   wake_backend: transcript # transcript | kws
   wake_kws_threshold: 0.2 # Düşük = daha çok yakalar, daha çok yanlış alarm.
+  # piper | edge | cloud | ema. ema: isteğe bağlı yerel Türkçe EMA eklentisi (ADR 0091); Ayarlar >
+  # Ses > Modeller ve ölçüm'den kurulur. Kurulu değilse ve piper_model doluysa Piper'a düşülür.
   tts_backend: piper
   tts_local_fallback: true # Edge hatasında yerel sese dön; false seçili sesi korur.
   piper_model: ../models/tr_TR-dfki-medium.onnx

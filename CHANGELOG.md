@@ -8,6 +8,12 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 - Ses (EMA eklentisi): Paketli Windows kurucusunu büyütmeden yerel Türkçe EMA Lightning ses sentezini kullanabilmek için isteğe bağlı yan süreç eklentisi (`artemis-ema.exe`, CPU-only PyTorch) eklendi; *Ayarlar > Ses > Modeller ve ölçüm* altından GitHub Releases üzerinden `SHA256SUMS.txt` doğrulamasıyla tek tıkla kurulup kaldırılır ve çalışma anında tamamen çevrimdışı (`HF_HUB_OFFLINE=1`) çalışır (`ADR 0091`).
 - Ses (Piper): Kullanıcılar *Modeller ve ölçüm* sekmesinden yerel `.onnx` + `.onnx.json` Piper ses dosyalarını içe aktarabilir veya resmi Piper ses kimliğiyle (ör. `de_DE-thorsten-medium`) yeni sesler indirebilir.
+- Hafif model kipi (ADR 0092): küçük yerel/ücretsiz modeller için niyete göre daraltılmış araç seti, kısa istem, düz metin araç çağrısı onarımı ve iş bitirme denetimi. *Ayarlar*'dan Otomatik/Açık/Kapalı seçilir; silme niyeti yoksa yıkıcı araçlar sunulmaz.
+- Dosya işleri (ADR 0093): `copy_file` ve `move_files` (kalıpla ya da ad listesiyle, en çok 50 dosya) araçları; hedefin üstüne yazmaz, yarım kopya bırakmaz, kök dışına ve symlink'e çıkmaz.
+- Bilgisayar kullanımı: aynı eylemin tekrarı pencere ve öğe bazında ayırt ediliyor; model her eylemden sonra ekrandaki değişikliği görüyor.
+- Hatırlatmalar: bilgisayar uykudan uyanınca bekleyen zamanlanmış işler hemen değerlendiriliyor.
+- Ses (EMA): sentez hatası artık sessizlik yerine hata olarak gösteriliyor; EMA kullanımdayken kaldırma yarım kalmıyor, "kullanımda" uyarısı veriyor; EMA kaldırılmışsa yedek Piper sesiyle devam ediliyor.
+- Ses: ffmpeg yokken Edge sesi PyAV ile çözülüyor; ses listesi uygulama diline göre süzülüyor; koyu tema nötr grafit palete geçti.
 
 ## 0.2.7 (2026-11-26)
 

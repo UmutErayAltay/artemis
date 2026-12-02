@@ -208,7 +208,7 @@ jobs:
       - name: Package EMA sidecar archive
         shell: pwsh
         run: |
-          python -c "import os, pathlib, zipfile; src = pathlib.Path('dist/artemis-ema'); dst = pathlib.Path('dist/installer') / f'Artemis-EMA-{os.environ[\"APP_VERSION\"]}.zip'; dst.parent.mkdir(parents=True, exist_ok=True); zf = zipfile.ZipFile(dst, 'w', compression=zipfile.ZIP_DEFLATED); [zf.write(p, p.relative_to(src).as_posix()) for p in sorted(src.rglob('*')) if p.is_file()]; zf.close()"
+          python scripts/package_ema_addon.py dist/artemis-ema dist/installer $env:APP_VERSION
 
       - name: Generate SHA256SUMS.txt manifest
         shell: pwsh
