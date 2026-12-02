@@ -23,7 +23,7 @@
      - `stderr`: hata durumunda `{"id": n, "error": "<TypeName>"}` JSON satırı ve ardından `stdout`'a 0 uzunluklu bitiş çerçevesi.
    - `EmaSynthesizer` (`artemis/channels/voice/adapters.py`) geliştirme ortamında `ema_lightning` süreç içi içe aktarılabiliyorsa mevcut yolu korur. Aksi hâlde kurulu yan süreç yürütücüsü varsa tembel (lazy) başlayan uzun ömürlü alt süreç olarak çalıştırır (kabuk yok, sabit `argv`, sınırlı `child_environment()`, Windows'ta `CREATE_NO_WINDOW`). İptalde süreç sonlandırılıp sonraki istekte yeniden başlatılır; `close()` önce `quit` gönderir, 2 sn içinde kapanmazsa süreci sonlandırır. İkisi de yoksa kullanıcıyı *Ayarlar > Ses > Modeller ve ölçüm*'e yönlendiren `RuntimeError` fırlatır.
 
-2. **İsteğe bağlı indirme, doğrulama ve atomik kurulum (`artemis/channels/voice/ema_addon.py`, `model_health.py`, `voice_model_manager.py`):**
+2. **İsteğe bağlı indirme, doğrulama ve atomik kurulum (`artemis/channels/voice/ema_addon.py`, `model_health.py`, `artemis/channels/desktop/voice_model_manager.py`):**
    - Konum: Windows'ta `%LOCALAPPDATA%\Artemis\engines\ema\`, Linux/diğerlerinde `~/.local/share/artemis/engines/ema/` (`artemis/config/paths.py`).
    - Kaynak yalnızca sabit kodlu GitHub Releases adresidir: `https://github.com/UmutErayAltay/artemis/releases/download/v<sürüm>/Artemis-EMA-<sürüm>.zip` ve aynı sürümün `SHA256SUMS.txt` dosyası (yapılandırmadan URL alınmaz; yalnızca HTTPS yönlendirmeleri kabul edilir; üst indirme sınırı bu eklenti için 600 MB'tır).
    - Güvenlik sırası: geçici dosyaya indir → `SHA256SUMS.txt` içindeki beklenen SHA-256 özetiyle karşılaştır (eksik satır veya uyuşmazlıkta sil ve reddet) → zip-slip (`..`, mutlak yol, sürücü harfi, sembolik bağlantı) denetimli geçici klasöre aç → atomik yeniden adlandırma ile hedefe yerleştir. Doğrulama tamamlanmadan hiçbir dosya çalıştırılmaz.
@@ -33,7 +33,7 @@
    - Ana paket derlendikten sonra ayrı bir `.venv-ema` sanal ortamında CPU-only PyTorch ve `ema-lightning==1.1.2` ile `packaging/ema_sidecar.spec` derlenir, model dosyaları `hf/` altına indirilir, `smoke_test_ema_sidecar.py` ile canlı PCM üretimi ve `quit` çıkışı sınanır.
    - SignPath gizli anahtarları tanımlıysa `artemis-ema.exe` aynı imzalama adımından geçer; ardından `Artemis-EMA-<sürüm>.zip` paketlenir, SHA-256 özeti `SHA256SUMS.txt`'ye eklenir ve GitHub Release varlığı olarak yüklenir.
 
-4. **Kullanıcı tarafından kurulan Piper sesleri (`model_health.py`, `voice_model_manager.py`):**
+4. **Kullanıcı tarafından kurulan Piper sesleri (`model_health.py`, `artemis/channels/desktop/voice_model_manager.py`):**
    - *Dosyadan Piper sesi ekle…*: Kullanıcının seçtiği `.onnx` dosyası ve yanındaki `.onnx.json` dosyası doğrulanır (JSON sözdizimi ve `audio.sample_rate > 0`), onay olmadan üzerine yazılmaz ve `<config dir>/models/` altına atomik olarak kopyalanır.
    - *Piper ses kimliği ile indir*: `_PIPER_VOICE_RE` desenine uyan resmi herhangi bir Piper ses kimliği (ör. `de_DE-thorsten-medium`) mevcut Hugging Face indiricisiyle doğrulanıp `<config dir>/models/` altına indirilir; eklenen sesler Piper ses listesinde doğrudan görünür.
 

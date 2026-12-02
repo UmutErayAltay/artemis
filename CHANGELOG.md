@@ -8,8 +8,8 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## 0.2.8 (2026-12-02)
 
-- Güvenlik (EMA): eklenti özeti uygulamanın içine gömülü; indirme, kurulum sonrası ve her başlatmada exe doğrulanıyor. Zip üyelerinde alternatif veri akışı, aygıt adı ve sondaki nokta/boşluk reddediliyor.
-- Yayın: imzalı EMA exe'si ve imzalı kurucu, çalıştırılmadan ya da yayımlanmadan önce Authenticode ile doğrulanıyor.
+- Güvenlik (EMA): eklenti özeti uygulamanın içine gömülü; indirme, kurulum sonrası ve her başlatmada exe doğrulanıyor. Exe doğrulaması yan süreç her yeniden başladığında tekrarlanıyor ve paketin tamamı (DLL, `.pyd`, model dosyaları) için gömülü ağaç özeti kurulumda ve başlatmada kontrol ediliyor. Zip üyelerinde alternatif veri akışı, aygıt adı ve sondaki nokta/boşluk reddediliyor.
+- Yayın: SignPath gizli anahtarları tanımlıyken imzalı EMA exe'si ve imzalı kurucu, çalıştırılmadan ya da yayımlanmadan önce Authenticode ile doğrulanıyor; gizli anahtar yoksa kurucu imzasız çıkar (yukarıdaki uyarı geçerli).
 - Ses (EMA): sidecar çökünce hata mesajına son stderr satırı ekleniyor; torch ve EMA model sürümü sabitlendi.
 - Düzeltme: fareyle metin seçimi simgesi çift tıklamada seçili metin yokken artık çıkmıyor (yalnız sürüklemede ya da okunabilen seçimde çıkar).
 - Ses (EMA eklentisi): Paketli Windows kurucusunu büyütmeden yerel Türkçe EMA Lightning ses sentezini kullanabilmek için isteğe bağlı yan süreç eklentisi (`artemis-ema.exe`, CPU-only PyTorch) eklendi; *Ayarlar > Ses > Modeller ve ölçüm* altından GitHub Releases üzerinden `SHA256SUMS.txt` doğrulamasıyla tek tıkla kurulup kaldırılır ve çalışma anında tamamen çevrimdışı (`HF_HUB_OFFLINE=1`) çalışır (`ADR 0091`).

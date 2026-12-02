@@ -413,6 +413,7 @@ def install_ema_addon(
         exe_path = ema_sidecar_executable(staging_dir, windows=windows)
         try:
             ema_pin.verify_ema_executable(exe_path)
+            ema_pin.verify_ema_tree(staging_dir)
         except RuntimeError as exc:
             raise ValueError(str(exc)) from exc
         _swap_directory_atomic(staging_dir, target_dir)

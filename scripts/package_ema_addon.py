@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -34,12 +35,30 @@ def _sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _tree_digest(root: Path) -> str:
+    # ema_pin.tree_digest ile aynı algoritma; betik uygulamayı içe aktarmaz.
+    outer = hashlib.sha256()
+    for rel, path in sorted(
+        (p.relative_to(root).as_posix(), p) for p in root.rglob("*") if p.is_file()
+    ):
+        outer.update(f"{rel}\x00{_sha256(path)}\n".encode())
+    return outer.hexdigest()
+
+
 def write_pin(pin_file: Path, zip_path: Path, exe_path: Path) -> None:
     text = pin_file.read_text(encoding="utf-8")
-    for name, path in (("EMA_ZIP_SHA256", zip_path), ("EMA_EXE_SHA256", exe_path)):
+    # Ağaç özeti kaynak klasörden değil, kullanıcının açacağı zip'ten hesaplanır.
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(zip_path) as zf:
+        zf.extractall(tmp)
+        tree = _tree_digest(Path(tmp))
+    for name, value in (
+        ("EMA_ZIP_SHA256", _sha256(zip_path)),
+        ("EMA_EXE_SHA256", _sha256(exe_path)),
+        ("EMA_TREE_SHA256", tree),
+    ):
         text, count = re.subn(
             rf"^{name}: str \| None = .*$",
-            f'{name}: str | None = "{_sha256(path)}"',
+            f'{name}: str | None = "{value}"',
             text,
             flags=re.MULTILINE,
         )

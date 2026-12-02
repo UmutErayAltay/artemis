@@ -19,6 +19,15 @@ Betik sürümü `pyproject.toml` dosyasından okur, `.venv` içine `pyinstaller=
 - **Dahil edilenler:** `artemis` alt modülleri ve veri dosyaları (ikon, SVG'ler, gömülü ses modelleri), `config\config.example.yaml` ve kurulu olan ses/runtime paketlerinin (`faster_whisper`, `ctranslate2`, `tokenizers`, `huggingface_hub`, `piper`, `onnxruntime`, `_sounddevice_data`, `webrtcvad`, `livekit`, `edge_tts`) veri dosyaları. `bench` paketinden yalnız `bench.model_testi`, `bench.run` ve `bench.bilgisayar_testi` modülleri ile `model_testi.yaml` ve `senaryolar.yaml` girer (Ayarlar > Model testi).
 - **Hariç tutulanlar:** Ağır isteğe bağlı bileşenler (`torch`, `torchaudio`, `ema_lightning`, `playwright`, `pyarrow`, `fastembed`, `sherpa_onnx`) ile test/geliştirme araçları (`tests`, `pytest`, `mypy`, `ruff`). (`packaging\artemis.spec` kuruluysa `faster_whisper`, `ctranslate2`, `tokenizers` ve `huggingface_hub` dosyalarını `collect_all` ile toplar.)
 
+## EMA ses eklentisi paketi
+
+EMA (ADR 0091) kurucuya girmez; ayrı bir onedir paket olarak üretilir:
+
+1. `packaging/ema_sidecar.spec` ile `artemis-ema.exe` (CPU-only PyTorch) derlenir; SignPath ayarlıysa imzalanır ve imza geçerliliği çalıştırılmadan önce `Get-AuthenticodeSignature` ile doğrulanır.
+2. `scripts/package_ema_addon.py` klasörü `Artemis-EMA-<sürüm>.zip` yapar; `--pin` ile zip ve exe özetlerini `artemis/channels/voice/ema_pin.py` içine gömer.
+3. Ana uygulama bundan sonra derlenir; böylece özetler imzalı uygulamanın içindedir. İş akışı gömülü özetleri paketli uygulamada doğrular.
+4. Zip, `SHA256SUMS.txt` içinde kurucuyla birlikte yayımlanır. Uygulama indirirken gömülü özeti, kurulum sonrası ve her başlatmada exe özetini kontrol eder.
+
 ## Kullanıcı verileri ve kaldırma
 
 - Paketli kurulumda yapılandırma ve durum dosyaları `%APPDATA%\Artemis` klasöründe tutulur; ilk açılışta `config.yaml` yoksa paket içindeki örnek dosyadan kopyalanır.
