@@ -400,3 +400,18 @@ async def test_move_files_does_not_descend_into_subdirectories(ctx: ToolContext)
     assert result.success
     assert sorted(p.name for p in (root / "dst").iterdir()) == ["a.txt", "b.txt"]
     assert (root / "src" / "sub" / "deep.txt").read_text(encoding="utf-8") == "derin"
+
+
+async def test_move_files_reports_failed_when_move_verified_declines(
+    ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # move_verified hata fırlatmadan başarısız sonuç dönebilir; satır "moved" yazılmamalı.
+    root = ctx.workspace
+    _seed(root)
+    monkeypatch.setattr(
+        filesystem, "move_verified", lambda _s, _d: ToolResult(message="Hedef klasör yok.")
+    )
+    res = await run(ctx, "move_files", source_dir="src", destination_dir="dst", names=["a.txt"])
+    assert not res.success
+    assert [row["status"] for row in res.data["files"]] == ["failed"]
+    assert (root / "src" / "a.txt").is_file()
