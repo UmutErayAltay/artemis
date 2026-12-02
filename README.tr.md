@@ -8,7 +8,7 @@ araçları paylaşır. Silme ve kapatma gibi riskli adımlar ile dış içerik o
 yan etki ekranda tam argümanlarla onay ister; varsayılan cevap hayırdır.
 
 > **Durum: teknik önizleme.** Çekirdek (güvenlik kapısı, araçlar, ajan döngüsü, UI, ses hattı)
-> testlidir (3.900+ test, Windows ve Ubuntu CI, ADR ile belgelenmiş tasarım, 23 eklentide 71 araç). Windows'ta gerçek cihaz kabulü kısmendir; neyin
+> testlidir (4.300+ test, Windows ve Ubuntu CI, ADR ile belgelenmiş tasarım, 23 eklentide 73 araç). Windows'ta gerçek cihaz kabulü kısmendir; neyin
 > doğrulandığı [Güvenilirlik durumu](docs/RELIABILITY_STATUS.md) tablosundadır. Windows kurucusu
 > [Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasından indirilir ya da kaynaktan
 > derlenir ([Windows paketi](#windows-paketi-ve-ilk-açılış)). Lisans: [Apache-2.0](LICENSE); kurucudaki üçüncü
@@ -52,6 +52,7 @@ Neler var:
   ([ADR 0055](docs/adr/0055-model-kademesi-onbellek-model-testi.md)).
 - **Sağlayıcılar:** OpenRouter, Anthropic, Ollama, OpenAI uyumlu uçlar (Groq, xAI Grok, LM Studio…),
   Claude abonelik CLI'si; sağlayıcı ve model Ayarlar'dan eklenir.
+- **Hafif model kipi ve dosya işleri (`ADR 0092`, `0093`):** Küçük yerel ya da ücretsiz modellere niyete göre daraltılmış araç seti, kısa istem, düz metin araç çağrısı onarımı ve iş bitirme denetimi (yıkıcı araçlar yalnız açık silme niyetinde sunulur); `copy_file` / `move_files` üzerine yazmaz, yarım kopya bırakmaz, çalışma alanı dışına ve symlink'e çıkmaz.
 - **Bağlamsal çalışma profilleri (`ADR 0083`):** Üst çubuktan tek tıkla **Çalışma**, **Oyun**, **Gizli** (yalnız yerel Ollama/Whisper/Piper; bulut önizleme, bilgisayar yakalama ve Telegram tamamen kapalı) ve **Toplantı** geçişi.
 - **Onaylı iki yönlü takvim ve posta (`ADR 0084`):** Salt okunur IMAP/ICS yanında yalnız `CONFIRM_REQUIRED` CalDAV etkinlik ekleme ve SMTP gönderimi.
 - **Proaktif otomasyon, makro ve radyal seçim (`ADR 0062`, `0086`, `0087`, `0089`):** Dosya/uygulama/toplantı/uyanma olay tetikleyicileri, öneri zincirleri, parola alanlarını maskeleyen öğretilebilir makro kaydedici, radyal fare seçim menüsü, grafik MCP Merkezi, Bas-Konuş (`PTT`) + 3 adımlı Mikrofon Sihirbazı, Ses+Görüntü çok modlu akış (`ADR 0085`), Ses Model Sağlık Yöneticisi (`ADR 0088`), 9 sayfalık Ayarlar (4 ses alt sekmesi + canlı bütçe çipi) ve hibrit bilgisayar stratejisti + `hover` (`ADR 0089`).

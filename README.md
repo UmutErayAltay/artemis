@@ -9,11 +9,11 @@
 
 A local-first personal desktop assistant for Windows 11 (Python 3.12 + PySide6; core also runs on Linux).
 Desktop chat, voice pipeline, desktop pet, Telegram channel, and CLI share one provider-agnostic agent loop,
-one **SafetyGate**, and 71 tools across 23 plugins. Risky actions and every side effect requested after reading
+one **SafetyGate**, and 73 tools across 23 plugins. Risky actions and every side effect requested after reading
 external content require explicit on-screen approval with full validated arguments; the default answer is **No**.
 
 > **Status: Technical Preview.** Core logic (safety gate, tools, agent loop, UI, voice pipeline) is backed by
-> 3,900+ automated tests on Windows and Ubuntu CI, strict `mypy`, ADR-documented design, and a 57-scenario fake safety
+> 4,300+ automated tests on Windows and Ubuntu CI, strict `mypy`, ADR-documented design, and a 57-scenario fake safety
 > benchmark. Live physical-device Windows acceptance is tracked in [docs/RELIABILITY_STATUS.md](docs/RELIABILITY_STATUS.md).
 > Pre-built Windows installers are published on [Releases](https://github.com/UmutErayAltay/artemis/releases)
 > (Apache-2.0 core; bundled GPL-3.0 Piper components noted in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
@@ -33,6 +33,7 @@ Screenshots are captured from real Qt windows in **demo mode** using synthetic d
 - **One SafetyGate & Taint Tracking:** Every tool across chat, voice, Telegram, and routines passes through `SafetyGate`. Reading web/email/screen content taints the turn and forces explicit confirmation on outbound/side-effect tools.
 - **UIA & Hybrid Computer Use (`ADR 0039`, `0073`, `0078`, `0089`):** Reads Windows UI Automation controls by name (works with text-only models), falls back to local Windows OCR and screenshots in `hybrid` mode, supports `hover` + a background strategist thinking layer when stalled, blocks destructive UI targets in code even in `auto` mode, and stops immediately on `Esc`.
 - **Voice Pipeline & Model Health (`ADR 0067–0085`, `0088`, `0091`):** Wake word (`"artemis"`), Push-to-Talk hotkey + 3-step Mic Wizard, Silero VAD, Smart Turn end-of-turn detection, local `faster-whisper` STT (TR/EN), optional hybrid cloud STT, Piper / Edge / Cloud / Gemini / optional SHA-256-verified local Turkish EMA add-on TTS with preview, optional DeepFilterNet3 & WebRTC AEC3, voice+vision multimodal screen context, and built-in model health/download manager with SHA-256 verification, local `.onnx` Piper import, and official Piper ID downloads.
+- **Light Model Mode & File Tasks (`ADR 0092`, `0093`):** Small local or free models get an intent-narrowed tool set, a short prompt, plain-text tool-call repair and a completion check (destructive tools are offered only with explicit delete intent); `copy_file` / `move_files` never overwrite, never leave half copies and never escape the workspace or follow symlinks.
 - **Contextual Work Profiles (`ADR 0083`):** One-click switching between **Work**, **Game** (lightweight STT, muted toasts), **Private** (strict local-only Ollama/Whisper/Piper; blocks cloud voice preview, cloud capture, Telegram channel, and `notify_telegram`), and **Meeting** (muted TTS/toasts).
 - **Two-Way Calendar & Mail (`ADR 0084`):** Read-only IMAP/ICS plus strictly `CONFIRM_REQUIRED` CalDAV event creation and SMTP sending.
 - **Proactive Automation & Teachable Macros (`ADR 0058`, `0061`, `0086`, `0087`):** Scheduled routines, file/app/calendar/power-resume event triggers, conditional suggestion chains, and a UIA + natural-language macro recorder that masks password/secret fields.

@@ -288,6 +288,32 @@ Oturum boyutları (tahmini süre, kaynakta yoktur):
 
 ---
 
+## Oturum 7 · Karne 9 yeni özellikleri (ADR 0091–0093) (14 satır, ~60 dk)
+
+Kaynak: Karne 9 (2026-12-02). Bu maddeler otomatik testte geçti, gerçek Windows'ta denenmedi.
+
+### EMA ses eklentisi ve Piper sesleri (ADR 0091)
+- [ ] *Ayarlar > Ses > Modeller ve ölçüm*'de EMA "Kur": indirme ilerliyor, SHA-256 doğrulaması geçiyor, durum "Kurulu".
+- [ ] `tts_backend: ema` ile uzun bir yanıt: ses kesintisiz, ilk ses gecikmesi kabul edilebilir; Görev Yöneticisi'nde tek `artemis-ema.exe`.
+- [ ] Ses kullanılırken EMA "Kaldır": "kullanımda" uyarısı, klasör yerinde ve durum hâlâ "Kurulu"; sesi kapatıp tekrar "Kaldır": tümüyle silinir.
+- [ ] EMA kaldırılmışken `tts_backend: ema` kalırsa ve Piper modeli varsa: Artemis Piper sesiyle konuşur, açılış hata vermez.
+- [ ] Yerel `.onnx` + `.onnx.json` Piper sesini içe aktar: listede görünür, önizleme çalışır; aynı adla ikinci içe aktarma onay ister.
+- [ ] Piper kimliğiyle indirme (ör. `de_DE-thorsten-medium`): iner, listede görünür; uygulama dili Türkçe iken "Tüm dilleri göster" kapalıyken gizlenir.
+- [ ] ffmpeg PATH'te yokken Edge sesi: konuşur (PyAV), takılma yok.
+
+### Hafif model kipi (ADR 0092)
+- [ ] Ollama küçük modelle (ör. qwen3 4B) *Ayarlar*'da hafif kip Otomatik: "rapor.txt'yi oku" tek araçla biter.
+- [ ] "Masaüstündeki txt dosyalarını metin klasörüne taşı, yoksa oluştur": klasör oluşur, dosyalar taşınır, model işi bitirmeden "bitti" demez.
+- [ ] Silme niyeti olmayan istekte (ör. "dosyaları listele") denetim kaydında sunulan araçlar arasında `delete_file` yok.
+
+### Dosya işleri (ADR 0093)
+- [ ] `copy_file`: hedefte aynı ad varsa üzerine yazmaz, mesaj verir; kaynak değişmez.
+- [ ] `move_files` kalıpla 50'den fazla dosyaya eşleşince hiçbirini taşımaz, daraltmayı ister.
+- [ ] Onay penceresinde taşınacak klasör ve kalıp görünür; "Hayır" hiçbir dosyayı taşımaz.
+
+### Uyku
+- [ ] Hatırlatma 2 dk sonraya kurulu iken bilgisayarı uyut, süre geçtikten sonra uyandır: bildirim hemen gelir (grace içinde).
+
 ## Oturum dışı · Karar
 
 - [ ] LinkedIn taslağı (2026-10-23): karar maddesi, cihaz kabulü değil. `W:138`
