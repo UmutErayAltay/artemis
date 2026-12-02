@@ -16,6 +16,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+from artemis.channels.voice import ema_pin
 from artemis.channels.voice.core import PCMChunk
 from artemis.channels.voice.ema_sidecar import ERROR_FRAME_FLAG, ERROR_NAME_MAX
 from artemis.config.paths import ema_sidecar_executable
@@ -88,6 +89,7 @@ class EmaSynthesizer:
             tuple(sidecar_cmd) if sidecar_cmd is not None else None
         )
         self._addon_dir = addon_dir
+        self._exe_verified = False
         self._proc: asyncio.subprocess.Process | None = None
         self._stderr_task: asyncio.Task[None] | None = None
         self._sidecar_errors: dict[int, str] = {}
@@ -105,6 +107,9 @@ class EmaSynthesizer:
             return self._sidecar_cmd
         exe = ema_sidecar_executable(self._addon_dir)
         if exe.is_file():
+            if not self._exe_verified:
+                ema_pin.verify_ema_executable(exe)  # K9-5: kurulumdan sonra değişti mi
+                self._exe_verified = True
             return (str(exe),)
         raise RuntimeError(EMA_NOT_INSTALLED_MSG)
 

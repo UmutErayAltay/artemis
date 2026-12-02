@@ -1,10 +1,15 @@
 """EMA yan süreç klasörünü sürüm adlı zip'e paketler (release iş akışı).
 
-Kullanım: python scripts/package_ema_addon.py <kaynak_klasör> <hedef_klasör> <sürüm>
+Kullanım: python scripts/package_ema_addon.py <kaynak> <hedef> <sürüm> [--pin <ema_pin.py>]
+
+`--pin` verilirse zip ve exe özetleri ana uygulamaya gömülmek üzere `ema_pin.py`'ye yazılır
+(K9-5); bu yüzden iş akışı bu adımı ana PyInstaller paketinden önce koşturur.
 """
 
 from __future__ import annotations
 
+import hashlib
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -24,11 +29,36 @@ def package(src: Path, dst_dir: Path, version: str) -> Path:
     return dst
 
 
+def _sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def write_pin(pin_file: Path, zip_path: Path, exe_path: Path) -> None:
+    text = pin_file.read_text(encoding="utf-8")
+    for name, path in (("EMA_ZIP_SHA256", zip_path), ("EMA_EXE_SHA256", exe_path)):
+        text, count = re.subn(
+            rf"^{name}: str \| None = .*$",
+            f'{name}: str | None = "{_sha256(path)}"',
+            text,
+            flags=re.MULTILINE,
+        )
+        if count != 1:
+            raise ValueError(f"{pin_file} içinde {name} satırı bulunamadı.")
+    pin_file.write_text(text, encoding="utf-8")
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
+    pin: Path | None = None
+    if len(argv) == 5 and argv[3] == "--pin":
+        pin = Path(argv[4])
+    elif len(argv) != 3:
         print(__doc__, file=sys.stderr)
         return 2
-    out = package(Path(argv[0]), Path(argv[1]), argv[2])
+    src = Path(argv[0])
+    out = package(src, Path(argv[1]), argv[2])
+    if pin is not None:
+        write_pin(pin, out, src / "artemis-ema.exe")
     print(out)
     return 0
 

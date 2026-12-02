@@ -9,11 +9,12 @@ from __future__ import annotations
 import os as os  # noqa: F401  (testler `model_health.os.replace` yamalar)
 import shutil
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import httpx as httpx  # noqa: F401  (testler `model_health.httpx` yamalar)
 
-from artemis.channels.voice import silero, stt_catalog
+from artemis.channels.voice import ema_pin, silero, stt_catalog
 from artemis.channels.voice.ema_addon import remove_ema_addon
 from artemis.channels.voice.model_download import (
     MAX_DOWNLOAD_BYTES as MAX_DOWNLOAD_BYTES,
@@ -178,6 +179,14 @@ def verify_voice_model(
         and ema_sidecar_executable(entry.path).is_file()
     ):
         digest = _sha256_file(ema_sidecar_executable(entry.path))
+        pinned = ema_pin.EMA_EXE_SHA256
+        if pinned and digest != pinned.lower():
+            return replace(
+                entry,
+                status="corrupt",
+                integrity="sha256_mismatch",
+                detail=f"SHA-256 uyuşmuyor ({digest[:12]}…); yeniden kurun.",
+            )
         return VoiceModelEntry(
             id=entry.id,
             family=entry.family,
@@ -191,7 +200,11 @@ def verify_voice_model(
             can_download=entry.can_download,
             can_clean=entry.can_clean,
             active=entry.active,
-            detail=f"SHA-256 hesaplandı ({digest[:12]}…).",
+            detail=(
+                f"SHA-256 doğrulandı ({digest[:12]}…)."
+                if pinned
+                else f"SHA-256 hesaplandı ({digest[:12]}…)."
+            ),
             language=entry.language,
         )
     return entry

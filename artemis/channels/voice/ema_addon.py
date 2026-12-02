@@ -16,6 +16,7 @@ from pathlib import Path, PureWindowsPath
 
 import httpx
 
+from artemis.channels.voice import ema_pin
 from artemis.config.paths import ema_addon_dir, ema_sidecar_executable
 from artemis.update_check import current_version
 
@@ -318,6 +319,13 @@ def _swap_directory_atomic(staging_dir: Path, target_dir: Path) -> None:
     shutil.rmtree(backup_dir, ignore_errors=True)
 
 
+def _pinned_zip_sha(asset_name: str) -> str | None:
+    """Gömülü özet yalnız çalışan sürümün kendi eklentisi için geçerlidir (K9-5)."""
+    if not ema_pin.EMA_ZIP_SHA256 or asset_name != ema_release_urls()[0]:
+        return None
+    return ema_pin.EMA_ZIP_SHA256.lower()
+
+
 def install_ema_addon(
     addon_dir: Path | None = None,
     *,
@@ -335,13 +343,16 @@ def install_ema_addon(
         raise ValueError("Kök klasöre eklenti kurulamaz.")
 
     asset_name, zip_url, manifest_url = ema_release_urls(version)
-    manifest_fetcher = url_fetcher or _default_url_fetch
-    manifest_bytes = manifest_fetcher(manifest_url)
-    try:
-        manifest_text = manifest_bytes.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise ValueError("SHA256SUMS.txt UTF-8 olarak okunamadı.") from exc
-    expected_sha = parse_sha256sums(manifest_text, asset_name)
+    expected_sha = _pinned_zip_sha(asset_name)
+    if expected_sha is None:
+        # Kaynaktan çalışma: gömülü özet yok, release manifestine güvenilir.
+        manifest_fetcher = url_fetcher or _default_url_fetch
+        manifest_bytes = manifest_fetcher(manifest_url)
+        try:
+            manifest_text = manifest_bytes.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError("SHA256SUMS.txt UTF-8 olarak okunamadı.") from exc
+        expected_sha = parse_sha256sums(manifest_text, asset_name)
 
     target_dir.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_zip_name = tempfile.mkstemp(
@@ -387,6 +398,11 @@ def install_ema_addon(
             staging_dir.rmdir()
             os.replace(source_root, staging_dir)
 
+        exe_path = ema_sidecar_executable(staging_dir, windows=windows)
+        try:
+            ema_pin.verify_ema_executable(exe_path)
+        except RuntimeError as exc:
+            raise ValueError(str(exc)) from exc
         _swap_directory_atomic(staging_dir, target_dir)
         staging_dir = None
         return ema_sidecar_executable(target_dir, windows=windows)
