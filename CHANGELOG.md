@@ -6,6 +6,12 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+## 0.2.8 (2026-12-02)
+
+- Güvenlik (EMA): eklenti özeti uygulamanın içine gömülü; indirme, kurulum sonrası ve her başlatmada exe doğrulanıyor. Zip üyelerinde alternatif veri akışı, aygıt adı ve sondaki nokta/boşluk reddediliyor.
+- Yayın: imzalı EMA exe'si ve imzalı kurucu, çalıştırılmadan ya da yayımlanmadan önce Authenticode ile doğrulanıyor.
+- Ses (EMA): sidecar çökünce hata mesajına son stderr satırı ekleniyor; torch ve EMA model sürümü sabitlendi.
+- Düzeltme: fareyle metin seçimi simgesi çift tıklamada seçili metin yokken artık çıkmıyor (yalnız sürüklemede ya da okunabilen seçimde çıkar).
 - Ses (EMA eklentisi): Paketli Windows kurucusunu büyütmeden yerel Türkçe EMA Lightning ses sentezini kullanabilmek için isteğe bağlı yan süreç eklentisi (`artemis-ema.exe`, CPU-only PyTorch) eklendi; *Ayarlar > Ses > Modeller ve ölçüm* altından GitHub Releases üzerinden `SHA256SUMS.txt` doğrulamasıyla tek tıkla kurulup kaldırılır ve çalışma anında tamamen çevrimdışı (`HF_HUB_OFFLINE=1`) çalışır (`ADR 0091`).
 - Ses (Piper): Kullanıcılar *Modeller ve ölçüm* sekmesinden yerel `.onnx` + `.onnx.json` Piper ses dosyalarını içe aktarabilir veya resmi Piper ses kimliğiyle (ör. `de_DE-thorsten-medium`) yeni sesler indirebilir.
 - Hafif model kipi (ADR 0092): küçük yerel/ücretsiz modeller için niyete göre daraltılmış araç seti, kısa istem, düz metin araç çağrısı onarımı ve iş bitirme denetimi. *Ayarlar*'dan Otomatik/Açık/Kapalı seçilir; silme niyeti yoksa yıkıcı araçlar sunulmaz.

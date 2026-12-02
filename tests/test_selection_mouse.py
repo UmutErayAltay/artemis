@@ -62,6 +62,18 @@ def test_double_click_selection_triggers_single_click_does_not() -> None:
     assert candidates == [SelectionCandidate(151, 201, 10, pre_text="Merhaba dünya")]
 
 
+def test_double_click_without_selected_text_shows_nothing_but_drag_still_does() -> None:
+    watcher, candidates, _dismisses, _ = _harness(probe_result=(None, False, True))
+    for t in (1.0, 1.25):
+        watcher.step(MouseSnapshot(True, 151, 200, hwnd=10, pid=200, exe_path="app.exe"), t)
+        watcher.step(MouseSnapshot(False, 151, 200, hwnd=10, pid=200, exe_path="app.exe"), t + 0.05)
+    assert candidates == []  # çift tıklama, seçili metin yok
+
+    watcher.step(MouseSnapshot(True, 100, 100, hwnd=10, pid=200, exe_path="app.exe"), 5.0)
+    watcher.step(MouseSnapshot(False, 220, 100, hwnd=10, pid=200, exe_path="app.exe"), 5.3)
+    assert candidates == [SelectionCandidate(220, 100, 10, pre_text=None)]
+
+
 def test_security_exclusions_ignore_own_blocked_password_and_nontext() -> None:
     watcher, candidates, _dismisses, state = _harness()
 
