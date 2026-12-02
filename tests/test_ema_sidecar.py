@@ -334,3 +334,28 @@ def test_is_ema_available_and_missing_error_message(
     exe.write_bytes(b"stub")
     assert is_ema_available(tmp_path)
     synth.prepare()
+
+
+async def test_sidecar_crash_reports_last_stderr_line(tmp_path: Path) -> None:
+    # Yan süreç stderr'a hata yazıp çökse, hata mesajı RuntimeError'a dahil olmalı.
+    crash_script = tmp_path / "crash_sidecar.py"
+    crash_script.write_text(
+        "import sys\n"
+        "sys.stdin.readline()\n"
+        'sys.stderr.write("Traceback boom: CUDA out of memory\\n")\n'
+        "sys.stderr.flush()\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    synth = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(crash_script)),
+    )
+    try:
+        with pytest.raises(RuntimeError, match="CUDA out of memory"):
+            await asyncio.wait_for(
+                _collect_chunks(synth, "Merhaba"),
+                timeout=10.0,
+            )
+    finally:
+        await asyncio.wait_for(synth.close(), timeout=5.0)
