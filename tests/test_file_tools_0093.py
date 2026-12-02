@@ -338,7 +338,8 @@ async def test_move_files_rejects_symlink_destination_dir_and_broken_symlink_tar
     )
     assert not partial.success and partial.status == "partial"
     status = {row["name"]: row["status"] for row in partial.data["files"]}
-    assert status == {"a.txt": "skipped_exists", "b.txt": "moved"}
+    # Symlink hedef `safe_join(allow_symlinks=False)` ile reddedilir: atlanmaz, başarısız sayılır.
+    assert status == {"a.txt": "failed", "b.txt": "moved"}
     assert (root / "dst" / "a.txt").is_symlink()
     assert (root / "src" / "a.txt").read_text(encoding="utf-8") == "a.txt"
 
