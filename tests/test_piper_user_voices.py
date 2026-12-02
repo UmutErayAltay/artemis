@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from artemis.channels.desktop import voice_preview
 from artemis.channels.voice import silero
 from artemis.channels.voice.model_health import (
     download_piper_voice_by_id,
@@ -18,6 +17,16 @@ from artemis.channels.voice.model_health import (
 )
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+try:  # `checks` işinde PySide6 yok; keşif doğrulaması yalnız masaüstü işinde koşar
+    from artemis.channels.desktop import voice_preview
+except ImportError:
+    voice_preview = None
+
+
+def _assert_discovered(cfg: Path, name: str) -> None:
+    if voice_preview is not None:
+        assert name in voice_preview.discover_piper_voices(cfg)
 
 
 def _write_config(tmp_path: Path) -> Path:
@@ -59,7 +68,7 @@ def test_import_piper_voice_copies_pair_and_appears_in_discovery(tmp_path: Path)
     assert (models_dir / "fr_FR-siwis-medium.onnx").read_bytes() == b"onnx-data"
     json_text = (models_dir / "fr_FR-siwis-medium.onnx.json").read_text(encoding="utf-8")
     assert json.loads(json_text) == {"audio": {"sample_rate": 22050}}
-    assert "fr_FR-siwis-medium" in voice_preview.discover_piper_voices(cfg)
+    _assert_discovered(cfg, "fr_FR-siwis-medium")
 
 
 def test_import_piper_voice_rejects_missing_json(tmp_path: Path) -> None:
@@ -160,7 +169,7 @@ def test_download_piper_voice_by_id_validation_and_urls(tmp_path: Path) -> None:
     assert seen_urls == [expected_onnx, expected_json]
     assert entry.id == "piper:de_DE-thorsten-medium"
     assert entry.status == "ok"
-    assert "de_DE-thorsten-medium" in voice_preview.discover_piper_voices(cfg)
+    _assert_discovered(cfg, "de_DE-thorsten-medium")
 
 
 def test_widget_import_and_id_download_updates_settings_piper_combo(
