@@ -384,3 +384,29 @@ def test_widget_ema_install_and_remove_buttons(tmp_path: Path) -> None:
         widget.finish()
         widget.deleteLater()
         app.processEvents()
+
+
+def test_remove_ema_addon_locked_exe_leaves_install_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # K9-3: çalışan yan süreç exe'yi kilitlediğinde yarım silme olmaz, açık hata döner.
+    from artemis.channels.voice import ema_addon
+
+    addon = tmp_path / "ema"
+    (addon / "_internal").mkdir(parents=True)
+    (addon / "artemis-ema.exe").write_bytes(b"MZ")
+    (addon / "_internal" / "torch.dll").write_bytes(b"x")
+
+    def locked(src: object, dst: object) -> None:
+        raise PermissionError(32, "kullanımda")
+
+    monkeypatch.setattr(ema_addon.os, "replace", locked)
+    with pytest.raises(RuntimeError, match="kullanımda"):
+        ema_addon.remove_ema_addon(addon_dir=addon)
+    assert (addon / "artemis-ema.exe").is_file()
+    assert (addon / "_internal" / "torch.dll").is_file()
+    assert [p.name for p in tmp_path.iterdir()] == ["ema"]
+
+    monkeypatch.undo()
+    assert ema_addon.remove_ema_addon(addon_dir=addon) is True
+    assert list(tmp_path.iterdir()) == []
