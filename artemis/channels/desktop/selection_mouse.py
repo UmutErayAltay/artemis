@@ -257,7 +257,9 @@ class SelectionMouseWatcher:
             self._on_candidate(
                 SelectionCandidate(snap.x, snap.y, snap.hwnd, pre_text=text)
             )
-        elif is_text_like:
+        elif is_text_like and is_drag:
+            # Metin okunamadıysa yalnız sürükleme güvenlidir; çift tıklama boş alanda ya da
+            # düğmede de olur ve seçim yokken simge çıkarırdı.
             self._on_candidate(
                 SelectionCandidate(snap.x, snap.y, snap.hwnd, pre_text=None)
             )
