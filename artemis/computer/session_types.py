@@ -152,7 +152,7 @@ def _signature(
             element_tag,
         )
     if action.type == "type":
-        return ("type", action.screen, hwnd, hash(action.text))
+        return ("type", action.screen, hwnd, hash(action.text), action.clear)
     if action.type == "key":
         keys = parse_keys(action.keys or "")
         # Ok/Tab gibi yürüyüş tuşları (video sarma, form gezinme) yasal olarak art arda basılır.

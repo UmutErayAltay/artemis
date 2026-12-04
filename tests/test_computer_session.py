@@ -1673,3 +1673,32 @@ async def test_approved_click_executes_when_same_window_rect_unchanged() -> None
     assert result.reason == "done"
     assert env.backend.calls == [("click", 2, 1, "left", False)]
     assert env.audit.named("computer_blocked") == []
+
+
+async def test_type_clear_selects_deletes_then_types() -> None:
+    env = Env(act(type="type", text="yeni", clear=True), DONE, YES)
+    assert (await env.run()).reason == "done"
+    assert env.backend.calls == [
+        ("keys", ("ctrl", "a")), ("keys", ("backspace",)), ("type", "yeni")
+    ]
+    step = env.audit.named("computer_step")[0]
+    assert step["clear"] is True and "yeni" not in json.dumps(step)
+
+
+async def test_type_clear_stops_before_backspace_when_esc_pressed() -> None:
+    env = Env(act(type="type", text="yeni", clear=True), DONE, YES)
+    original = env.backend.press_keys
+
+    def press_then_esc(keys: tuple[str, ...]) -> None:
+        original(keys)
+        env.stop.set()  # ctrl+a'dan hemen sonra Esc
+
+    env.backend.press_keys = press_then_esc  # type: ignore[method-assign]
+    assert (await env.run()).reason == "stopped"
+    assert env.backend.calls == [("keys", ("ctrl", "a"))]
+
+
+async def test_type_without_clear_keeps_appending_behaviour() -> None:
+    env = Env(act(type="type", text="yeni"), DONE, YES)
+    await env.run()
+    assert env.backend.calls == [("type", "yeni")]

@@ -81,6 +81,9 @@ class Action(BaseModel):
     button: Literal["left", "right", "middle"] = "left"
     double: bool = False
     text: str | None = None
+    # Yalnız type: yazmadan önce odaktaki alanı ctrl+a + backspace ile boşaltır. Ayrı dört adım
+    # küçük modellerde kırılgandı (ctrl+a görünür değişim üretmiyor, eski metne ekleniyordu).
+    clear: bool = False
     keys: str | None = None
     repeat: int = Field(default=1, ge=1, le=20)
     dy: int | None = None
@@ -167,6 +170,8 @@ class Action(BaseModel):
             raise ValueError("Repeat yalnız key eyleminde kullanılabilir.")
         if self.ratio is not None and self.type != "click_element":
             raise ValueError("Ratio yalnız click_element eyleminde kullanılabilir.")
+        if self.clear and self.type != "type":
+            raise ValueError("Clear yalnız type eyleminde kullanılabilir.")
 
         return self
 
@@ -439,6 +444,8 @@ Required fields by action type:
   "screen" default 1). Moves the mouse cursor without clicking to reveal auto-hidden video
   controls, menus, or tooltips without pausing playback.
 - "type": text is required, 1-500 characters, and must not contain a newline.
+  Optional "clear": true replaces the focused field's old value (select all + delete, then
+  type); use it to change an already filled text box instead of ctrl+a/backspace steps.
 - "key": keys is required and must be a valid combination such as "ctrl+l". Optional "repeat"
   (1-20, default 1) presses a single navigation/media key multiple times in one step. Never
   send "escape" — it stops the session; use "f" or click "Exit Fullscreen" to leave fullscreen.
@@ -557,6 +564,8 @@ Required fields by action type:
   use "ratio" for sliders and video seek bars (e.g. target_seconds / total_seconds). Optional
   "button" is "left", "right", or "middle", and optional "double" is a boolean.
 - "type": text is required, 1-500 characters, and must not contain a newline.
+  Optional "clear": true replaces the focused field's old value (select all + delete, then
+  type); use it to change an already filled text box instead of ctrl+a/backspace steps.
 - "key": keys is required and must be a valid combination such as "ctrl+l". Optional "repeat"
   (1-20, default 1) presses a single navigation/media key multiple times in one step. Never
   send "escape" — it stops the session; use "f" or click "Exit Fullscreen" to leave fullscreen.

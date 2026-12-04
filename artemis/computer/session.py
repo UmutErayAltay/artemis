@@ -824,6 +824,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             keys=action.keys,
             # Yazılan metin parola olabilir: yalnız uzunluk loglanır.
             text_length=len(action.text or "") if action.type == "type" else None,
+            clear=action.clear if action.type == "type" else None,
             reason=masked_reason,
             sensitive=sensitive,
             approved=approved,

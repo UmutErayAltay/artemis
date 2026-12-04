@@ -238,6 +238,15 @@ def make_observation_snapshot(
     )
 
 
+def _is_select_all(action: Action) -> bool:
+    if action.type != "key":
+        return False
+    try:
+        return set(parse_keys(action.keys or "")) == {"ctrl", "a"}
+    except ValueError:
+        return False
+
+
 def _is_scroll_action(action: Action) -> bool:
     if action.type == "scroll":
         return True
@@ -327,6 +336,14 @@ def summarize_observation_change(
         if new_interactive:
             parts.append("Görünür öğeler: " + ", ".join(new_interactive[:5]) + ".")
         return _OBS_PREFIX + " ".join(parts)
+
+    if _is_select_all(last_action):
+        # Seçim UIA değerini değiştirmez; "değişmedi" notu küçük modellere ctrl+a'yı tekrarlatıp
+        # tekrar engeline takıyordu.
+        return (
+            _OBS_PREFIX + "ctrl+a gönderildi; odaklı alandaki metin seçildi, şimdi backspace "
+            "veya doğrudan yazma ile değiştirilebilir (ctrl+a'yı tekrarlama)."
+        )
 
     if _is_scroll_action(last_action):
         if elements_changed:
@@ -737,7 +754,8 @@ def describe_action(action: Action) -> str:
     if action.type == "click_element":
         return f"öğe {action.element}"
     if action.type == "type":
-        return f"{len(action.text or '')} karakter"
+        suffix = " (alan temizlenerek)" if action.clear else ""
+        return f"{len(action.text or '')} karakter{suffix}"
     if action.type == "key":
         keys = action.keys or ""
         return f"{keys} x{action.repeat}" if action.repeat > 1 else keys

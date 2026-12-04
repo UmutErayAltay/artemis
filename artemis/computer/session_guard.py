@@ -370,6 +370,13 @@ class InputGuardMixin(SessionCore):
                         why.append(reason)
                     return reason is None
 
+                if action.clear:
+                    # Temizleme yazımın parçasıdır: her tuştan önce aynı iptal/süre/hedef denetimi.
+                    for combo in (("ctrl", "a"), ("backspace",)):
+                        reason = check()
+                        if reason:
+                            return reason, 0
+                        backend.press_keys(combo)
                 typed = backend.type_text(action.text or "", should_continue)
                 return (why[0] if why else "sent"), typed
             elif action.type == "key":

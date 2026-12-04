@@ -10,6 +10,7 @@ from artemis.computer.actions import (
     MODIFIERS,
     NAMED_KEYS,
     SYSTEM_PROMPT,
+    SYSTEM_PROMPT_UIA,
     Action,
     is_sensitive,
     key_block_reason,
@@ -481,3 +482,10 @@ def test_media_keys_and_aliases_resolve_to_vk_codes() -> None:
     ):
         assert parse_keys(name) == (name,)
         assert name in _VK
+
+def test_type_clear_is_optional_and_only_for_type() -> None:
+    assert parse_action('{"type": "type", "text": "a", "reason": "r"}').clear is False
+    assert parse_action('{"type": "type", "text": "a", "clear": true, "reason": "r"}').clear
+    with pytest.raises(ValueError):
+        parse_action('{"type": "key", "keys": "enter", "clear": true, "reason": "r"}')
+    assert '"clear": true' in SYSTEM_PROMPT and '"clear": true' in SYSTEM_PROMPT_UIA
