@@ -679,12 +679,12 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             if stale:
                 return stale
         try:
-            outcome, typed = await self._execute(action, point, limit, target_id)
+            outcome, typed, cleared = await self._execute(action, point, limit, target_id)
         except (OSError, RuntimeError) as error:
             return self._result("error", f"Eylem uygulanamadı: {error}")
         issue_key = self._action_signature(action, point, layout) or (action.type,)
         if outcome != "sent":
-            return self._input_failed(action, issue_key, outcome, typed, turn_id)
+            return self._input_failed(action, issue_key, outcome, typed, turn_id, cleared)
 
         self._os_issues.pop(issue_key, None)
         if action.type == "type":
@@ -760,6 +760,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         outcome: str,
         typed: int,
         turn_id: str,
+        cleared: bool = False,
     ) -> SessionResult | str:
         """Girdi gönderilemediğinde OS kanıtını kaydeder; engel nedeni ya da oturum sonucu döner."""
         if outcome == "unsupported":
@@ -770,17 +771,19 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             + (f", {typed} karakter yazıldı" if typed else "")
         )
         stopped: Reason = "stopped" if outcome == "stopped" else "timeout"
-        if typed:
-            # Yarım yazım başarı değildir ve gönderilen girdi geri alınmış sayılmaz.
+        if typed or cleared:
+            # Yarım yazım başarı değildir ve gönderilen girdi geri alınmış sayılmaz. `clear` ile
+            # boşaltılan alanın eski değeri de geri yüklenmez: hiç karakter gitmese bile söylenir.
             total = len(action.text or "")
             self._audit.emit(
                 "computer_input_partial", turn_id=turn_id, action=action.type,
-                sent=typed, total=total, reason=outcome,
+                sent=typed, total=total, reason=outcome, cleared=cleared,
             )
+            cleared_note = " Alan önce boşaltıldı; eski değer geri yüklenmedi." if cleared else ""
             return self._result(
                 "blocked" if outcome == "target" else stopped,
                 f"Yazım yarıda kesildi ({outcome}): {total} karakterin {typed} tanesi "
-                "gönderildi; gönderilen kısım geri alınmadı.",
+                "gönderildi; gönderilen kısım geri alınmadı." + cleared_note,
             )
         if outcome == "target":
             return _Stale("Hedef pencere girdi gönderilmeden hemen önce değişti")

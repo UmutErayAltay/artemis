@@ -1702,3 +1702,19 @@ async def test_type_without_clear_keeps_appending_behaviour() -> None:
     env = Env(act(type="type", text="yeni"), DONE, YES)
     await env.run()
     assert env.backend.calls == [("type", "yeni")]
+
+
+async def test_type_clear_stopped_after_backspace_reports_emptied_field() -> None:
+    env = Env(act(type="type", text="yeni", clear=True), DONE, YES)
+    original = env.backend.press_keys
+
+    def press(keys: tuple[str, ...]) -> None:
+        original(keys)
+        if keys == ("backspace",):
+            env.stop.set()  # alan boşaldıktan sonra, ilk karakterden önce Esc
+
+    env.backend.press_keys = press  # type: ignore[method-assign]
+    result = await env.run()
+    assert result.reason == "stopped" and "eski değer geri yüklenmedi" in result.summary
+    partial = env.audit.named("computer_input_partial")
+    assert len(partial) == 1 and partial[0]["cleared"] is True and partial[0]["sent"] == 0
