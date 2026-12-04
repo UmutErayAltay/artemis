@@ -856,6 +856,7 @@ async def test_verify_evidence_masks_screen_secrets_in_result_and_audit() -> Non
 
 async def test_verification_uses_fresh_screenshot_and_verify_prompt() -> None:
     env = Env(DONE, NO)
+    env.config = env.config.model_copy(update={"verify_retry": False})
     result = await env.run("hedef X")
     assert env.backend.captures == 2  # eylem için bir, done'dan SONRA doğrulama için bir taze
     assert result.verified is False and result.evidence.startswith("Hedef ekranda görünmüyor.")
@@ -1211,7 +1212,10 @@ async def test_focus_change_during_typing_keeps_rest_out_of_other_window() -> No
 def _typing_env(uia: bool | None, verdict: str = YES, backend: FakeBackend | None = None) -> Env:
     backend = backend or FakeBackend()
     backend.uia = uia
-    return Env(act(type="type", text=TYPED_TEXT), DONE, verdict, backend=backend)
+    env = Env(act(type="type", text=TYPED_TEXT), DONE, verdict, backend=backend)
+    # Bu testler doğrulama kararını sınar; düzeltme turu ayrı dosyada.
+    env.config = env.config.model_copy(update={"verify_retry": False})
+    return env
 
 
 async def test_os_uia_true_and_model_yes_is_ok() -> None:
