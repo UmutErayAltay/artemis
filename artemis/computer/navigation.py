@@ -333,10 +333,14 @@ def toggle_states(elements: Sequence[UiElement]) -> dict[str, str]:
     taklit edilemez; adın sonundaki gerçek durum eki yalnız anahtar için kırpılır.
     """
     states: dict[str, str] = {}
+    ambiguous: set[str] = set()
     for item in elements:
         if item.toggle:
-            states[item.name.removesuffix(f" ({item.toggle})")] = item.toggle
-    return states
+            name = item.name.removesuffix(f" ({item.toggle})")
+            if name in states:
+                ambiguous.add(name)  # aynı adlı iki kutu: hangisinin değiştiği belirsiz
+            states[name] = item.toggle
+    return {name: state for name, state in states.items() if name not in ambiguous}
 
 
 def describe_toggle_changes(first: Mapping[str, str], last: Mapping[str, str]) -> str:

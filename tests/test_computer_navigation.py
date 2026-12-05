@@ -480,4 +480,5 @@ def test_toggle_changes_name_the_flipped_checkbox() -> None:
     spoof = UiElement(2, "CheckBox", "Anlık (işaretsiz)", (0, 0, 90, 20), True, False)
     assert toggle_states([spoof]) == {}  # durum addan değil UIA alanından
     assert toggle_states([box("Sessiz (işaretli)", "Button")]) == {"Sessiz": "işaretli"}
+    assert toggle_states([box("Etkin (işaretli)"), box("Etkin (işaretsiz)")]) == {}
     assert toggle_states([box("X (işaretli) (işaretsiz)")]) == {"X (işaretli)": "işaretsiz"}
