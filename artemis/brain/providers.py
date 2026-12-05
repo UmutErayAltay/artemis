@@ -314,6 +314,8 @@ def _classify_media_rejection(
     """Ham HTTP gövdesini sızdırmadan yalnızca açık medya reddini sınıflandırır."""
     if response.status_code not in _MEDIA_REJECT_STATUS_CODES:
         return None
+    if response.status_code == 500:
+        return _ollama_image_rejection(response)
     try:
         raw_text = response.text[:4096]
     except httpx.HTTPError:
@@ -346,12 +348,25 @@ def _classify_media_rejection(
         return "image"
     if has_audio:
         return "audio"
-    if response.status_code == 500:  # genel sunucu hatası medya reddi sayılmaz
-        return None
     if any(phrase in haystack for phrase in _GENERIC_REJECTION_PHRASES):
         return "unknown"
     if response.status_code == 415 and any(kw in haystack for kw in _HTTP_415_MEDIA_KEYWORDS):
         return "unknown"
+    return None
+
+
+def _ollama_image_rejection(response: httpx.Response) -> Literal["image"] | None:
+    """Ollama 0.40+ metin modeline görüntü gelince 500 döner. Ham gövde isteği yansıtabilir:
+    yalnız ayrıştırılmış `error` alanında tam ifade aranır; ses reddi 500'den çıkarılmaz."""
+    try:
+        parsed = json.loads(response.text[:4096])
+    except (json.JSONDecodeError, ValueError, httpx.HTTPError):
+        return None
+    error = parsed.get("error") if isinstance(parsed, dict) else None
+    if isinstance(error, dict):
+        error = error.get("message")
+    if isinstance(error, str) and error.lower().startswith("image input is not supported"):
+        return "image"
     return None
 
 
