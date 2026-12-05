@@ -252,7 +252,7 @@ async def test_happy_path_is_verified_on_screen(tmp_path: Path) -> None:
 
 
 async def test_unverified_done_stays_sent(tmp_path: Path) -> None:
-    for replies in ((click(), DONE, NO), (click(), DONE, "sacma", "sacma")):
+    for replies in ((click(), DONE, NO, DONE, NO), (click(), DONE, "sacma", "sacma")):
         gate, context, *_ = env(tmp_path, replies=replies)
         result = await gate.dispatch(CALL, context, TurnState(), lambda *_: True)
         assert result.status == "sent" and result.success is False

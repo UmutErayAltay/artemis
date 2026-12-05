@@ -741,6 +741,9 @@ class ComputerUseConfig(BaseModel):
     observation: Literal["screen", "uia", "both", "hybrid"] = "uia"
     # Kotaya takılan görsel model için sırayla denenecek diğer görüntü kabul eden modeller.
     fallback_models: tuple[str, ...] = ()
+    # Doğrulama başarısız olunca modele kanıtı verip bir düzeltme turu açar; bench
+    # karşılaştırması için kapatılabilir.
+    verify_retry: bool = True
 
 
 _HOTKEY_MODIFIERS = frozenset({"alt", "ctrl", "shift", "win"})
