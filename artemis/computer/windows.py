@@ -857,6 +857,9 @@ class UiElement:
     rect: tuple[int, int, int, int]  # x, y, width, height in virtual-desktop pixels
     interactive: bool  # Invoke / Value / Toggle pattern available
     focused: bool
+    # TogglePattern durumu ("işaretli"/"işaretsiz"); adda da son ek olarak görünür. Ayrı alan:
+    # doğrulama farkı ekrandaki (saldırgan yazabilir) addan değil UIA'nın kendisinden okunur.
+    toggle: str | None = None
 
 
 # Ön plan penceresinin erişilebilirlik ağacını tek geçişte (CacheRequest + genişlik öncelikli)
@@ -1037,6 +1040,7 @@ def ui_elements(
                 rect=(rect[0], rect[1], w, h),
                 interactive=interactive,
                 focused=focused,
+                toggle=state,
             )
         )
     return result

@@ -326,22 +326,16 @@ def build_goal_context(
     return "\n".join(lines)
 
 
-_TOGGLE_NAME = re.compile(r"^(.*) \((işaretli|işaretsiz)\)$")
-
-
 def toggle_states(elements: Sequence[UiElement]) -> dict[str, str]:
-    """CheckBox adındaki "(işaretli)/(işaretsiz)" son ekinden onay kutusu durumlarını çıkarır.
+    """UIA'nın bildirdiği aç/kapa durumları (`UiElement.toggle`), tür ne olursa olsun.
 
-    Yalnız CheckBox: başka bir öğe (ör. Text) adına bu eki yazarak fark satırını taklit edemez.
-    Gerçek kutunun adındaki sahte ek zararsız: gerçek durum her zaman en sondadır.
+    Durum addan ayrıştırılmaz: ekrandaki bir öğe adına "(işaretli)" yazarak fark satırı
+    taklit edilemez; adın sonundaki gerçek durum eki yalnız anahtar için kırpılır.
     """
     states: dict[str, str] = {}
     for item in elements:
-        if item.kind != "CheckBox":
-            continue
-        match = _TOGGLE_NAME.match(item.name)
-        if match:
-            states[match.group(1)] = match.group(2)
+        if item.toggle:
+            states[item.name.removesuffix(f" ({item.toggle})")] = item.toggle
     return states
 
 

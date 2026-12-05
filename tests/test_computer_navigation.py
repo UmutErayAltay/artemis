@@ -466,8 +466,9 @@ async def test_window_title_secrets_are_masked_everywhere_and_element_names_stay
 
 
 def test_toggle_changes_name_the_flipped_checkbox() -> None:
-    def box(name: str) -> UiElement:
-        return UiElement(1, "CheckBox", name, (0, 0, 90, 20), True, False)
+    def box(name: str, kind: str = "CheckBox") -> UiElement:
+        state = name.rsplit("(", 1)[-1].rstrip(")") if name.endswith(")") else None
+        return UiElement(1, kind, name, (0, 0, 90, 20), True, False, state)
 
     first = toggle_states([box("E-posta (işaretli)"), box("Anlık (işaretli)"), box("Kaydet")])
     assert first == {"E-posta": "işaretli", "Anlık": "işaretli"}
@@ -476,6 +477,7 @@ def test_toggle_changes_name_the_flipped_checkbox() -> None:
     assert "E-posta: işaretli → işaretsiz" in text and "Anlık: işaretli → işaretsiz" in text
     assert "hiçbirinin" in describe_toggle_changes(first, first)
     assert describe_toggle_changes({}, last) == ""
-    spoof = UiElement(2, "Text", "Anlık (işaretsiz)", (0, 0, 90, 20), False, False)
-    assert toggle_states([spoof]) == {}
+    spoof = UiElement(2, "CheckBox", "Anlık (işaretsiz)", (0, 0, 90, 20), True, False)
+    assert toggle_states([spoof]) == {}  # durum addan değil UIA alanından
+    assert toggle_states([box("Sessiz (işaretli)", "Button")]) == {"Sessiz": "işaretli"}
     assert toggle_states([box("X (işaretli) (işaretsiz)")]) == {"X (işaretli)": "işaretsiz"}

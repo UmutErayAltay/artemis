@@ -449,11 +449,12 @@ class SimBackend:
                 w = min(w, WIDTH - x)
                 h = min(h, HEIGHT - y)
                 name = element.label
+                toggle = None
                 if element.kind == "field" and element.key in self.app.values:
                     name = f"{name}: {self.app.values[element.key]}"
                 elif element.kind == "checkbox":
-                    state = "işaretli" if self.app.values.get(element.key) else "işaretsiz"
-                    name = f"{name} ({state})"
+                    toggle = "işaretli" if self.app.values.get(element.key) else "işaretsiz"
+                    name = f"{name} ({toggle})"
                 elif element.kind == "item" and self.app.selected == element.key:
                     name = f"{name} (seçili)"
                 elif element.kind == "tab" and element.on_click == f"goto:{self.app.page}":
@@ -468,6 +469,7 @@ class SimBackend:
                     rect=(x, y, w, h),
                     interactive=element.kind != "text",
                     focused=focused,
+                    toggle=toggle,
                 ))
             if self.app.message:
                 wl, wt, wr, wb = self.app.window_rect_for(hwnd)

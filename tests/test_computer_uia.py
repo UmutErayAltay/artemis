@@ -413,6 +413,7 @@ def test_windows_ui_elements_parses_truncates_and_uses_env_not_argv(
     items = windows.ui_elements(123456, timeout=3.0, runner=runner, max_items=50)
     assert [e.id for e in items] == [1, 2, 3, 4, 5]
     assert [e.name for e in items[2:]] == ["E-posta (işaretli)", "Anlık (işaretsiz)", "Belirsiz"]
+    assert [e.toggle for e in items[2:]] == ["işaretli", "işaretsiz", None]
     assert items[0] == UiElement(
         id=1, kind="Button", name="Tamam", rect=(10, 20, 30, 40), interactive=True, focused=False
     )
