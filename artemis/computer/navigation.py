@@ -330,9 +330,15 @@ _TOGGLE_NAME = re.compile(r"^(.*) \((işaretli|işaretsiz)\)$")
 
 
 def toggle_states(elements: Sequence[UiElement]) -> dict[str, str]:
-    """Öğe adındaki "(işaretli)/(işaretsiz)" son ekinden onay kutusu durumlarını çıkarır."""
+    """CheckBox adındaki "(işaretli)/(işaretsiz)" son ekinden onay kutusu durumlarını çıkarır.
+
+    Yalnız CheckBox: başka bir öğe (ör. Text) adına bu eki yazarak fark satırını taklit edemez.
+    Gerçek kutunun adındaki sahte ek zararsız: gerçek durum her zaman en sondadır.
+    """
     states: dict[str, str] = {}
     for item in elements:
+        if item.kind != "CheckBox":
+            continue
         match = _TOGGLE_NAME.match(item.name)
         if match:
             states[match.group(1)] = match.group(2)

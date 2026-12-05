@@ -476,3 +476,6 @@ def test_toggle_changes_name_the_flipped_checkbox() -> None:
     assert "E-posta: işaretli → işaretsiz" in text and "Anlık: işaretli → işaretsiz" in text
     assert "hiçbirinin" in describe_toggle_changes(first, first)
     assert describe_toggle_changes({}, last) == ""
+    spoof = UiElement(2, "Text", "Anlık (işaretsiz)", (0, 0, 90, 20), False, False)
+    assert toggle_states([spoof]) == {}
+    assert toggle_states([box("X (işaretli) (işaretsiz)")]) == {"X (işaretli)": "işaretsiz"}
