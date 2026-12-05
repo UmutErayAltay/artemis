@@ -275,7 +275,8 @@ async def _post(
     return _object(value)
 
 
-_MEDIA_REJECT_STATUS_CODES = frozenset({400, 415, 422})
+# 500: Ollama 0.40+ (llama-server) metin modeline görüntü gelince 500 döner; yalnız açık ifadeyle.
+_MEDIA_REJECT_STATUS_CODES = frozenset({400, 415, 422, 500})
 _IMAGE_REJECTION_PHRASES = (
     "image_url",
     "image input",
@@ -345,6 +346,8 @@ def _classify_media_rejection(
         return "image"
     if has_audio:
         return "audio"
+    if response.status_code == 500:  # genel sunucu hatası medya reddi sayılmaz
+        return None
     if any(phrase in haystack for phrase in _GENERIC_REJECTION_PHRASES):
         return "unknown"
     if response.status_code == 415 and any(kw in haystack for kw in _HTTP_415_MEDIA_KEYWORDS):
@@ -384,6 +387,14 @@ async def _post_lines(
 
 
 def _check_status(response: httpx.Response) -> None:
+    # Medya reddi önce: Ollama bunu 500 ile döner, genel sunucu hatası sanılmasın.
+    if response.status_code in _MEDIA_REJECT_STATUS_CODES:
+        kind = _classify_media_rejection(response)
+        if kind is not None:
+            raise MediaRejectedError(
+                f"Sağlayıcı medya girdisini kabul etmedi (HTTP {response.status_code}).",
+                media_kind=kind,
+            )
     if response.status_code >= 500:
         raise RetryableProviderError(
             f"Sağlayıcı sunucu hatası verdi (HTTP {response.status_code})."
@@ -401,13 +412,6 @@ def _check_status(response: httpx.Response) -> None:
         raise ProviderError(
             "Sağlayıcı adresi veya model bulunamadı (HTTP 404). Adresi ve model adını kontrol edin."
         )
-    if response.status_code in _MEDIA_REJECT_STATUS_CODES:
-        kind = _classify_media_rejection(response)
-        if kind is not None:
-            raise MediaRejectedError(
-                f"Sağlayıcı medya girdisini kabul etmedi (HTTP {response.status_code}).",
-                media_kind=kind,
-            )
     if response.status_code >= 300:
         raise ProviderError(f"Sağlayıcı isteği kabul etmedi (HTTP {response.status_code}).")
 

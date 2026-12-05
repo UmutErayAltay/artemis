@@ -190,9 +190,27 @@ def test_frozen_entry_does_not_crash_on_unencodable_output(
     entry = _load_entry_module()
     buffer = io.BytesIO()
     stream = io.TextIOWrapper(buffer, encoding="cp1254")
+    monkeypatch.delenv("PYTHONIOENCODING", raising=False)
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "stdout", stream)
     entry._tolerate_unencodable_output()
     print("Ayarlar → Modeller", file=stream)
     stream.flush()
     assert buffer.getvalue().startswith(b"Ayarlar ? Modeller")
+
+
+def test_frozen_entry_honors_pythonioencoding_for_progress_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+
+    entry = _load_entry_module()
+    buffer = io.BytesIO()
+    stream = io.TextIOWrapper(buffer, encoding="cp1254")
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "stdout", stream)
+    entry._tolerate_unencodable_output()
+    print("ilerleme 1/25 pc_form geçti", file=stream)
+    stream.flush()
+    assert "geçti".encode() in buffer.getvalue()
