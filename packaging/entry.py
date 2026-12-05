@@ -2,6 +2,7 @@
 
 import io
 import multiprocessing
+import os
 import runpy
 import sys
 from pathlib import Path
@@ -25,12 +26,15 @@ def _use_console_sibling() -> None:
 def _tolerate_unencodable_output() -> None:
     """Paketli exe'de stdout/stderr sistem kod sayfasıdır (ör. cp1254): `→` gibi bir karakter
     yazmak UnicodeEncodeError ile süreci düşürürdü. Basılamayan karakter `?` olur.
+    Paketli exe PYTHONIOENCODING'i kendisi okumaz; çağıran (model testi paneli) UTF-8 isterse
+    burada uygulanır, yoksa "geçti"/"kaldı" ilerleme satırları cp1254 gelip tanınmaz.
     """
     if not getattr(sys, "frozen", False):
         return
+    encoding = os.environ.get("PYTHONIOENCODING", "").partition(":")[0] or None
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(encoding=encoding, errors="replace")
 
 
 def main(argv: list[str] | None = None) -> None:

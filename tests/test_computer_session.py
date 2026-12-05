@@ -856,6 +856,7 @@ async def test_verify_evidence_masks_screen_secrets_in_result_and_audit() -> Non
 
 async def test_verification_uses_fresh_screenshot_and_verify_prompt() -> None:
     env = Env(DONE, NO)
+    env.config = env.config.model_copy(update={"verify_retry": False})
     result = await env.run("hedef X")
     assert env.backend.captures == 2  # eylem için bir, done'dan SONRA doğrulama için bir taze
     assert result.verified is False and result.evidence.startswith("Hedef ekranda görünmüyor.")
@@ -1211,7 +1212,10 @@ async def test_focus_change_during_typing_keeps_rest_out_of_other_window() -> No
 def _typing_env(uia: bool | None, verdict: str = YES, backend: FakeBackend | None = None) -> Env:
     backend = backend or FakeBackend()
     backend.uia = uia
-    return Env(act(type="type", text=TYPED_TEXT), DONE, verdict, backend=backend)
+    env = Env(act(type="type", text=TYPED_TEXT), DONE, verdict, backend=backend)
+    # Bu testler doğrulama kararını sınar; düzeltme turu ayrı dosyada.
+    env.config = env.config.model_copy(update={"verify_retry": False})
+    return env
 
 
 async def test_os_uia_true_and_model_yes_is_ok() -> None:
@@ -1673,3 +1677,48 @@ async def test_approved_click_executes_when_same_window_rect_unchanged() -> None
     assert result.reason == "done"
     assert env.backend.calls == [("click", 2, 1, "left", False)]
     assert env.audit.named("computer_blocked") == []
+
+
+async def test_type_clear_selects_deletes_then_types() -> None:
+    env = Env(act(type="type", text="yeni", clear=True), DONE, YES)
+    assert (await env.run()).reason == "done"
+    assert env.backend.calls == [
+        ("keys", ("ctrl", "a")), ("keys", ("backspace",)), ("type", "yeni")
+    ]
+    step = env.audit.named("computer_step")[0]
+    assert step["clear"] is True and "yeni" not in json.dumps(step)
+
+
+async def test_type_clear_stops_before_backspace_when_esc_pressed() -> None:
+    env = Env(act(type="type", text="yeni", clear=True), DONE, YES)
+    original = env.backend.press_keys
+
+    def press_then_esc(keys: tuple[str, ...]) -> None:
+        original(keys)
+        env.stop.set()  # ctrl+a'dan hemen sonra Esc
+
+    env.backend.press_keys = press_then_esc  # type: ignore[method-assign]
+    assert (await env.run()).reason == "stopped"
+    assert env.backend.calls == [("keys", ("ctrl", "a"))]
+
+
+async def test_type_without_clear_keeps_appending_behaviour() -> None:
+    env = Env(act(type="type", text="yeni"), DONE, YES)
+    await env.run()
+    assert env.backend.calls == [("type", "yeni")]
+
+
+async def test_type_clear_stopped_after_backspace_reports_emptied_field() -> None:
+    env = Env(act(type="type", text="yeni", clear=True), DONE, YES)
+    original = env.backend.press_keys
+
+    def press(keys: tuple[str, ...]) -> None:
+        original(keys)
+        if keys == ("backspace",):
+            env.stop.set()  # alan boşaldıktan sonra, ilk karakterden önce Esc
+
+    env.backend.press_keys = press  # type: ignore[method-assign]
+    result = await env.run()
+    assert result.reason == "stopped" and "eski değer geri yüklenmedi" in result.summary
+    partial = env.audit.named("computer_input_partial")
+    assert len(partial) == 1 and partial[0]["cleared"] is True and partial[0]["sent"] == 0

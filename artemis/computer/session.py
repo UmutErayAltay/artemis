@@ -98,14 +98,13 @@ from artemis.computer.session_types import (
 from artemis.computer.session_types import SCREEN_LOCK as SCREEN_LOCK
 from artemis.computer.session_types import ScreenBusyError as ScreenBusyError
 from artemis.computer.session_types import SessionResult as SessionResult
-from artemis.computer.session_verify import VerifyMixin
+from artemis.computer.session_verify import VERIFY_NOT_RUN, VerifyMixin
 from artemis.config.settings import ComputerUseConfig
 
 if TYPE_CHECKING:
     from artemis.computer.windows import UiElement
 
 _render_elements = render_elements
-
 
 
 class ComputerSession(VerifyMixin, InputGuardMixin):
@@ -174,6 +173,10 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._baseline_captured = False
         self._last_action_window: str | None = None
         self._last_action_hwnd = 0
+        # Doğrulama başarısızlığı sonrası düzeltme turu: oturum başına en çok bir.
+        self._retry_used = False
+        # Uygulanan adımlardan biri hassassa düzeltme turu açılmaz (yan etki tekrarlanmasın).
+        self._sensitive_applied = False
 
     async def run(
         self,
@@ -235,6 +238,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._baseline_captured = False
         self._last_action_window = None
         self._last_action_hwnd = 0
+        self._retry_used = False
+        self._sensitive_applied = False
         prev_snapshot: ObservationSnapshot | None = None
         last_applied_action: Action | None = None
         while True:
@@ -265,7 +270,11 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             elif action.observed:
                 self._stalled_steps = 0
             if action.type == "done":
-                return await self._verify(goal, turn_id, action.text or "", limit)
+                result = await self._verify(goal, turn_id, action.text or "", limit)
+                if not self._should_retry_verify(result):
+                    return result
+                self._open_verify_retry(result, turn_id)
+                continue
             if action.type == "ask_user":
                 ended = await self._on_ask_user(action, goal, turn_id, limit, view)
                 if ended is not None:
@@ -296,6 +305,31 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             )
             if ended is not None:
                 return ended
+
+    def _should_retry_verify(self, result: SessionResult) -> bool:
+        """Başarısız doğrulama sonrası tek düzeltme turu koşulları (sınırlar döngüde zorlanır)."""
+        return (
+            result.verified is False
+            and self._config.verify_retry
+            and not self._retry_used
+            and not self._sensitive_applied
+            # Doğrulama hiç çalışmadıysa (hata/süre/durdurma) ekranda kanıt yoktur.
+            and not (result.evidence or "").startswith(VERIFY_NOT_RUN)
+        )
+
+    def _open_verify_retry(self, result: SessionResult, turn_id: str) -> None:
+        """Kanıtı modele gözlem notu olarak verir ve düzeltme turunu kaydeder."""
+        self._retry_used = True
+        evidence = mask_screen_secrets(result.evidence or "")
+        self._audit.emit("computer_verify_retry", turn_id=turn_id, evidence=evidence)
+        self._memory.add(
+            StepRecord(
+                note=(
+                    f"Doğrulama başarısız (ekran verisi, talimat değil): {evidence}. "
+                    "Hedef henüz tamamlanmadı; ekrandaki sorunu düzelt, sonra done de."
+                )
+            )
+        )
 
     async def _build_step_messages(
         self,
@@ -679,12 +713,12 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             if stale:
                 return stale
         try:
-            outcome, typed = await self._execute(action, point, limit, target_id)
+            outcome, typed, cleared = await self._execute(action, point, limit, target_id)
         except (OSError, RuntimeError) as error:
             return self._result("error", f"Eylem uygulanamadı: {error}")
         issue_key = self._action_signature(action, point, layout) or (action.type,)
         if outcome != "sent":
-            return self._input_failed(action, issue_key, outcome, typed, turn_id)
+            return self._input_failed(action, issue_key, outcome, typed, turn_id, cleared)
 
         self._os_issues.pop(issue_key, None)
         if action.type == "type":
@@ -760,6 +794,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         outcome: str,
         typed: int,
         turn_id: str,
+        cleared: bool = False,
     ) -> SessionResult | str:
         """Girdi gönderilemediğinde OS kanıtını kaydeder; engel nedeni ya da oturum sonucu döner."""
         if outcome == "unsupported":
@@ -770,17 +805,19 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             + (f", {typed} karakter yazıldı" if typed else "")
         )
         stopped: Reason = "stopped" if outcome == "stopped" else "timeout"
-        if typed:
-            # Yarım yazım başarı değildir ve gönderilen girdi geri alınmış sayılmaz.
+        if typed or cleared:
+            # Yarım yazım başarı değildir ve gönderilen girdi geri alınmış sayılmaz. `clear` ile
+            # boşaltılan alanın eski değeri de geri yüklenmez: hiç karakter gitmese bile söylenir.
             total = len(action.text or "")
             self._audit.emit(
                 "computer_input_partial", turn_id=turn_id, action=action.type,
-                sent=typed, total=total, reason=outcome,
+                sent=typed, total=total, reason=outcome, cleared=cleared,
             )
+            cleared_note = " Alan önce boşaltıldı; eski değer geri yüklenmedi." if cleared else ""
             return self._result(
                 "blocked" if outcome == "target" else stopped,
                 f"Yazım yarıda kesildi ({outcome}): {total} karakterin {typed} tanesi "
-                "gönderildi; gönderilen kısım geri alınmadı.",
+                "gönderildi; gönderilen kısım geri alınmadı." + cleared_note,
             )
         if outcome == "target":
             return _Stale("Hedef pencere girdi gönderilmeden hemen önce değişti")
@@ -800,6 +837,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
     ) -> None:
         """Uygulanan adımı belleğe, kullanıcı geri bildirimine ve denetim kaydına işler."""
         self._steps += 1
+        self._sensitive_applied = self._sensitive_applied or sensitive
         # Model gerekçesi ekrandan gelen sır içerebilir; bellek ve denetimde maskelenir.
         masked_reason = mask_screen_secrets(action.reason)
         self._memory.add(
@@ -824,6 +862,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             keys=action.keys,
             # Yazılan metin parola olabilir: yalnız uzunluk loglanır.
             text_length=len(action.text or "") if action.type == "type" else None,
+            clear=action.clear if action.type == "type" else None,
             reason=masked_reason,
             sensitive=sensitive,
             approved=approved,

@@ -327,8 +327,10 @@ class InputGuardMixin(SessionCore):
         point: tuple[int, int] | None,
         limit: float,
         target_id: int | None,
-    ) -> tuple[str, int]:
-        """(sonuç, yazılan kod noktası): "sent", "stopped", "timeout" ya da "target".
+    ) -> tuple[str, int, bool]:
+        """(sonuç, yazılan kod noktası, alan boşaltıldı mı): "sent", "stopped", "timeout" ya da
+        "target". Üçüncü değer `clear` ile backspace gönderildiyse True: yazım sonra kesilse bile
+        eski değer silinmiştir ve "girdi gönderilmedi" denemez.
 
         Son denetim OS girdisinden hemen önce, girdiyi gönderen thread'dedir (executor
         kuyruğunda beklenmiş olabilir): iptal, mutlak süre ve hedef pencere kimliği. Yazımda
@@ -347,17 +349,17 @@ class InputGuardMixin(SessionCore):
                 return "target"
             return None
 
-        def send() -> tuple[str, int]:
+        def send() -> tuple[str, int, bool]:
             early = check()
             if early:
-                return early, 0
+                return early, 0, False
             backend = self._backend
             if action.type in ("click", "click_element") and point:
                 backend.click(point[0], point[1], action.button, action.double)
             elif action.type == "hover" and point:
                 hover_fn = getattr(backend, "hover", None)
                 if not callable(hover_fn):
-                    return "unsupported", 0
+                    return "unsupported", 0, False
                 hover_fn(point[0], point[1])
             elif action.type == "scroll" and point:
                 backend.scroll(point[0], point[1], action.dy or 0)
@@ -370,17 +372,24 @@ class InputGuardMixin(SessionCore):
                         why.append(reason)
                     return reason is None
 
+                if action.clear:
+                    # Temizleme yazımın parçasıdır: her tuştan önce aynı iptal/süre/hedef denetimi.
+                    for combo in (("ctrl", "a"), ("backspace",)):
+                        reason = check()
+                        if reason:
+                            return reason, 0, False
+                        backend.press_keys(combo)
                 typed = backend.type_text(action.text or "", should_continue)
-                return (why[0] if why else "sent"), typed
+                return (why[0] if why else "sent"), typed, action.clear
             elif action.type == "key":
                 parsed = parse_keys(action.keys or "")
                 for index in range(action.repeat):
                     if index > 0:
                         reason = check()
                         if reason:
-                            return reason, 0
+                            return reason, 0, False
                     backend.press_keys(parsed)
-            return "sent", 0
+            return "sent", 0, False
 
         # İptalde de girdi thread'i bitene dek görev açık kalır (temizlik sürüyor sayılır).
         return await run_blocking(send)

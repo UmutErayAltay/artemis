@@ -177,3 +177,24 @@ Kaldırıcı uygulamalar için sınır korunur: `SafetyGate`'te `auto_skipped` a
 `CONFIRM_REQUIRED` riskini de atladığından, `RememberApplicationAlias.refuse()`
 `computer_use.mode == "auto"` iken kaldırıcı hedefi onay sormadan reddeder; normal kipte
 (`accept`) reddetmez ve `open_application` tarafındaki kullanıcı onayı aynen sürer.
+
+## Ek karar (2026-12-04): doğrulama sonrası tek düzeltme turu
+
+Yerel bench izinde (ft20, `pc_alan_duzelt`) model e-postayı alanı temizlemeden yazdı; ekranda
+"Geçersiz e-posta adresi." varken `done` dedi. Son ekran doğrulaması bunu doğru yakaladı
+(`verified=false`) ama 2026-10-28 kararı gereği oturum yine bitti ve iş yarım kaldı.
+
+1. **Karar (Umut, 2026-12-04).** Doğrulama `false` dönünce kanıt metni (`mask_screen_secrets`
+   süzgecinden geçmiş, VERİ olarak işaretli) modele gözlem notu olarak verilir ve oturum bir
+   adım daha sürer. Oturum başına en çok BİR düzeltme turu; adım ve süre sınırına sayılır,
+   onları uzatmaz. İkinci `done` da doğrulanamazsa sonuç bugünkü gibi `verified=false`.
+2. **Ne zaman açılmaz.** Oturumda hassas (`sensitive`, Enter, silme; onaylı ya da otomatik
+   onaylı) bir adım uygulandıysa açılmaz: doğrulayıcı da bir modeldir, yanlış negatif verirse
+   gönderme/silme gibi geri alınamaz bir eylem tekrarlanabilir. Doğrulama hiç çalışamadıysa
+   (sağlayıcı hatası, süre, Esc) da açılmaz; o durum "doğrulanamadı"dır, "yanlış" değil.
+3. **Ayar.** `computer_use.verify_retry` (varsayılan açık). Bench ölçümünde ft1-ft20 ile
+   karşılaştırma için kapatılabilir; açık/kapalı iki ölçüm ayrı raporlanır.
+4. **Sınırı.** Hassas adım tespiti kısmen modelin `sensitive` beyanına dayanır; kodla zorlanan
+   tuşlar (Enter, Alt+F4, Delete, Ctrl+D) her durumda hassastır. Beyan edilmemiş yan etkili bir
+   tıklamadan sonra tek bir düzeltme turu açılabilir; kabul edilen kalan risk budur.
+   Denetime `computer_verify_retry` yazılır.

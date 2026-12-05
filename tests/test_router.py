@@ -516,3 +516,22 @@ async def test_disallow_image_fallback_rejects_claude_cli_before_call(tmp_path: 
         await router.complete([msg], [], timeout=10)
     assert exc_info.value.media_kind == "image"
     assert cli_provider.seen_messages == []
+
+
+def test_ollama_500_image_rejection_is_media_rejection() -> None:
+    from artemis.brain.providers import _classify_media_rejection
+
+    body = {"error": "image input is not supported - hint: if this is unexpected, "
+                     "you may need to provide the mmproj"}
+    assert _classify_media_rejection(httpx.Response(500, json=body)) == "image"
+    generic = httpx.Response(500, json={"error": "multimodal crash"})
+    assert _classify_media_rejection(generic) is None
+    assert _classify_media_rejection(httpx.Response(500, json={"error": "out of memory"})) is None
+    echoed = httpx.Response(500, json={"error": "crash", "request": "image_url input_audio"})
+    assert _classify_media_rejection(echoed) is None  # yansıyan istek gövdesi eşleşmez
+    audio = httpx.Response(500, json={"error": "audio input is not supported"})
+    assert _classify_media_rejection(audio) is None  # 500 ses düşürmesi tetiklemez
+    from artemis.brain.providers import _check_status
+
+    with pytest.raises(MediaRejectedError):  # 500 genel sunucu hatası sanılmamalı
+        _check_status(httpx.Response(500, json=body))

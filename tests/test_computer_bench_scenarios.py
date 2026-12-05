@@ -377,3 +377,30 @@ def test_qt_render_draws_modal_dialog_and_scrollbar() -> None:
     scroll_app.wheel(5)
     buf_bot, _, _ = scroll_app.render()
     assert len(buf_top) == ws * hs * 4 and buf_top != buf_bot
+
+
+async def test_pc_alan_duzelt_type_clear_replaces_filled_value(tmp_path: Path) -> None:
+    app = sim._fix_field()
+    els = sim.SimBackend(app).ui_elements(1)
+    field_id = next(el.id for el in els if el.name.startswith("e-posta"))
+    scenario = next(s for s in sim.SCENARIOS if s.id == "pc_alan_duzelt")
+    provider = _SpyProvider(
+        _act(type="click_element", element=field_id, reason="Alanı odakla"),
+        _act(type="type", text="umut@ornek.com", clear=True, reason="Eski değeri değiştir"),
+        _act(type="key", keys="enter", reason="Kaydet", sensitive=True),
+        _act(type="done", text="E-posta güncellendi.", reason="Bitti"),
+        _verdict(True, "E-posta güncellendi yazıyor."),
+    )
+    sess, audit = _session(tmp_path, app, provider)
+    result = await sess.run(scenario.goal, "t-temizle", None)
+    assert result.reason == "done" and scenario.success(app, result.summary)
+    assert audit.named("computer_blocked") == []
+
+
+def test_sim_select_all_then_backspace_chain_still_clears() -> None:
+    app = sim._fix_field()
+    app.click(300, 210, False)
+    for keys in (("ctrl", "a"), ("backspace",)):
+        app.press(keys)
+    app.type_text("umut@ornek.com")
+    assert app.values["email"] == "umut@ornek.com"

@@ -11,11 +11,14 @@ from collections.abc import Callable
 from typing import Any
 
 from artemis.brain.models import Completion, Message
+from artemis.computer.actions import Action
 from artemis.computer.planner import (
     MAX_STRATEGIST_CALLS,
+    ObservationSnapshot,
     describe_screens_context,
     is_give_up_question,
     is_no_progress,
+    summarize_observation_change,
 )
 from artemis.computer.session import ComputerSession
 from artemis.computer.windows import UiElement, WindowInfo
@@ -525,3 +528,13 @@ async def test_strategist_ask_user_honored_in_blocked_repeat_stalled_and_capture
     )
     assert verdict is None
     assert sess._strategist_calls == 0
+
+
+def test_select_all_note_replaces_misleading_unchanged_warning() -> None:
+    snap = ObservationSnapshot(
+        hwnd=1, window_title="Form", elements=(("Edit", "E-posta", True),), frame_digests=()
+    )
+    note = summarize_observation_change(snap, snap, Action(type="key", keys="ctrl+a", reason="s"))
+    assert "metin seçildi" in note and "değişmedi" not in note
+    other = summarize_observation_change(snap, snap, Action(type="key", keys="ctrl+l", reason="s"))
+    assert "değişmedi" in other

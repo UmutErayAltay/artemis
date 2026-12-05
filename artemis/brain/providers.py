@@ -275,7 +275,8 @@ async def _post(
     return _object(value)
 
 
-_MEDIA_REJECT_STATUS_CODES = frozenset({400, 415, 422})
+# 500: Ollama 0.40+ (llama-server) metin modeline görüntü gelince 500 döner; yalnız açık ifadeyle.
+_MEDIA_REJECT_STATUS_CODES = frozenset({400, 415, 422, 500})
 _IMAGE_REJECTION_PHRASES = (
     "image_url",
     "image input",
@@ -313,6 +314,8 @@ def _classify_media_rejection(
     """Ham HTTP gövdesini sızdırmadan yalnızca açık medya reddini sınıflandırır."""
     if response.status_code not in _MEDIA_REJECT_STATUS_CODES:
         return None
+    if response.status_code == 500:
+        return _ollama_image_rejection(response)
     try:
         raw_text = response.text[:4096]
     except httpx.HTTPError:
@@ -352,6 +355,21 @@ def _classify_media_rejection(
     return None
 
 
+def _ollama_image_rejection(response: httpx.Response) -> Literal["image"] | None:
+    """Ollama 0.40+ metin modeline görüntü gelince 500 döner. Ham gövde isteği yansıtabilir:
+    yalnız ayrıştırılmış `error` alanında tam ifade aranır; ses reddi 500'den çıkarılmaz."""
+    try:
+        parsed = json.loads(response.text[:4096])
+    except (json.JSONDecodeError, ValueError, httpx.HTTPError):
+        return None
+    error = parsed.get("error") if isinstance(parsed, dict) else None
+    if isinstance(error, dict):
+        error = error.get("message")
+    if isinstance(error, str) and error.lower().startswith("image input is not supported"):
+        return "image"
+    return None
+
+
 async def _post_lines(
     url: str, payload: dict[str, Any], headers: dict[str, str], *, timeout: float,
     on_line: Callable[[str], None],
@@ -384,6 +402,14 @@ async def _post_lines(
 
 
 def _check_status(response: httpx.Response) -> None:
+    # Medya reddi önce: Ollama bunu 500 ile döner, genel sunucu hatası sanılmasın.
+    if response.status_code in _MEDIA_REJECT_STATUS_CODES:
+        kind = _classify_media_rejection(response)
+        if kind is not None:
+            raise MediaRejectedError(
+                f"Sağlayıcı medya girdisini kabul etmedi (HTTP {response.status_code}).",
+                media_kind=kind,
+            )
     if response.status_code >= 500:
         raise RetryableProviderError(
             f"Sağlayıcı sunucu hatası verdi (HTTP {response.status_code})."
@@ -401,13 +427,6 @@ def _check_status(response: httpx.Response) -> None:
         raise ProviderError(
             "Sağlayıcı adresi veya model bulunamadı (HTTP 404). Adresi ve model adını kontrol edin."
         )
-    if response.status_code in _MEDIA_REJECT_STATUS_CODES:
-        kind = _classify_media_rejection(response)
-        if kind is not None:
-            raise MediaRejectedError(
-                f"Sağlayıcı medya girdisini kabul etmedi (HTTP {response.status_code}).",
-                media_kind=kind,
-            )
     if response.status_code >= 300:
         raise ProviderError(f"Sağlayıcı isteği kabul etmedi (HTTP {response.status_code}).")
 

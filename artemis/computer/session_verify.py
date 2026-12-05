@@ -28,6 +28,10 @@ if TYPE_CHECKING:
     from artemis.computer.windows import UiElement
 
 
+# Doğrulama hiç çalışamadıysa kanıt bu önekle başlar; düzeltme turu (session.py) buna bakar.
+VERIFY_NOT_RUN = "Doğrulama çalışamadı"
+
+
 class VerifyMixin(ObservationMixin):
     """`done` doğrulaması, OS kanıtı ve (yeniden denemeli) model çağrısı."""
 
@@ -73,14 +77,14 @@ class VerifyMixin(ObservationMixin):
         self, goal: str, done_text: str, limit: float
     ) -> tuple[tuple[bool, str], list[UiElement], str | None]:
         """Taze gözlemle doğrulama modeline sorar; `((onay, kanıt), öğeler, başlık)` döner."""
-        failed = "Doğrulama çalışamadı: süre doldu ya da durduruldu."
+        failed = f"{VERIFY_NOT_RUN}: süre doldu ya da durduruldu."
         if self._stop.is_set() or self._clock() >= limit:
             return (False, failed), [], None
         observation = self._config.observation
         with_images = observation in ("screen", "both")
         captured = await self._capture(limit, with_images=with_images)
         if isinstance(captured, SessionResult):
-            return (False, f"Doğrulama çalışamadı: {captured.summary}"), [], None
+            return (False, f"{VERIFY_NOT_RUN}: {captured.summary}"), [], None
         elements_list: list[UiElement] | None = None
         if observation == "hybrid":
             hwnd = self._layout.window[0] if self._layout else 0
@@ -93,7 +97,7 @@ class VerifyMixin(ObservationMixin):
                     elements_list, self._layout.window if self._layout else None, limit
                 )
                 if isinstance(recaptured, SessionResult):
-                    return (False, f"Doğrulama çalışamadı: {recaptured.summary}"), [], None
+                    return (False, f"{VERIFY_NOT_RUN}: {recaptured.summary}"), [], None
                 captured, elements_list = recaptured
         hwnd = self._layout.window[0] if self._layout else 0
         verify_title = await read_foreground_title(self._backend, hwnd)
@@ -133,7 +137,7 @@ class VerifyMixin(ObservationMixin):
             parsed = await self._ask(messages, limit, parse_verdict)
         except ProviderError as error:
             return (
-                (False, f"Doğrulama çalışamadı: model çağrısı başarısız ({error})."),
+                (False, f"{VERIFY_NOT_RUN}: model çağrısı başarısız ({error})."),
                 elements,
                 verify_title,
             )
@@ -143,7 +147,7 @@ class VerifyMixin(ObservationMixin):
             return (False, failed), elements, verify_title
         if parsed is None:
             return (
-                (False, "Doğrulama çalışamadı: model geçerli yanıt vermedi."),
+                (False, f"{VERIFY_NOT_RUN}: model geçerli yanıt vermedi."),
                 elements,
                 verify_title,
             )

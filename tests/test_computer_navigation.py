@@ -382,6 +382,8 @@ async def test_2026_11_28_incident_fullscreen_wrong_episode_overrides_naive_veri
             act(type="click", x=100, y=100, reason="Yanlış bölüme tıkla"),
             DONE,
             json.dumps({"verified": True, "evidence": "Video tam ekranda oynatılıyor."}),
+            DONE,  # düzeltme turu: aynı yanlış bölüm yine veto edilir
+            json.dumps({"verified": True, "evidence": "Video tam ekranda oynatılıyor."}),
         )
         sess, _clk, audit, _stp = _make_session(provider, backend, observation="screen")
         result = await sess.run("sonraki bölümü aç, oynat, tam ekran yap", "t-inc", deadline=None)
