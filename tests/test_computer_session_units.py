@@ -98,6 +98,8 @@ class _Session(InputGuardMixin, VerifyMixin):
         self._last_typed: tuple[str, int | None] | None = None
         self._episode_goal: EpisodeGoal | None = None
         self._initial_title: str | None = None
+        self._toggles_first: dict[str, str] = {}
+        self._toggles_last: dict[str, str] = {}
         self._provider_timeout = 5.0
         self._memory: Any = SimpleNamespace(steps=[])
 

@@ -434,7 +434,9 @@ async def test_media_400_image_rejection_classifies_hides_body_and_respects_flag
 
     # allow_image_fallback=True (varsayılan): görüntüyü düşürüp bir kez yeniden dener.
     settings = settings_for(tmp_path / "allow")
-    cloud_allow = _CaptureMediaProvider(exc_info.value, Completion(content="metinle devam"))
+    cloud_allow = _CaptureMediaProvider(
+        exc_info.value, Completion(content="metinle devam"), Completion(content="metinle devam")
+    )
     router_allow = ProviderRouter(
         settings, AuditLog(settings.audit_path), providers={"cloud": cloud_allow}
     )
@@ -445,6 +447,14 @@ async def test_media_400_image_rejection_classifies_hides_body_and_respects_flag
     assert cloud_allow.seen_messages[1][0].image_png is None
     events = [json.loads(line)["event"] for line in settings.audit_path.read_text().splitlines()]
     assert "image_input_fallback" in events
+
+    # Reddi hatırlar: sonraki istekte görüntü baştan düşer, reddedilen deneme tekrarlanmaz.
+    comp = await router_allow.complete([msg], [], timeout=10)
+    assert len(cloud_allow.seen_messages) == 3
+    assert cloud_allow.seen_messages[2][0].image_png is None
+    lines = settings.audit_path.read_text().splitlines()
+    reasons = [json.loads(line).get("reason") for line in lines]
+    assert "remembered_rejection" in reasons
 
     # allow_image_fallback=False: görüntüyü düşürmeden başarısız olur.
     deny_settings = settings_for(tmp_path / "deny")

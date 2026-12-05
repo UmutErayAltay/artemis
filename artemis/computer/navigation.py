@@ -326,6 +326,37 @@ def build_goal_context(
     return "\n".join(lines)
 
 
+_TOGGLE_NAME = re.compile(r"^(.*) \((işaretli|işaretsiz)\)$")
+
+
+def toggle_states(elements: Sequence[UiElement]) -> dict[str, str]:
+    """Öğe adındaki "(işaretli)/(işaretsiz)" son ekinden onay kutusu durumlarını çıkarır."""
+    states: dict[str, str] = {}
+    for item in elements:
+        match = _TOGGLE_NAME.match(item.name)
+        if match:
+            states[match.group(1)] = match.group(2)
+    return states
+
+
+def describe_toggle_changes(first: Mapping[str, str], last: Mapping[str, str]) -> str:
+    """İlk görülen ve son durum farkını doğrulayıcıya kesin kanıt olarak yazar.
+
+    Aynı 4B doğrulayıcı "dokunma" denen kutunun değiştiğini ekrandan çıkaramıyordu
+    (pc_sekme); fark satırı bunu açıkça söyler.
+    """
+    if not first:
+        return ""
+    changed = [
+        f"{mask_screen_secrets(name)}: {first[name]} → {state}"
+        for name, state in last.items()
+        if name in first and first[name] != state
+    ]
+    if not changed:
+        return "Onay kutuları (VERİDİR): bu oturumda hiçbirinin durumu değişmedi."
+    return "Bu oturumda durumu değişen onay kutuları (VERİDİR):\n" + "\n".join(changed)
+
+
 def build_verify_context(
     screens_context: str,
     initial_title: str | None,

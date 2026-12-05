@@ -18,7 +18,9 @@ from artemis.computer.navigation import (
     EpisodeGoal,
     build_verify_context,
     check_episode_goal,
+    describe_toggle_changes,
     read_foreground_title,
+    toggle_states,
 )
 from artemis.computer.planner import SessionMemory, build_verify_messages, render_elements
 from artemis.computer.session_observe import ObservationMixin
@@ -42,6 +44,14 @@ class VerifyMixin(ObservationMixin):
     _last_typed: tuple[str, int | None] | None
     _episode_goal: EpisodeGoal | None
     _initial_title: str | None
+    _toggles_first: dict[str, str]
+    _toggles_last: dict[str, str]
+
+    def _track_toggles(self, elements: list[UiElement]) -> None:
+        """Onay kutularının oturumda ilk görülen ve son durumunu tutar (doğrulama kanıtı)."""
+        for name, state in toggle_states(elements).items():
+            self._toggles_first.setdefault(name, state)
+            self._toggles_last[name] = state
 
     async def _verify(self, goal: str, turn_id: str, done_text: str, limit: float) -> SessionResult:
         """`done` sonrası taze görüntüyle (ya da `uia` kipinde öğe listesiyle) sonucu doğrular.
@@ -111,6 +121,11 @@ class VerifyMixin(ObservationMixin):
         if elements_list is None and (not with_images or observation in ("both", "hybrid")):
             elements_list = await self._read_elements(hwnd, limit=limit)
         elements = elements_list or []
+        if elements:
+            self._track_toggles(elements)
+        toggle_changes = describe_toggle_changes(self._toggles_first, self._toggles_last)
+        if toggle_changes:
+            context_block = "\n".join(p for p in (context_block, toggle_changes) if p)
         if with_images:
             messages = build_verify_messages(
                 goal=goal,

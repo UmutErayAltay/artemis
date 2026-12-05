@@ -173,6 +173,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._baseline_captured = False
         self._last_action_window: str | None = None
         self._last_action_hwnd = 0
+        self._toggles_first: dict[str, str] = {}
+        self._toggles_last: dict[str, str] = {}
         # Doğrulama başarısızlığı sonrası düzeltme turu: oturum başına en çok bir.
         self._retry_used = False
         # Uygulanan adımlardan biri hassassa düzeltme turu açılmaz (yan etki tekrarlanmasın).
@@ -238,6 +240,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._baseline_captured = False
         self._last_action_window = None
         self._last_action_hwnd = 0
+        self._toggles_first = {}
+        self._toggles_last = {}
         self._retry_used = False
         self._sensitive_applied = False
         prev_snapshot: ObservationSnapshot | None = None
@@ -255,6 +259,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             view = await self._observe_step(limit)
             if isinstance(view, SessionResult):
                 return view
+            self._track_toggles(view.elements)
             layout = view.layout
             messages, curr_snapshot = await self._build_step_messages(
                 goal, view, prev_snapshot, last_applied_action

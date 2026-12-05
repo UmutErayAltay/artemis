@@ -400,6 +400,10 @@ def test_windows_ui_elements_parses_truncates_and_uses_env_not_argv(
         {"k": "Edit", "n": long_name, "r": [0, 0, 100, 24], "i": True, "f": True},
         {"k": "Button", "n": "Küçük", "r": [0, 0, 1, 10], "i": True, "f": False},  # <2px
         {"k": "Bad", "n": 123, "r": [0, 0, 10, 10], "i": True, "f": False},  # yanlış tür
+        {"k": "CheckBox", "n": "E-posta", "r": [0, 50, 90, 20], "i": True, "f": False, "t": "On"},
+        {"k": "CheckBox", "n": "Anlık", "r": [0, 80, 90, 20], "i": True, "f": False, "t": "Off"},
+        {"k": "CheckBox", "n": "Belirsiz", "r": [0, 99, 90, 20], "i": True, "f": False,
+         "t": "Indeterminate"},
     ]
 
     def runner(command: list[str], **kwargs: Any) -> Any:
@@ -407,7 +411,8 @@ def test_windows_ui_elements_parses_truncates_and_uses_env_not_argv(
         return SimpleNamespace(stdout=json.dumps(payload), returncode=0)
 
     items = windows.ui_elements(123456, timeout=3.0, runner=runner, max_items=50)
-    assert [e.id for e in items] == [1, 2]
+    assert [e.id for e in items] == [1, 2, 3, 4, 5]
+    assert [e.name for e in items[2:]] == ["E-posta (işaretli)", "Anlık (işaretsiz)", "Belirsiz"]
     assert items[0] == UiElement(
         id=1, kind="Button", name="Tamam", rect=(10, 20, 30, 40), interactive=True, focused=False
     )
