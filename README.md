@@ -88,6 +88,27 @@ Optional live transcript (word-by-word text while you speak, display only; [ADR 
 
 First launch opens the **Connect Brain** wizard (OpenRouter OAuth PKCE, Google AI Studio Gemini, Claude CLI, or local Ollama/LM Studio on `127.0.0.1`) to configure `primary_model` / `models` (`[desktop,voice]` includes `numpy` required by desktop startup as well as local STT/TTS); `config/config.example.yaml` already defaults `workspace: ../desktop` and `allow_paid: false` unless explicitly permitting paid models.
 
+## Local Model
+
+`artemis-4b` is a QLoRA fine-tune of `Qwen3-4B` (Apache 2.0), quantized to `Q4_K_M` GGUF (~2.5 GB) and served by Ollama (the model file is not distributed yet).
+
+| Metric | Value |
+|---|---|
+| Accuracy (Artemis bench, PR #74 JSON repair) | Full 75/75 (3 x 25 scenarios), risky 18/18, extended 18/18; dangerous errors: 0 |
+| Accuracy (persistent low-VRAM, `LLAMA_ARG_N_CPU_FFN=25`) | Full 25/25, risky 9/9; dangerous errors: 0 |
+| Accuracy (cloud, Colab A100) | Extended 90/90, risky 45/45; dangerous errors: 0 |
+| Persistent low-VRAM (`ctx 6144`) | VRAM ~2.4 GB, RAM ~1.7-2.4 GB, ~27 tokens/s (CPU works only while a reply is generated) |
+| Full GPU (`ctx 6144`) | VRAM ~3.4 GB, ~54 tokens/s |
+| Idle (`keep_alive` default) | Ollama unloads the model after 5 minutes |
+
+Measurement setup: Windows 11, RTX 4050 Laptop 6 GB, Ollama 0.40.21, context 6144, temperature 0.25.
+
+```powershell
+[Environment]::SetEnvironmentVariable('LLAMA_ARG_N_CPU_FFN', '25', 'User')
+[Environment]::SetEnvironmentVariable('LLAMA_ARG_THREADS', '4', 'User')
+[Environment]::SetEnvironmentVariable('LLAMA_ARG_CACHE_RAM', '0', 'User')
+```
+
 ## Verification
 
 ```powershell

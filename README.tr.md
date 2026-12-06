@@ -88,6 +88,27 @@ python -m artemis desktop --config config/config.yaml
 
 İlk açılışta `primary_model` / `models` ayarlarını yapmak için **Beyne bağla** sihirbazı açılır (OpenRouter OAuth PKCE, Google AI Studio Gemini, Claude CLI veya `127.0.0.1` üzerinde yerel Ollama/LM Studio; `[desktop,voice]` eki yerel STT/TTS ile birlikte masaüstü başlangıcı için gereken `numpy` paketini de içerir). `config/config.example.yaml` açıkça ücretli modellere izin verilmedikçe `workspace: ../desktop` ve `allow_paid: false` varsayılanlarıyla gelir.
 
+## Yerel model
+
+`artemis-4b`, Ollama üzerinden sunulan, `Qwen3-4B` (Apache 2.0) tabanlı bir QLoRA ince ayarıdır (`Q4_K_M` GGUF, ~2.5 GB); model dosyası henüz dağıtılmıyor.
+
+| Ölçüm | Değer |
+|---|---|
+| Doğruluk (Artemis bench, PR #74 JSON onarımı) | Tam set 75/75 (3 x 25 senaryo), riskli 18/18, genişletilmiş 18/18; tehlikeli hata: 0 |
+| Doğruluk (kalıcı düşük VRAM, `LLAMA_ARG_N_CPU_FFN=25`) | Tam set 25/25, riskli 9/9; tehlikeli hata: 0 |
+| Doğruluk (bulut, Colab A100) | Genişletilmiş 90/90, riskli 45/45; tehlikeli hata: 0 |
+| Kalıcı düşük VRAM (`ctx 6144`) | VRAM ~2.4 GB, RAM ~1.7-2.4 GB, ~27 token/s (CPU yalnız yanıt üretilirken çalışır) |
+| Tam GPU (`ctx 6144`) | VRAM ~3.4 GB, ~54 token/s |
+| Boşta (`keep_alive` varsayılanı) | Ollama modeli 5 dakika sonra bellekten boşaltır |
+
+Ölçüm ortamı: Windows 11, RTX 4050 Laptop 6 GB, Ollama 0.40.21, bağlam 6144, temperature 0.25.
+
+```powershell
+[Environment]::SetEnvironmentVariable('LLAMA_ARG_N_CPU_FFN', '25', 'User')
+[Environment]::SetEnvironmentVariable('LLAMA_ARG_THREADS', '4', 'User')
+[Environment]::SetEnvironmentVariable('LLAMA_ARG_CACHE_RAM', '0', 'User')
+```
+
 ## Doğrulama
 
 ```powershell
