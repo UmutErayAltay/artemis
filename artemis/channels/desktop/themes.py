@@ -7,29 +7,27 @@ _ASSETS = Path(__file__).resolve().parent
 
 DEFAULT_THEME = "dark"
 
-# Sıcak yoldaş paleti (DESIGN.md "Warm companion direction"): krem/kemik ve sıcak mürekkep;
-# kurumsal slate-mavi bırakıldı. Düz tonlar, gradyan/parıltı yok.
-# accent #0f7f7a -> #0b7570: bağlantı/ghost düğme metni küçük yazıda accent_soft üstünde 4.04:1 idi
-# (AA için 4.5); artık bg, surface, soft ve accent_soft üstünde >= 4.5:1 (testte kilitli).
-# nav_muted #6b5f55 -> #5f544a: krem menüde nav_selected üstünde 4.23:1 idi (AA için 4.5 gerekir).
-# Menü/çalışma alanı ayrımı: nav önce bg ile ~1.07:1 (açık), ~1.06:1 (koyu) idi, görünmüyordu;
-# artık her temada >= 1.15:1 (testte kilitli). Koyu menü artık bg'den biraz AÇIK sıcak ton.
+# Açık tema: sahibi nötr mavi-gri grafit koyu temayı beğendi (2026-11-27); açık tema da
+# 2026-12-07'de aynı yaklaşımla yenilendi (eski sıcak krem/kahve palet bırakıldı).
+# Nötr soğuk açık gri tonlar, düz yüzeyler, gradyan/parıltı yok; kırmızı kanal mavi kanalı
+# geçmez (testte kilitli) ve teal vurgu ailesi (#0b7570) korundu.
+# accent bg/surface/soft/accent_soft üstünde >= 4.5:1; nav/bg ayrımı >= 1.15:1 (testte kilitli).
 _LIGHT = {
-    "bg": "#f6f1e9",
-    "surface": "#fffdf9",
-    "soft": "#efe8dc",
-    "text": "#2a2420",
-    "muted": "#6b5f55",
-    "border": "#e2d8c8",
+    "bg": "#f1f4f7",
+    "surface": "#fcfdfe",
+    "soft": "#e6ecf0",
+    "text": "#181e23",
+    "muted": "#55626c",
+    "border": "#d1dae1",
     # Giriş denetimi kenarı: kart/ayraç kenarı sade kalır, alan sınırı >= 3:1 olmalı (WCAG 1.4.11).
-    "control_border": "#8a7b69",
+    "control_border": "#75838e",
     "accent": "#0b7570",
     "accent_text": "#ffffff",
-    "accent_soft": "#d9efec",
-    "nav": "#e8dfcf",
-    "nav_text": "#2a2420",
-    "nav_muted": "#5f544a",
-    "nav_selected": "#dacdb7",
+    "accent_soft": "#dcf0ee",
+    "nav": "#dce3e9",
+    "nav_text": "#181e23",
+    "nav_muted": "#4a5660",
+    "nav_selected": "#cbd5de",
     "warning": "#8a5a0b",
     "error": "#b3392f",
     "success": "#1f6d4b",
