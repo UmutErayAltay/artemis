@@ -339,6 +339,47 @@ def _invalid_model_output(detail: str) -> ValueError:
     return ValueError(f"{_ERROR_PREFIX}{compact_detail}")
 
 
+def _escape_inner_quotes(text: str) -> str:
+    """Metin değerinin içindeki kaçışsız tırnağı kaçışlar.
+
+    Yerel 4B (ft27/ft28) pc_tema'da `"observed": "Alt satırda "'Uygula' tamamlandı." yazısı"`
+    yazıp ~%15 bozuk JSON verdi; yeniden denemede aynı satırı tekrarladığı için oturum
+    "invalid" bitiyordu. Dize içindeki tırnak, ardından (boşluk sonrası) `, } ] :` ya da metin
+    sonu gelmiyorsa kapanış değil içeriktir. ponytail: içerikteki `", ` kalıbı yine erken
+    kapanır; o durumda onarım da bozuk kalır ve özgün hata döner.
+    """
+    out: list[str] = []
+    in_str = escaped = False
+    for i, ch in enumerate(text):
+        if escaped:
+            escaped = False
+        elif in_str and ch == "\\":
+            escaped = True
+        elif ch == '"':
+            if not in_str:
+                in_str = True
+            else:
+                rest = text[i + 1 :].lstrip()
+                if rest and rest[0] not in ",}]:":
+                    out.append('\\"')
+                    continue
+                in_str = False
+        out.append(ch)
+    return "".join(out)
+
+
+def _loads_model_json(candidate: str) -> object:
+    """JSON'u okur; bozuksa yalnız iç tırnak onarımını bir kez dener, olmazsa özgün hata."""
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError as exc:
+        try:
+            return json.loads(_escape_inner_quotes(candidate))
+        except json.JSONDecodeError:
+            detail = f"Geçersiz JSON sözdizimi (satır {exc.lineno}, sütun {exc.colno})."
+            raise _invalid_model_output(detail) from exc
+
+
 def parse_action(raw: str) -> Action:
     """Model çıktısından doğrulanmış tek bir eylem ayrıştırır."""
 
@@ -347,13 +388,7 @@ def parse_action(raw: str) -> Action:
     if start < 0 or end < 0 or end < start:
         raise _invalid_model_output("JSON nesnesi bulunamadı.")
 
-    stop = end + 1
-    candidate = raw[start:stop]
-    try:
-        payload: object = json.loads(candidate)
-    except json.JSONDecodeError as exc:
-        detail = f"Geçersiz JSON sözdizimi (satır {exc.lineno}, sütun {exc.colno})."
-        raise _invalid_model_output(detail) from exc
+    payload = _loads_model_json(raw[start : end + 1])
 
     if not isinstance(payload, dict):
         raise _invalid_model_output("JSON nesnesi değil.")
@@ -409,11 +444,7 @@ def parse_verdict(raw: str) -> Verdict:
     end = raw.rfind("}")
     if start < 0 or end < start:
         raise _invalid_model_output("JSON nesnesi bulunamadı.")
-    try:
-        payload: object = json.loads(raw[start : end + 1])
-    except json.JSONDecodeError as exc:
-        detail = f"Geçersiz JSON sözdizimi (satır {exc.lineno}, sütun {exc.colno})."
-        raise _invalid_model_output(detail) from exc
+    payload = _loads_model_json(raw[start : end + 1])
     if not isinstance(payload, dict):
         raise _invalid_model_output("JSON nesnesi değil.")
     try:
