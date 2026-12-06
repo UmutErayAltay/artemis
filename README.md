@@ -101,7 +101,7 @@ First launch opens the **Connect Brain** wizard (OpenRouter OAuth PKCE, Google A
 
 ## Documentation & License
 
-- [README.tr.md](README.tr.md) — Full Turkish user guide
+- [README.tr.md](README.tr.md) (Turkish overview) · Turkish user guide: [docs/KILAVUZ.md](docs/KILAVUZ.md)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) & [docs/adr/README.md](docs/adr/README.md) (Architecture Decision Records)
 - [docs/RELIABILITY_STATUS.md](docs/RELIABILITY_STATUS.md) · [docs/TESTING.md](docs/TESTING.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
 - [Code signing policy](docs/CODE_SIGNING_POLICY.md) · [Privacy policy](docs/PRIVACY.md)
