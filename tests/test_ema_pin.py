@@ -14,7 +14,12 @@ import yaml
 
 from artemis.channels.voice import ema_addon, ema_pin
 from artemis.channels.voice.ema_synthesizer import EmaSynthesizer
-from artemis.channels.voice.model_health import EMA_ENTRY_ID, verify_voice_model
+from artemis.channels.voice.model_health import (
+    EMA_ENTRY_ID,
+    inventory_voice_models,
+    verify_voice_model,
+)
+from artemis.config.paths import ema_addon_version_file
 from artemis.config.settings import VoiceConfig
 
 EXE = "artemis-ema.exe" if sys.platform == "win32" else "artemis-ema"
@@ -197,3 +202,146 @@ def test_exe_reverified_after_sidecar_kill(tmp_path: Path, pinned: bytes) -> Non
     assert not synth._exe_verified
     with pytest.raises(RuntimeError, match="doğrulanamadı"):
         synth._resolve_sidecar_cmd()
+
+
+@pytest.mark.parametrize("marker_mode", ["missing", "older"])
+def test_version_update_pin_mismatch_reports_outdated_and_never_starts_sidecar(
+    tmp_path: Path,
+    pinned: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    marker_mode: str,
+) -> None:
+    addon = tmp_path / "ema"
+    ema_addon.install_ema_addon(addon, url_fetcher=_fetcher(pinned))
+    marker = ema_addon_version_file(addon)
+    assert marker.read_text(encoding="utf-8").strip() == "0.2.7"
+    if marker_mode == "missing":
+        # 0.2.8 kurulumlarında sürüm işaretçisi yoktur.
+        marker.unlink()
+
+    # Uygulama 0.2.8'e güncellendi ve yeni sürümün gömülü özetleri farklı.
+    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.8")
+    monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", "1" * 64)
+    monkeypatch.setattr(ema_pin, "EMA_TREE_SHA256", "2" * 64)
+
+    spawned: list[object] = []
+
+    async def fail_if_spawned(*args: object, **kwargs: object) -> object:
+        spawned.append((args, kwargs))
+        raise AssertionError("Doğrulanmayan yan süreç asla başlatılmamalı.")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fail_if_spawned)
+    import importlib
+
+    real_import = importlib.import_module
+    monkeypatch.setattr(
+        "artemis.channels.voice.ema_synthesizer.importlib.import_module",
+        lambda name: (_ for _ in ()).throw(ImportError(name))
+        if name == "ema_lightning"
+        else real_import(name),
+    )
+
+    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=addon)
+    with pytest.raises(RuntimeError) as resolve_err:
+        synth._resolve_sidecar_cmd()
+    assert str(resolve_err.value) == ema_pin.EMA_OUTDATED_MSG
+
+    async def _run_stream() -> None:
+        async for _chunk in synth.stream("Merhaba", asyncio.Event()):
+            pass
+
+    with pytest.raises(RuntimeError) as stream_err:
+        asyncio.run(_run_stream())
+    assert str(stream_err.value) == ema_pin.EMA_OUTDATED_MSG
+    assert spawned == []
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(yaml.safe_dump({}), encoding="utf-8")
+    common = {
+        "whisper_installed": lambda _n: None,
+        "piper_models_dir": tmp_path / "models",
+        "silero_dir": tmp_path / "silero",
+        "dfn3_dir": tmp_path / "dfn3",
+        "ema_dir": addon,
+        "hf_cache_roots": (),
+    }
+    inv = {e.id: e for e in inventory_voice_models(cfg, **common)}
+    assert inv[EMA_ENTRY_ID].status == "outdated"
+    assert inv[EMA_ENTRY_ID].integrity == "version_mismatch"
+    assert inv[EMA_ENTRY_ID].can_download is True
+    assert inv[EMA_ENTRY_ID].can_clean is True
+
+    verified = verify_voice_model(EMA_ENTRY_ID, cfg, **common)
+    assert verified.status == "outdated"
+    assert verified.integrity == "version_mismatch"
+    assert verified.can_download is True
+
+
+@pytest.mark.parametrize("marker_mode", ["missing", "older"])
+def test_marker_differs_but_digests_match_is_ok(
+    tmp_path: Path,
+    pinned: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    marker_mode: str,
+) -> None:
+    addon = tmp_path / "ema"
+    ema_addon.install_ema_addon(addon, url_fetcher=_fetcher(pinned))
+    marker = ema_addon_version_file(addon)
+    if marker_mode == "missing":
+        marker.unlink()
+
+    # Sürüm arttı ancak gömülü özetler aynı kaldı (aynı derleme).
+    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.8")
+    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=addon)
+    assert synth._resolve_sidecar_cmd() == (str(addon / EXE),)
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(yaml.safe_dump({}), encoding="utf-8")
+    common = {
+        "whisper_installed": lambda _n: None,
+        "piper_models_dir": tmp_path / "models",
+        "silero_dir": tmp_path / "silero",
+        "dfn3_dir": tmp_path / "dfn3",
+        "ema_dir": addon,
+        "hf_cache_roots": (),
+    }
+    inv = {e.id: e for e in inventory_voice_models(cfg, **common)}
+    assert inv[EMA_ENTRY_ID].status == "ok"
+    assert inv[EMA_ENTRY_ID].integrity == "sha256_ok"
+    verified = verify_voice_model(EMA_ENTRY_ID, cfg, **common)
+    assert verified.status == "ok"
+    assert verified.integrity == "sha256_ok"
+
+
+def test_tree_only_mismatch_distinguishes_outdated_from_tampered(
+    tmp_path: Path, pinned: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    addon = tmp_path / "ema"
+    ema_addon.install_ema_addon(addon, url_fetcher=_fetcher(pinned))
+    # Exe aynı, yalnız _internal/a.dll değişti.
+    (addon / "_internal" / "a.dll").write_bytes(b"different-dll")
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(yaml.safe_dump({}), encoding="utf-8")
+    common = {
+        "whisper_installed": lambda _n: None,
+        "piper_models_dir": tmp_path / "models",
+        "silero_dir": tmp_path / "silero",
+        "dfn3_dir": tmp_path / "dfn3",
+        "ema_dir": addon,
+        "hf_cache_roots": (),
+    }
+
+    # Aynı sürüm -> bozuk/müdahale.
+    same_ver = verify_voice_model(EMA_ENTRY_ID, cfg, **common)
+    assert same_ver.status == "corrupt"
+    assert same_ver.integrity == "sha256_mismatch"
+
+    # Yeni sürüm -> güncelleme gerekli.
+    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.8")
+    with pytest.raises(RuntimeError) as err:
+        EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=addon)._resolve_sidecar_cmd()
+    assert str(err.value) == ema_pin.EMA_OUTDATED_MSG
+    newer_ver = verify_voice_model(EMA_ENTRY_ID, cfg, **common)
+    assert newer_ver.status == "outdated"
+    assert newer_ver.integrity == "version_mismatch"

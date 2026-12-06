@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 import artemis.channels.voice.adapters as voice_adapters
-from artemis.channels.voice import ema_addon, ema_synthesizer, silero
+from artemis.channels.voice import ema_addon, ema_pin, ema_synthesizer, silero
 from artemis.channels.voice.model_health import (
     EMA_ENTRY_ID,
     clean_voice_model,
@@ -22,7 +22,7 @@ from artemis.channels.voice.model_health import (
     inventory_voice_models,
     verify_voice_model,
 )
-from artemis.config.paths import ema_sidecar_executable
+from artemis.config.paths import ema_addon_version_file, ema_sidecar_executable
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -241,6 +241,10 @@ def test_install_success_layout_verify_and_remove(tmp_path: Path, prefix: str) -
     assert (addon_dir / exe_name).is_file()
     assert (addon_dir / "hf" / "hub" / "config.json").is_file()
     assert (addon_dir / "licenses" / "ema-lightning-LICENSE.txt").is_file()
+    marker = ema_addon_version_file(addon_dir)
+    assert marker.is_file()
+    assert not marker.is_relative_to(addon_dir)
+    assert ema_addon.installed_version(addon_dir) == "0.2.7"
 
     verified = verify_voice_model(EMA_ENTRY_ID, cfg, **common)
     assert verified.status == "ok"
@@ -250,6 +254,8 @@ def test_install_success_layout_verify_and_remove(tmp_path: Path, prefix: str) -
     assert removed.status == "missing"
     assert removed.can_clean is False
     assert not addon_dir.exists()
+    assert not marker.exists()
+    assert ema_addon.installed_version(addon_dir) is None
 
 
 def test_settings_ema_combo_states_and_manager_sync(
@@ -396,6 +402,8 @@ def test_remove_ema_addon_locked_exe_leaves_install_intact(
     (addon / "_internal").mkdir(parents=True)
     (addon / "artemis-ema.exe").write_bytes(b"MZ")
     (addon / "_internal" / "torch.dll").write_bytes(b"x")
+    marker = ema_addon_version_file(addon)
+    marker.write_text("0.2.9\n", encoding="utf-8")
 
     def locked(src: object, dst: object) -> None:
         raise PermissionError(32, "kullanımda")
@@ -405,7 +413,7 @@ def test_remove_ema_addon_locked_exe_leaves_install_intact(
         ema_addon.remove_ema_addon(addon_dir=addon)
     assert (addon / "artemis-ema.exe").is_file()
     assert (addon / "_internal" / "torch.dll").is_file()
-    assert [p.name for p in tmp_path.iterdir()] == ["ema"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["ema", "ema.version"]
 
     monkeypatch.undo()
     assert ema_addon.remove_ema_addon(addon_dir=addon) is True
@@ -425,3 +433,139 @@ def test_zip_member_rejects_windows_reserved_and_ads_names(tmp_path: Path, bad_n
 def test_zip_member_allows_normal_bundle_names(tmp_path: Path) -> None:
     for name in ("_internal/torch/lib/c10.dll", "hf/hub/models--a--b/refs/main", "console.txt"):
         ema_addon._validate_zip_member_path(name, tmp_path.resolve())
+
+
+def test_version_marker_outside_tree_unchanged_digest_and_edge_cases(tmp_path: Path) -> None:
+    addon_dir = tmp_path / "engines" / "ema"
+    exe_name = _exe_name()
+    zip_bytes = _build_zip_bytes({exe_name: b"fake-ema-binary", "_internal/a.dll": b"dll"})
+    digest = hashlib.sha256(zip_bytes).hexdigest()
+    asset, zip_url, manifest_url = ema_addon.ema_release_urls("0.2.8")
+
+    def fake_fetch(url: str) -> bytes:
+        return f"{digest}  {asset}\n".encode() if url == manifest_url else zip_bytes
+
+    ema_addon.install_ema_addon(addon_dir=addon_dir, version="0.2.8", url_fetcher=fake_fetch)
+    marker = ema_addon_version_file(addon_dir)
+    assert marker == tmp_path / "engines" / "ema.version"
+    assert ema_addon.installed_version(addon_dir) == "0.2.8"
+
+    # İşaretçi eklenti ağacının dışındadır; değişmesi ya da silinmesi ağaç özetini değiştirmez.
+    digest_with_marker = ema_pin.tree_digest(addon_dir)
+    marker.write_text("0.2.9\n", encoding="utf-8")
+    assert ema_pin.tree_digest(addon_dir) == digest_with_marker
+    marker.unlink()
+    assert ema_pin.tree_digest(addon_dir) == digest_with_marker
+    assert ema_addon.installed_version(addon_dir) is None
+
+    # Geçersiz/bozuk işaretçi içerikleri None döner.
+    for bad in (b"", b"   ", b"0.0.0\n", b"invalid\n", b"\xff\xfe"):
+        marker.write_bytes(bad)
+        assert ema_addon.installed_version(addon_dir) is None
+
+    # Kaldırma işaretçiyi de temizler.
+    marker.write_text("0.2.8\n", encoding="utf-8")
+    assert ema_addon.remove_ema_addon(addon_dir=addon_dir) is True
+    assert not marker.exists()
+
+
+def test_widget_ema_outdated_badge_and_one_click_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from artemis.channels.desktop.voice_model_manager import VoiceModelManagerWidget
+    from artemis.i18n import set_language
+
+    app = QApplication.instance() or QApplication([])
+    cfg = _write_config(tmp_path)
+    addon_dir = tmp_path / "engines" / "ema"
+    silero_dir = tmp_path / "silero"
+    silero_dir.mkdir()
+    (silero_dir / silero.SILERO_MODEL_NAME).write_bytes(b"s")
+    dfn3_dir = tmp_path / "dfn3"
+    dfn3_dir.mkdir()
+
+    exe_name = _exe_name()
+    old_zip = _build_zip_bytes({exe_name: b"ema-0.2.8"})
+    old_sha = hashlib.sha256(old_zip).hexdigest()
+    old_asset, old_url, old_manifest = ema_addon.ema_release_urls("0.2.8")
+    ema_addon.install_ema_addon(
+        addon_dir=addon_dir,
+        version="0.2.8",
+        url_fetcher=lambda u: f"{old_sha}  {old_asset}\n".encode() if u == old_manifest else old_zip,
+    )
+
+    new_exe = b"ema-0.2.9"
+    new_zip = _build_zip_bytes({exe_name: new_exe})
+    new_asset, new_url, new_manifest = ema_addon.ema_release_urls("0.2.9")
+    stage = tmp_path / "pin_stage"
+    stage.mkdir()
+    (stage / exe_name).write_bytes(new_exe)
+    new_tree_sha = ema_pin.tree_digest(stage)
+
+    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.9")
+    monkeypatch.setattr(ema_pin, "EMA_ZIP_SHA256", hashlib.sha256(new_zip).hexdigest())
+    monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", hashlib.sha256(new_exe).hexdigest())
+    monkeypatch.setattr(ema_pin, "EMA_TREE_SHA256", new_tree_sha)
+
+    def fetch_new(url: str) -> bytes:
+        if url == new_url:
+            return new_zip
+        if url == new_manifest:
+            return f"{hashlib.sha256(new_zip).hexdigest()}  {new_asset}\n".encode()
+        raise AssertionError(url)
+
+    common = {
+        "whisper_installed": lambda _n: None,
+        "piper_models_dir": tmp_path / "models",
+        "silero_dir": silero_dir,
+        "dfn3_dir": dfn3_dir,
+        "ema_dir": addon_dir,
+        "hf_cache_roots": (),
+    }
+    widget = VoiceModelManagerWidget(
+        cfg,
+        inventory_fn=lambda p: inventory_voice_models(p, **common),
+        verify_fn=lambda eid, p: verify_voice_model(eid, p, **common),
+        download_fn=lambda eid, p: download_voice_model(
+            eid, p, url_fetcher=fetch_new, **common
+        ),
+        clean_fn=lambda eid, p: clean_voice_model(eid, p, **common),
+    )
+    try:
+        assert widget.select_entry(EMA_ENTRY_ID)
+        entry = widget.selected_entry()
+        assert entry is not None and entry.status == "outdated"
+        assert entry.integrity == "version_mismatch"
+        assert widget.download_button.text() == "Güncelle"
+        assert widget.download_button.isEnabled()
+        assert "Güncelleme gerekli" in widget.model_list.currentItem().text()
+        assert "Güncelleme: 1" in widget.summary_label.text()
+
+        # İngilizce yerelleştirme rozet ve düğme metinlerini doğrular.
+        set_language("en")
+        widget.apply_entries(widget.entries())
+        assert widget.select_entry(EMA_ENTRY_ID)
+        assert widget.download_button.text() == "Update"
+        assert "Update required" in widget.model_list.currentItem().text()
+        set_language("tr")
+        widget.apply_entries(widget.entries())
+        assert widget.select_entry(EMA_ENTRY_ID)
+
+        # Tek tıkla Güncelle yeni sürümü indirir ve durumu Hazır yapar.
+        assert widget.trigger_download(EMA_ENTRY_ID)
+        assert widget._thread is not None and widget._thread.wait(3000)
+        app.processEvents()
+        updated = widget.selected_entry()
+        assert updated is not None and updated.status == "ok"
+        assert ema_addon.installed_version(addon_dir) == "0.2.9"
+        assert widget.download_button.text() == "Kur"
+        assert not widget.download_button.isEnabled()
+        assert "Hazır" in widget.model_list.currentItem().text()
+    finally:
+        set_language("tr")
+        widget.finish()
+        widget.deleteLater()
+        app.processEvents()

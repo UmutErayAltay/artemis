@@ -860,3 +860,68 @@ def test_download_redirects_limited_to_known_hosts(url: str, ok: bool) -> None:
     elif not ok or "hf.co" in url or "huggingface" in url:
         with pytest.raises(ValueError):
             ema_addon._require_https_request(request)
+
+
+def test_summarize_health_and_verify_all_handle_outdated_status(tmp_path: Path) -> None:
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from artemis.channels.desktop.voice_model_manager import VoiceModelManagerWidget
+
+    entries = [
+        VoiceModelEntry(
+            id="silero:vad",
+            family="silero",
+            name="silero_vad.onnx",
+            label="Silero VAD (v5.1.2)",
+            path=tmp_path / "silero_vad.onnx",
+            size_bytes=1024,
+            status="ok",
+            integrity="sha256_ok",
+            bundled=True,
+            can_download=False,
+            can_clean=False,
+            active=True,
+            detail="Hazır.",
+        ),
+        VoiceModelEntry(
+            id="ema:addon",
+            family="ema",
+            name="ema",
+            label="EMA ses motoru (Türkçe, yerel)",
+            path=tmp_path / "ema",
+            size_bytes=2048,
+            status="outdated",
+            integrity="version_mismatch",
+            bundled=False,
+            can_download=True,
+            can_clean=True,
+            active=False,
+            detail="Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli.",
+            language="tr",
+        ),
+    ]
+    summary = summarize_health(entries)
+    assert summary.ok_count == 1
+    assert summary.outdated_count == 1
+    assert summary.corrupt_count == 0
+    assert summary.missing_count == 0
+
+    app = QApplication.instance() or QApplication([])
+    widget = VoiceModelManagerWidget(
+        tmp_path / "config.yaml",
+        inventory_fn=lambda _p: entries,
+        verify_fn=lambda eid, _p: next(e for e in entries if e.id == eid),
+    )
+    try:
+        assert "Güncelleme: 1" in widget.summary_label.text()
+        assert "Bozuk: 0" in widget.summary_label.text()
+        assert widget.trigger_verify_all()
+        assert widget._thread is not None and widget._thread.wait(3000)
+        app.processEvents()
+        assert "güncelleme gerekli" in widget.status_label.text()
+        assert "bozuk" not in widget.status_label.text().lower()
+    finally:
+        widget.finish()
+        widget.deleteLater()
+        app.processEvents()
