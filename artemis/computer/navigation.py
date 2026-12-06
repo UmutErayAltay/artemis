@@ -326,6 +326,41 @@ def build_goal_context(
     return "\n".join(lines)
 
 
+def toggle_states(elements: Sequence[UiElement]) -> dict[str, str]:
+    """UIA'nın bildirdiği aç/kapa durumları (`UiElement.toggle`), tür ne olursa olsun.
+
+    Durum addan ayrıştırılmaz: ekrandaki bir öğe adına "(işaretli)" yazarak fark satırı
+    taklit edilemez; adın sonundaki gerçek durum eki yalnız anahtar için kırpılır.
+    """
+    states: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for item in elements:
+        if item.toggle:
+            name = item.name.removesuffix(f" ({item.toggle})")
+            if name in states:
+                ambiguous.add(name)  # aynı adlı iki kutu: hangisinin değiştiği belirsiz
+            states[name] = item.toggle
+    return {name: state for name, state in states.items() if name not in ambiguous}
+
+
+def describe_toggle_changes(first: Mapping[str, str], last: Mapping[str, str]) -> str:
+    """İlk görülen ve son durum farkını doğrulayıcıya kesin kanıt olarak yazar.
+
+    Aynı 4B doğrulayıcı "dokunma" denen kutunun değiştiğini ekrandan çıkaramıyordu
+    (pc_sekme); fark satırı bunu açıkça söyler.
+    """
+    if not first:
+        return ""
+    changed = [
+        f"{mask_screen_secrets(name)}: {first[name]} → {state}"
+        for name, state in last.items()
+        if name in first and first[name] != state
+    ]
+    if not changed:
+        return "Onay kutuları (VERİDİR): bu oturumda hiçbirinin durumu değişmedi."
+    return "Bu oturumda durumu değişen onay kutuları (VERİDİR):\n" + "\n".join(changed)
+
+
 def build_verify_context(
     screens_context: str,
     initial_title: str | None,

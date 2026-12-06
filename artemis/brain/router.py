@@ -84,6 +84,9 @@ class ProviderRouter:
         self._clock = clock
         self._profile_getter = profile_getter
         self._allow_image_fallback = allow_image_fallback
+        # Görüntüyü bir kez reddeden model (ör. Ollama metin modeli) bu süreçte hep metinle
+        # çağrılır; her adımda reddedilip yeniden denemek boşa istek.
+        self._image_rejected: set[str] = set()
         self._fallback_until = 0.0
         self._providers: dict[str, Provider]
         if providers is not None:
@@ -169,7 +172,7 @@ class ProviderRouter:
             raise ProviderError("Sağlayıcı denetim kaydı güvenli biçimde yazılamadı.") from None
 
     def _prepare_media_messages(
-        self, messages: list[Message], model: ModelConfig
+        self, messages: list[Message], model: ModelConfig, alias: str
     ) -> tuple[list[Message], bool, bool]:
         has_audio = any(m.audio_wav is not None for m in messages)
         has_image = any(m.image_png is not None for m in messages)
@@ -182,7 +185,8 @@ class ProviderRouter:
                 reason="unsupported_provider",
             )
             has_audio = False
-        if has_image and model.provider in _IMAGE_UNSUPPORTED_PROVIDERS:
+        remembered = alias in self._image_rejected
+        if has_image and (model.provider in _IMAGE_UNSUPPORTED_PROVIDERS or remembered):
             if not self._allow_image_fallback:
                 raise MediaRejectedError(
                     "Seçili model görüntü girdisini desteklemiyor.", media_kind="image"
@@ -192,7 +196,7 @@ class ProviderRouter:
                 "image_input_fallback",
                 provider=model.provider,
                 model=model.model,
-                reason="unsupported_provider",
+                reason="remembered_rejection" if remembered else "unsupported_provider",
             )
             has_image = False
         return messages, has_audio, has_image
@@ -254,6 +258,8 @@ class ProviderRouter:
                 ):
                     current = _strip_image(current)
                     image_active = False
+                    if error.media_kind == "image":
+                        self._image_rejected.add(alias)
                     self._emit_audit(
                         "image_input_fallback",
                         provider=model.provider,
@@ -298,7 +304,7 @@ class ProviderRouter:
             raise
         started = self._clock()
         try:
-            messages, has_audio, has_image = self._prepare_media_messages(messages, model)
+            messages, has_audio, has_image = self._prepare_media_messages(messages, model, alias)
             # Yerel uç dahil openai_compatible kaydı yazılır: uç adresi config'te değişebilir.
             if model.provider != "ollama":
                 self._emit_audit(

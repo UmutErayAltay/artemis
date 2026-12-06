@@ -24,6 +24,7 @@ class _UiElement:
     rect: tuple[int, int, int, int]
     interactive: bool = True
     focused: bool = False
+    toggle: str | None = None
 
 
 class _UiaBackend:

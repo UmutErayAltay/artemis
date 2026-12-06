@@ -857,6 +857,9 @@ class UiElement:
     rect: tuple[int, int, int, int]  # x, y, width, height in virtual-desktop pixels
     interactive: bool  # Invoke / Value / Toggle pattern available
     focused: bool
+    # TogglePattern durumu ("işaretli"/"işaretsiz"); adda da son ek olarak görünür. Ayrı alan:
+    # doğrulama farkı ekrandaki (saldırgan yazabilir) addan değil UIA'nın kendisinden okunur.
+    toggle: str | None = None
 
 
 # Ön plan penceresinin erişilebilirlik ağacını tek geçişte (CacheRequest + genişlik öncelikli)
@@ -894,7 +897,8 @@ _UIA_SCRIPT = "\n".join(
         "    $ae::NameProperty, $ae::ControlTypeProperty, $ae::BoundingRectangleProperty,",
         "    $ae::IsOffscreenProperty, $ae::IsPasswordProperty, $ae::HasKeyboardFocusProperty,",
         "    $ae::IsInvokePatternAvailableProperty, $ae::IsValuePatternAvailableProperty,",
-        "    $ae::IsTogglePatternAvailableProperty",
+        "    $ae::IsTogglePatternAvailableProperty,",
+        "    [System.Windows.Automation.TogglePattern]::ToggleStateProperty",
         "  )) { [void]$cr.Add($p) }",
         "  $cr.Push()",
         "  try { $root = $ae::FromHandle($hwnd) } finally { [void]$cr.Pop() }",
@@ -917,6 +921,12 @@ _UIA_SCRIPT = "\n".join(
         "    $val = [bool]$el.GetCachedPropertyValue($ae::IsValuePatternAvailableProperty)",
         "    $tog = [bool]$el.GetCachedPropertyValue($ae::IsTogglePatternAvailableProperty)",
         "    $inter = $inv -or $val -or $tog",
+        # Onay kutusu durumu (On/Off) modele "(işaretli)/(işaretsiz)" olarak gider: durum
+        # görünmezse model "kapat"/"dokunma" hedefini ne yapabilir ne doğrulayabilir.
+        "    $ts = $null",
+        "    if ($tog) { $tv = $el.GetCachedPropertyValue("
+        "[System.Windows.Automation.TogglePattern]::ToggleStateProperty);"
+        " if ($tv -is [System.Windows.Automation.ToggleState]) { $ts = [string]$tv } }",
         "    $name = if ($c.IsPassword) { '<parola>' } else { [string]$c.Name }",
         "    $name = ($name -replace '\\s+', ' ').Trim()",
         "    if (-not $name -and -not $inter) { continue }",
@@ -925,13 +935,17 @@ _UIA_SCRIPT = "\n".join(
         "    $rect = @([int][math]::Round($r.Left), [int][math]::Round($r.Top),"
         " [int][math]::Round($r.Width), [int][math]::Round($r.Height))",
         "    $out.Add([pscustomobject]@{ k = $kind; n = $name; r = $rect;"
-        " i = $inter; f = [bool]$c.HasKeyboardFocus })",
+        " i = $inter; f = [bool]$c.HasKeyboardFocus; t = $ts })",
         "  }",
         "  if ($out.Count -eq 0) { '[]' } else {"
         " ConvertTo-Json -InputObject $out.ToArray() -Compress -Depth 4 }",
         "} catch { exit 4 }",
     ]
 )
+
+
+# Simülasyon ve eğitim verisiyle aynı ifade (bench/bilgisayar_testi.py).
+_TOGGLE_STATES = {"On": "işaretli", "Off": "işaretsiz"}
 
 
 def ui_elements(
@@ -1011,6 +1025,10 @@ def ui_elements(
         # Ekrandan gelen metin kontrol karakterleri taşıyamaz: her tüketicide (istem, onay
         # penceresi, günlük) satır bölme/biçim kaçamağı olmasın diye burada sıyırılır.
         clean_name = _sanitize_text(name, 80)
+        toggle = item.get("t")
+        state = _TOGGLE_STATES.get(toggle) if isinstance(toggle, str) else None
+        if state:
+            clean_name = f"{clean_name} ({state})".strip()
         kind = _sanitize_text(kind, 40)
         if not kind:
             continue
@@ -1022,6 +1040,7 @@ def ui_elements(
                 rect=(rect[0], rect[1], w, h),
                 interactive=interactive,
                 focused=focused,
+                toggle=state,
             )
         )
     return result

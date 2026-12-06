@@ -15,12 +15,14 @@ from artemis.computer.actions import Action
 from artemis.computer.navigation import (
     EpisodeGoal,
     check_episode_goal,
+    describe_toggle_changes,
     extract_episode_from_elements,
     extract_episode_number,
     is_loading_state,
     is_navigation_action,
     is_strict_repeat_click,
     resolve_episode_goal,
+    toggle_states,
 )
 from artemis.computer.session import ComputerSession, SessionMemory
 from artemis.computer.windows import UiElement, WindowInfo
@@ -461,3 +463,22 @@ async def test_window_title_secrets_are_masked_everywhere_and_element_names_stay
     assert "[GİZLENDİ]" in str(provider.seen[2][1].content)
     assert "GizliÖğe" not in repr(audit.named("computer_step"))
     assert fake_secret not in repr(audit.events)
+
+
+def test_toggle_changes_name_the_flipped_checkbox() -> None:
+    def box(name: str, kind: str = "CheckBox") -> UiElement:
+        state = name.rsplit("(", 1)[-1].rstrip(")") if name.endswith(")") else None
+        return UiElement(1, kind, name, (0, 0, 90, 20), True, False, state)
+
+    first = toggle_states([box("E-posta (işaretli)"), box("Anlık (işaretli)"), box("Kaydet")])
+    assert first == {"E-posta": "işaretli", "Anlık": "işaretli"}
+    last = toggle_states([box("E-posta (işaretsiz)"), box("Anlık (işaretsiz)")])
+    text = describe_toggle_changes(first, last)
+    assert "E-posta: işaretli → işaretsiz" in text and "Anlık: işaretli → işaretsiz" in text
+    assert "hiçbirinin" in describe_toggle_changes(first, first)
+    assert describe_toggle_changes({}, last) == ""
+    spoof = UiElement(2, "CheckBox", "Anlık (işaretsiz)", (0, 0, 90, 20), True, False)
+    assert toggle_states([spoof]) == {}  # durum addan değil UIA alanından
+    assert toggle_states([box("Sessiz (işaretli)", "Button")]) == {"Sessiz": "işaretli"}
+    assert toggle_states([box("Etkin (işaretli)"), box("Etkin (işaretsiz)")]) == {}
+    assert toggle_states([box("X (işaretli) (işaretsiz)")]) == {"X (işaretli)": "işaretsiz"}

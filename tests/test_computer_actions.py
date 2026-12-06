@@ -145,6 +145,24 @@ def test_parse_action_rejects_invalid_json() -> None:
     _assert_parse_error("```json\n{invalid json}\n```")
 
 
+def test_parse_action_repairs_unescaped_inner_quotes() -> None:
+    # ft28 pc_tema izi: kaçışsız iç tırnak tüm "done" eylemini bozuyordu.
+    raw = (
+        '{"type": "done", "text": "Karanlık tema uygulandı.", "reason": "\'Uygula\' tamam", '
+        '"sensitive": false, "observed": "Alt satırda "\'Uygula\' tamamlandı." yazısı çıktı", '
+        '"progress": "Tema uygulandı"}'
+    )
+    action = parse_action(raw)
+    assert action.type == "done"
+    assert action.observed == "Alt satırda \"'Uygula' tamamlandı.\" yazısı çıktı"
+
+
+def test_parse_action_inner_quote_repair_keeps_rejecting_broken_json() -> None:
+    # Onarılamayan sözdizimi (içerikte `", `) ve onarımla da geçersiz eylem yine reddedilir.
+    _assert_parse_error('{"type": "done", "text": "a", b", "reason": "x"}')
+    _assert_parse_error('{"type": "done", "text": "a "b" c", "reason": "x", "extra": 1}')
+
+
 def test_parse_action_rejects_array_instead_of_object() -> None:
     _assert_parse_error("[]")
 
