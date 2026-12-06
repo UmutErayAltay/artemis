@@ -17,7 +17,11 @@ from pathlib import Path, PureWindowsPath
 import httpx
 
 from artemis.channels.voice import ema_pin
-from artemis.config.paths import ema_addon_dir, ema_sidecar_executable
+from artemis.config.paths import (
+    ema_addon_dir,
+    ema_addon_version_file,
+    ema_sidecar_executable,
+)
 from artemis.update_check import current_version
 
 EMA_ADDON_REPO = "UmutErayAltay/artemis"
@@ -49,12 +53,58 @@ def running_version() -> str:
     return current_version()
 
 
-def ema_release_urls(version: str | None = None) -> tuple[str, str, str]:
-    """Çalışan sürüme kilitli EMA eklenti zip ve SHA256SUMS.txt adreslerini döndürür."""
+def _normalize_version(version: str | None = None) -> str:
     raw = running_version() if version is None else version
     cleaned = raw.strip().lstrip("vV")
     if not cleaned or cleaned == "0.0.0" or _VERSION_RE.fullmatch(cleaned) is None:
         raise ValueError(f"Geçersiz uygulama sürümü: {raw!r}")
+    return cleaned
+
+
+def installed_version(addon_dir: Path | None = None) -> str | None:
+    """Kurulu EMA eklentisinin sürüm işaretçisini okur; yoksa veya geçersizse `None` döner."""
+    marker = ema_addon_version_file(addon_dir)
+    try:
+        with marker.open("rb") as handle:
+            raw_bytes = handle.read(128)
+        raw = raw_bytes.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    cleaned = raw.strip().lstrip("vV")
+    if not cleaned or cleaned == "0.0.0" or _VERSION_RE.fullmatch(cleaned) is None:
+        return None
+    return cleaned
+
+
+def addon_matches_running_version(addon_dir: Path | None = None) -> bool:
+    """Sürüm işaretçisi mevcutsa ve çalışan Artemis sürümüyle eşleşiyorsa True döner."""
+    installed = installed_version(addon_dir)
+    if installed is None:
+        return False
+    running = running_version().strip().lstrip("vV")
+    return bool(running) and running != "0.0.0" and installed == running
+
+
+def _write_version_marker(addon_dir: Path, version: str) -> None:
+    """Kurulum sonrası sürüm işaretçisini eklenti klasörü dışına atomik olarak yazar."""
+    marker = ema_addon_version_file(addon_dir)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(
+        dir=marker.parent, prefix=f".{marker.name}.", suffix=".tmp"
+    )
+    os.close(fd)
+    temp = Path(temp_name)
+    try:
+        temp.write_text(f"{version}\n", encoding="utf-8")
+        os.replace(temp, marker)
+    finally:
+        with contextlib.suppress(OSError):
+            temp.unlink(missing_ok=True)
+
+
+def ema_release_urls(version: str | None = None) -> tuple[str, str, str]:
+    """Çalışan sürüme kilitli EMA eklenti zip ve SHA256SUMS.txt adreslerini döndürür."""
+    cleaned = _normalize_version(version)
     asset_name = f"Artemis-EMA-{cleaned}.zip"
     release_prefix = f"{EMA_RELEASE_BASE_URL}/v{cleaned}"
     return (
@@ -354,7 +404,8 @@ def install_ema_addon(
     if resolved_target == resolved_target.parent:
         raise ValueError("Kök klasöre eklenti kurulamaz.")
 
-    asset_name, zip_url, manifest_url = ema_release_urls(version)
+    cleaned_version = _normalize_version(version)
+    asset_name, zip_url, manifest_url = ema_release_urls(cleaned_version)
     expected_sha = _pinned_zip_sha(asset_name)
     if expected_sha is None:
         # Kaynaktan çalışma: gömülü özet yok, release manifestine güvenilir.
@@ -418,6 +469,7 @@ def install_ema_addon(
             raise ValueError(str(exc)) from exc
         _swap_directory_atomic(staging_dir, target_dir)
         staging_dir = None
+        _write_version_marker(target_dir, cleaned_version)
         return ema_sidecar_executable(target_dir, windows=windows)
     finally:
         with contextlib.suppress(OSError):
@@ -434,7 +486,10 @@ def remove_ema_addon(addon_dir: Path | None = None) -> bool:
     resolved = target_dir.resolve()
     if resolved == resolved.parent:
         raise ValueError("Kök klasör silinemez.")
+    marker = ema_addon_version_file(target_dir)
     if not target_dir.exists():
+        with contextlib.suppress(OSError):
+            marker.unlink(missing_ok=True)
         return False
     # Önce tek adımda kenara al: yan süreç exe'yi kilitliyse Windows yeniden adlandırmayı
     # reddeder ve hiçbir dosya silinmez (yarım kaldırma yok, K9-3).
@@ -447,4 +502,6 @@ def remove_ema_addon(addon_dir: Path | None = None) -> bool:
             "EMA ses motoru şu an kullanımda; sesi kapatıp yeniden deneyin."
         ) from error
     shutil.rmtree(trash_dir, ignore_errors=True)
+    with contextlib.suppress(OSError):
+        marker.unlink(missing_ok=True)
     return True

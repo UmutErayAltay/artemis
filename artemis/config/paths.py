@@ -65,6 +65,27 @@ def ema_sidecar_executable(
     return base / ("artemis-ema.exe" if is_windows else "artemis-ema")
 
 
+def ema_addon_version_file(
+    addon_dir: Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+    windows: bool | None = None,
+) -> Path:
+    """Kurulu EMA eklentisinin sürüm işaretçisi yolu (`ema_addon_dir()` dışında kardeş dosya).
+
+    Ağaç özeti (`tree_digest`) eklenti klasörü altındaki her dosyayı kapsadığı için işaretçi
+    klasörün içine değil, üst klasörüne (`<ad>.version`) yazılır.
+    """
+    base = (
+        ema_addon_dir(env=env, home=home, windows=windows)
+        if addon_dir is None
+        else Path(addon_dir)
+    )
+    name = base.name or "ema"
+    return base.parent / f"{name}.version"
+
+
 def bundled_example_config() -> Path:
     """Depo kökündeki veya dondurulmuş paketin içindeki `config.example.yaml` yolu."""
     if getattr(sys, "frozen", False):
