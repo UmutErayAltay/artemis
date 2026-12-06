@@ -1,7 +1,8 @@
 """README ekran görüntülerini gerçek demo penceresinden yeniden üretir.
 
 Kullanım:
-    python scripts/capture_screenshots.py [--scale 2] [--lang en] [--out DİZİN] [--extra]
+    python scripts/capture_screenshots.py [--scale 2] [--lang en]
+        [--theme light] [--out DİZİN] [--extra]
 
 Qt offscreen çalışır; sahte sağlayıcı, geçici bellek, ağ/mikrofon/kayıt defteri yok.
 Pet ayarları (QSettings) geçici dizine yönlendirilir; varsayılan çıktı docs/assets/desktop/
@@ -70,6 +71,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Arayüz dili (varsayılan: tr).",
     )
     parser.add_argument(
+        "--theme",
+        choices=("light", "dark", "light-mixed", "dark-mixed"),
+        default=None,
+        help="Pencere teması (varsayılan: uygulamanın varsayılan teması).",
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         default=OUT,
@@ -125,7 +132,13 @@ def save(widget_or_pixmap: object, name: str, out_dir: Path | None = None) -> No
     print(f"{name}: {pixmap.width()}x{pixmap.height()}")
 
 
-def make_pet(app: QApplication, ini: Path, **state: object) -> PetWidget:
+def make_pet(
+    app: QApplication,
+    ini: Path,
+    *,
+    theme: str | None = None,
+    **state: object,
+) -> PetWidget:
     """Tek durumlu pet; animasyon, sabit adımlarla yakınsayana dek ilerletilir."""
     del app
     from PySide6.QtCore import QPoint, QSettings
@@ -143,6 +156,8 @@ def make_pet(app: QApplication, ini: Path, **state: object) -> PetWidget:
         settings=QSettings(str(ini), QSettings.Format.IniFormat),
         reduced_motion=True,  # rastgele göz kırpma/bakış yok: çıktı tekrarlanabilir
     )
+    if theme is not None:
+        pet.apply_theme(theme)
     if state.get("voice"):
         pet.set_voice(str(state["voice"]))
     pet.set_busy(bool(state.get("busy")))
@@ -163,6 +178,7 @@ def capture_pet(
     *,
     lang: str = "tr",
     out_dir: Path | None = None,
+    theme: str | None = None,
 ) -> None:
     """Pet durum şeridini (Hazır, Dinliyor, Düşünüyor, Onay, Yanıt balonu) yakalar."""
     from PySide6.QtCore import QRect, Qt
@@ -190,7 +206,7 @@ def capture_pet(
     painter.setPen(QColor("#A9B8C9"))
     x = 24
     for i, (label, state) in enumerate(cells):
-        pet = make_pet(app, tmp / f"pet{i}.ini", **state)
+        pet = make_pet(app, tmp / f"pet{i}.ini", theme=theme, **state)
         shot = pet.grab()
         painter.drawPixmap(x, 24, shot)
         painter.drawText(QRect(x, 148, shot.width(), 20), Qt.AlignmentFlag.AlignHCenter, label)
@@ -205,10 +221,12 @@ def capture_projects(
     *,
     lang: str = "tr",
     out_dir: Path | None = None,
+    theme: str | None = None,
 ) -> None:
     """Projeler sekmesini sahte taslak ve proje durumuyla yakalar."""
     from PySide6.QtWidgets import QTabWidget
 
+    from artemis.channels.desktop import themes
     from artemis.channels.desktop.app import _STYLE
     from artemis.channels.desktop.projects_panel import ProjectsPanel
     from artemis.i18n import t
@@ -248,7 +266,7 @@ def capture_projects(
     panel.set_busy(False)
     tabs = QTabWidget()
     tabs.addTab(panel, t("Projeler"))
-    tabs.setStyleSheet(_STYLE)
+    tabs.setStyleSheet(themes.stylesheet(theme) if theme is not None else _STYLE)
     tabs.resize(1080, 920)
     tabs.show()
     app.processEvents()
@@ -293,10 +311,12 @@ def capture_settings(
     extra: bool = False,
     tmp: Path | None = None,
     out_dir: Path | None = None,
+    theme: str | None = None,
 ) -> None:
     """Ayarlar sayfalarını, Oto onay risk uyarısını ve istenirse ConnectWizard'ı yakalar."""
     from PySide6.QtWidgets import QScrollArea
 
+    from artemis.channels.desktop import themes
     from artemis.channels.desktop.connect_wizard import ConnectWizard
 
     panel = window.settings_panel
@@ -338,6 +358,8 @@ def capture_settings(
             cfg = cfg_dir / "config.yaml"
             shutil.copy(REPO / "config" / "config.example.yaml", cfg)
             wiz = ConnectWizard(cfg, local_probe=lambda: [], open_url=lambda _u: None)
+            if theme is not None:
+                wiz.setStyleSheet(themes.stylesheet(theme))
             try:
                 wiz.resize(760, 640)
                 wiz.show()
@@ -367,7 +389,9 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication
 
+    from artemis.channels.desktop import themes
     from artemis.channels.desktop.app import _STYLE, ApprovalDialog, build_window
+    from artemis.channels.desktop.window_theme import apply_theme
     from artemis.i18n import set_language, t
 
     set_language(args.lang)
@@ -378,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication([])
     assert isinstance(app, QApplication)
     app.setFont(QFont("Segoe UI", 10))
-    app.setStyleSheet(_STYLE)
+    app.setStyleSheet(themes.stylesheet(args.theme) if args.theme is not None else _STYLE)
     with tempfile.TemporaryDirectory(prefix="artemis-shots-") as name:
         tmp = Path(name)
         # Pet konumu/görünürlüğü gerçek kullanıcı ayarlarına bakmasın ya da yazmasın.
@@ -391,6 +415,8 @@ def main(argv: list[str] | None = None) -> int:
         demo_config = cfg_dir / "demo.yaml"
         demo_config.write_bytes((REPO / "config" / "config.example.yaml").read_bytes())
         window = build_window(demo_config, demo=True, app=app)
+        if args.theme is not None:
+            apply_theme(window, args.theme)
         try:
             # 1180 px'te başlık çubuğu (Oto onay düğmesi eklendi) "DEMO" rozetini kırpıyor.
             window.resize(1280, 780)
@@ -419,9 +445,11 @@ def main(argv: list[str] | None = None) -> int:
             save(window.overlay, "overlay.png", out_dir=out_dir)
             window.overlay.hide()
 
-            capture_settings(app, window, extra=args.extra, tmp=tmp, out_dir=out_dir)
-            capture_pet(app, tmp, lang=args.lang, out_dir=out_dir)
-            capture_projects(app, lang=args.lang, out_dir=out_dir)
+            capture_settings(
+                app, window, extra=args.extra, tmp=tmp, out_dir=out_dir, theme=args.theme
+            )
+            capture_pet(app, tmp, lang=args.lang, out_dir=out_dir, theme=args.theme)
+            capture_projects(app, lang=args.lang, out_dir=out_dir, theme=args.theme)
         finally:
             window._request_exit()
             with contextlib.suppress(TimeoutError):

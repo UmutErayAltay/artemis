@@ -165,3 +165,10 @@ def test_dark_palette_is_cool_graphite_not_warm() -> None:
         value = THEMES["dark"][token]
         red, blue = int(value[1:3], 16), int(value[5:7], 16)
         assert red <= blue, (token, value)
+
+
+def test_light_palette_is_cool_neutral_not_warm() -> None:
+    for token in ("bg", "surface", "soft", "nav", "border"):
+        value = THEMES["light"][token]
+        red, blue = int(value[1:3], 16), int(value[5:7], 16)
+        assert red <= blue, (token, value)
