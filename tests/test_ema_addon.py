@@ -491,10 +491,13 @@ def test_widget_ema_outdated_badge_and_one_click_update(
     old_zip = _build_zip_bytes({exe_name: b"ema-0.2.8"})
     old_sha = hashlib.sha256(old_zip).hexdigest()
     old_asset, old_url, old_manifest = ema_addon.ema_release_urls("0.2.8")
+    def fetch_old(url: str) -> bytes:
+        return f"{old_sha}  {old_asset}\n".encode() if url == old_manifest else old_zip
+
     ema_addon.install_ema_addon(
         addon_dir=addon_dir,
         version="0.2.8",
-        url_fetcher=lambda u: f"{old_sha}  {old_asset}\n".encode() if u == old_manifest else old_zip,
+        url_fetcher=fetch_old,
     )
 
     new_exe = b"ema-0.2.9"

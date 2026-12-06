@@ -356,7 +356,8 @@ class VoiceModelManagerWidget(QFrame):
         summary = summarize_health(self._all_entries)
         if summary.outdated_count:
             summary_text = t(
-                "{ok}/{total} hazır · Güncelleme: {outdated} · Eksik: {missing} · Bozuk: {corrupt} · Disk: {size}"
+                "{ok}/{total} hazır · Güncelleme: {outdated} · "
+                "Eksik: {missing} · Bozuk: {corrupt} · Disk: {size}"
             ).format(
                 ok=summary.ok_count,
                 total=summary.total,
