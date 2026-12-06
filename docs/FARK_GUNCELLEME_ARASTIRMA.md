@@ -44,11 +44,11 @@ Artemis'in mevcut Windows dağıtım ve güncelleme hattı aşağıdaki bileşen
 
 ### 2.1. Bu Çalışma Ağacında Doğrudan Ölçülebilenler
 
-Bu çalışma ağacında (`dist\Artemis` mevcut değil) yerel iki PyInstaller derlemesi bulunmadığı için ardışık iki sürümün gerçek `dist\Artemis` dosya listeleri **doğrudan ölçülemedi (doğrulanmadı)**. Depodan doğrudan ölçülen gerçekler şunlardır:
+Ana depoda tek bir yerel derleme var (2026-12-06, 0.2.8 etiketli, `dist\Artemis`: 2648 dosya, 472.463.938 bayt; `Artemis.exe` 17.921.870 B + `artemis-cli.exe` 17.925.966 B = ~35,8 MB). Ardışık iki sürümün dosya listeleri karşılaştırılamadığı için fark boyutu **doğrudan ölçülemedi (doğrulanmadı)**; iki exe tam inerse B1'in alt sınırı ~36 MB'tır, ~15 MB alt tahmini iyimserdir. Depodan doğrudan ölçülen gerçekler şunlardır:
 
 | Bileşen | Ölçülen Değer | Kaynak / Not |
 | --- | ---: | --- |
-| Tam Windows kurucusu (`Artemis-Setup-<ver>.exe`) | ~172 MB | Brief / yayımlanan Inno Setup LZMA2 solid kurucusu |
+| Tam Windows kurucusu (`Artemis-Setup-<ver>.exe`) | ~172 MB | Yerel derleme `Artemis-Setup-0.2.8.exe` 172.394.078 B (2026-12-06); yayımlanan varlık boyutu ayrıca doğrulanmalı |
 | `artemis/**/*.py` toplam kaynak kodu | 3,43 MB (3.428.406 B) | Bu çalışma ağacından doğrudan ölçüldü (sıkıştırılmış `.pyc` bundan küçüktür) |
 | Gömülü ONNX ses modelleri (`dfn3` + `silero` + `smart_turn`) | 19,60 MB (19.593.923 B) | `artemis/channels/voice/models/` altında doğrudan ölçüldü; kod sürümlerinde değişmez |
 | `v0.2.7` → `v0.2.8` git farkı | 113 dosya (+13.936 / -2.192 satır) | Bağımlılık sürüm değişikliği büyük olsa da saf Python kodu değişimi birkaç yüz KB düzeyindedir |

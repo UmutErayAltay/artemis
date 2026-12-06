@@ -8,7 +8,7 @@
 
 Bugün paketlenmiş Windows kurulumu (`%LOCALAPPDATA%\Programs\Artemis`) yeni bir sürüm çıktığında
 [artemis/update_check.py](../../artemis/update_check.py) üzerinden tüm Inno Setup kurucusunu
-(`Artemis-Setup-<sürüm>.exe`, ~172 MB) indiriyor, GitHub API'sinden gelen SHA-256 özetiyle
+(`Artemis-Setup-<sürüm>.exe`, ~172 MB; yerel 0.2.8 derlemesi 172.394.078 B) indiriyor, GitHub API'sinden gelen SHA-256 özetiyle
 doğruluyor ve kurulum sihirbazını açıyor (ADR 0081). Oysa tipik bir kod sürümünde `artemis/`
 altındaki saf Python kaynaklarının tamamı yalnızca ~3,43 MB'tır; kurucunun büyük bölümü nadiren
 değişen yerel kütüphaneler (`PySide6`, `onnxruntime`, `ctranslate2`, `livekit`, `numpy`, `av`) ve
