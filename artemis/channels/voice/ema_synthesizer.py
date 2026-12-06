@@ -17,8 +17,9 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from artemis.channels.voice import ema_pin
+from artemis.channels.voice import ema_addon, ema_pin
 from artemis.channels.voice.core import PCMChunk
+from artemis.channels.voice.ema_pin import EMA_OUTDATED_MSG as EMA_OUTDATED_MSG
 from artemis.channels.voice.ema_sidecar import ERROR_FRAME_FLAG, ERROR_NAME_MAX
 from artemis.config.paths import ema_sidecar_executable
 from artemis.config.settings import VoiceConfig
@@ -112,8 +113,14 @@ class EmaSynthesizer:
             if not self._exe_verified:
                 # K9-5/K10-1: kurulumdan sonra exe veya _internal ağacı değişti mi.
                 # Her (yeniden) başlatmada tekrarlanır: _kill_sidecar bayrağı sıfırlar.
-                ema_pin.verify_ema_executable(exe)
-                ema_pin.verify_ema_tree(exe.parent)
+                # Doğrulama başarısızsa sürüm işaretçisine bakılmaksızın exe asla çalışmaz.
+                try:
+                    ema_pin.verify_ema_executable(exe)
+                    ema_pin.verify_ema_tree(exe.parent)
+                except RuntimeError as error:
+                    if not ema_addon.addon_matches_running_version(exe.parent):
+                        raise RuntimeError(EMA_OUTDATED_MSG) from error
+                    raise
                 self._exe_verified = True
             return (str(exe),)
         raise RuntimeError(EMA_NOT_INSTALLED_MSG)

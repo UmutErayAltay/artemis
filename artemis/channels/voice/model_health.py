@@ -104,6 +104,9 @@ from artemis.channels.voice.model_inventory import (
     _sha256_file as _sha256_file,
 )
 from artemis.channels.voice.model_inventory import (
+    _verify_ema_installation as _verify_ema_installation,
+)
+from artemis.channels.voice.model_inventory import (
     build_piper_voice_spec as build_piper_voice_spec,
 )
 from artemis.channels.voice.model_inventory import (
@@ -178,15 +181,20 @@ def verify_voice_model(
         and entry.path is not None
         and ema_sidecar_executable(entry.path).is_file()
     ):
-        digest = _sha256_file(ema_sidecar_executable(entry.path))
-        pinned = ema_pin.EMA_EXE_SHA256
-        if pinned and digest != pinned.lower():
+        exe = ema_sidecar_executable(entry.path)
+        status, integrity, detail = _verify_ema_installation(
+            entry.path, exe, active=entry.active
+        )
+        if status != "ok":
             return replace(
                 entry,
-                status="corrupt",
-                integrity="sha256_mismatch",
-                detail=f"SHA-256 uyuşmuyor ({digest[:12]}…); yeniden kurun.",
+                status=status,
+                integrity=integrity,
+                can_download=True,
+                detail=detail,
             )
+        digest = _sha256_file(exe)
+        pinned = bool(ema_pin.EMA_EXE_SHA256 or ema_pin.EMA_TREE_SHA256)
         return VoiceModelEntry(
             id=entry.id,
             family=entry.family,
