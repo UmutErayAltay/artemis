@@ -61,20 +61,46 @@ def test_parse_args_defaults() -> None:
     args = cs.parse_args([])
     assert args.scale == 1
     assert args.lang == "tr"
+    assert args.theme is None
     assert args.extra is False
     assert args.out == REPO / "docs" / "assets" / "desktop"
 
 
 def test_parse_args_explicit(tmp_path: Path) -> None:
-    """Açıkça verilen --scale, --lang, --out ve --extra bayrakları doğru ayrıştırılır."""
+    """Açıkça verilen --scale, --lang, --theme, --out ve --extra bayrakları doğru ayrıştırılır."""
     cs = _load_script_module()
     args = cs.parse_args(
-        ["--scale", "2", "--lang", "en", "--out", str(tmp_path), "--extra"]
+        [
+            "--scale",
+            "2",
+            "--lang",
+            "en",
+            "--theme",
+            "light",
+            "--out",
+            str(tmp_path),
+            "--extra",
+        ]
     )
     assert args.scale == 2
     assert args.lang == "en"
+    assert args.theme == "light"
     assert args.out == tmp_path
     assert args.extra is True
+
+
+@pytest.mark.parametrize("theme", ("light", "dark", "light-mixed", "dark-mixed"))
+def test_parse_args_theme_choices(theme: str) -> None:
+    """Desteklenen dört tema adı --theme seçeneğiyle kabul edilir."""
+    cs = _load_script_module()
+    assert cs.parse_args(["--theme", theme]).theme == theme
+
+
+def test_parse_args_rejects_unknown_theme() -> None:
+    """Geçersiz tema adı komut satırı ayrıştırmasında reddedilir."""
+    cs = _load_script_module()
+    with pytest.raises(SystemExit):
+        cs.parse_args(["--theme", "sepia"])
 
 
 def test_capture_screenshots_2x_en_extra(tmp_path: Path) -> None:
@@ -165,3 +191,37 @@ def test_about_screenshot_label_has_no_real_user_path(tmp_path: Path) -> None:
     finally:
         set_language("tr")
         panel.deleteLater()
+
+
+def test_capture_screenshots_theme_option_changes_rendered_palette(tmp_path: Path) -> None:
+    """--theme light seçeneği yakalanan pencereyi açık tema renkleriyle çizer."""
+    pytest.importorskip("PySide6")
+    from PySide6.QtGui import QImage
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--theme",
+            "light",
+            "--out",
+            str(tmp_path),
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, (
+        f"Betik hata ile çıktı ({result.returncode}):\n"
+        f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+    )
+    for png_name in ("welcome.png", "projects.png"):
+        image = QImage(str(tmp_path / png_name))
+        assert not image.isNull(), png_name
+        pixel = image.pixelColor(image.width() - 3, image.height() - 3)
+        assert (pixel.red() + pixel.green() + pixel.blue()) / 3 > 180, (
+            png_name,
+            pixel.name(),
+        )
