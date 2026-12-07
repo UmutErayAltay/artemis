@@ -6,7 +6,7 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
-- Bilgisayar kullanımı: doğrulama modeli yanlışlıkla "evet" dediğinde zaten okunan UIA onay kutusu/anahtar durumlarına (aç/kapa/dokunma) ve hedefteki tırnak içi alan değerlerine göre deterministik kural vetosu uygulanıyor; çelişki somut gerekçeyle tek düzeltme turuna iletiliyor (`ADR 0039` ek karar 2026-12-07).
+- Bilgisayar kullanımı: doğrulama modeli yanlışlıkla "evet" dediğinde zaten okunan UIA onay kutusu/anahtar durumlarına (aç/kapa/dokunma) göre muhafazakâr, deterministik bir kural vetosu uygulanıyor; çelişki somut gerekçeyle tek düzeltme turuna iletiliyor (`ADR 0039` ek karar 2026-12-07).
 
 ## 0.2.9 (2026-12-07)
 
