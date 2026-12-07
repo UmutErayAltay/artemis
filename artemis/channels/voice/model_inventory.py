@@ -726,36 +726,6 @@ def _dfn3_entry(settings: Settings, dfn3_dir: Path | None) -> VoiceModelEntry:
     )
 
 
-def _verify_ema_installation(
-    resolved_dir: Path, exe: Path, *, active: bool
-) -> tuple[ModelStatus, str, str]:
-    """Kurulu EMA eklentisini gömülü özetlerle doğrular; sürüm uyumsuzluğunu bozulmadan ayırır."""
-    pinned = bool(ema_pin.EMA_EXE_SHA256 or ema_pin.EMA_TREE_SHA256)
-    if not pinned:
-        return "ok", "ok", "Etkin · Kurulu." if active else "Kurulu."
-    try:
-        ema_pin.verify_ema_executable(exe)
-        ema_pin.verify_ema_tree(resolved_dir)
-    except RuntimeError:
-        if not addon_matches_running_version(resolved_dir):
-            detail = "Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli."
-            if active:
-                detail = f"Etkin · {detail}"
-            return "outdated", "version_mismatch", detail
-        detail = "EMA eklenti dosyası doğrulanamadı; yeniden kurun."
-        try:
-            digest = _sha256_file(exe)
-        except OSError:
-            digest = ""
-        if digest and ema_pin.EMA_EXE_SHA256 and digest != ema_pin.EMA_EXE_SHA256.lower():
-            detail = f"SHA-256 uyuşmuyor ({digest[:12]}…); yeniden kurun."
-        if active:
-            detail = f"Etkin · {detail}"
-        return "corrupt", "sha256_mismatch", detail
-    detail = "Etkin · Kurulu." if active else "Kurulu."
-    return "ok", "sha256_ok", detail
-
-
 def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
     resolved_dir = ema_addon_dir() if ema_dir is None else Path(ema_dir)
     exe = ema_sidecar_executable(resolved_dir)
@@ -768,9 +738,30 @@ def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
             exe_size = 0
         if exe_size > 0:
             size_bytes = _dir_size_bytes(resolved_dir)
-            status, integrity, detail = _verify_ema_installation(
-                resolved_dir, exe, active=active
-            )
+            # Envanter hafif kalır: ~300 MB eklenti ağacı burada özetlenmez;
+            # gömülü özet varsa yalnız ağaç dışı sürüm işaretçisi denetlenir.
+            pinned = bool(ema_pin.EMA_EXE_SHA256 or ema_pin.EMA_TREE_SHA256)
+            if pinned and not addon_matches_running_version(resolved_dir):
+                detail = "Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli."
+                if active:
+                    detail = f"Etkin · {detail}"
+                return VoiceModelEntry(
+                    id=EMA_ENTRY_ID,
+                    family="ema",
+                    name="ema",
+                    label=EMA_ENTRY_LABEL,
+                    path=resolved_dir,
+                    size_bytes=size_bytes,
+                    status="outdated",
+                    integrity="version_mismatch",
+                    bundled=False,
+                    can_download=True,
+                    can_clean=True,
+                    active=active,
+                    detail=detail,
+                    language="tr",
+                )
+            detail = "Etkin · Kurulu." if active else "Kurulu."
             return VoiceModelEntry(
                 id=EMA_ENTRY_ID,
                 family="ema",
@@ -778,10 +769,10 @@ def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
                 label=EMA_ENTRY_LABEL,
                 path=resolved_dir,
                 size_bytes=size_bytes,
-                status=status,
-                integrity=integrity,
+                status="ok",
+                integrity="ok",
                 bundled=False,
-                can_download=(status != "ok"),
+                can_download=False,
                 can_clean=True,
                 active=active,
                 detail=detail,

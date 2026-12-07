@@ -531,10 +531,14 @@ class VoiceModelManagerWidget(QFrame):
         snapshot = list(self._all_entries)
 
         def _work() -> tuple[list[VoiceModelEntry], str]:
+            verified_by_id: dict[str, VoiceModelEntry] = {}
             for entry in snapshot:
                 if entry.status != "missing":
-                    self._verify_fn(entry.id, self._config_path)
-            entries = self._inventory_fn(self._config_path)
+                    verified_by_id[entry.id] = self._verify_fn(entry.id, self._config_path)
+            entries = [
+                verified_by_id.get(entry.id, entry)
+                for entry in self._inventory_fn(self._config_path)
+            ]
             summary = summarize_health(entries)
             if summary.corrupt_count and summary.outdated_count:
                 msg = t(
@@ -564,7 +568,10 @@ class VoiceModelManagerWidget(QFrame):
 
         def _work() -> tuple[list[VoiceModelEntry], str]:
             verified = self._verify_fn(target_id, self._config_path)
-            entries = self._inventory_fn(self._config_path)
+            entries = [
+                verified if item.id == verified.id else item
+                for item in self._inventory_fn(self._config_path)
+            ]
             if verified.status == "ok":
                 msg = t("{label} doğrulandı ({detail}).").format(
                     label=t(verified.label), detail=verified.detail

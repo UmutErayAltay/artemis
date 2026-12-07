@@ -306,11 +306,14 @@ def test_marker_differs_but_digests_match_is_ok(
         "hf_cache_roots": (),
     }
     inv = {e.id: e for e in inventory_voice_models(cfg, **common)}
-    assert inv[EMA_ENTRY_ID].status == "ok"
-    assert inv[EMA_ENTRY_ID].integrity == "sha256_ok"
+    # Envanter özet hesaplamadan yalnız sürüm işaretçisine bakar.
+    assert inv[EMA_ENTRY_ID].status == "outdated"
+    assert inv[EMA_ENTRY_ID].integrity == "version_mismatch"
+    assert inv[EMA_ENTRY_ID].can_download is True
     verified = verify_voice_model(EMA_ENTRY_ID, cfg, **common)
     assert verified.status == "ok"
     assert verified.integrity == "sha256_ok"
+    assert verified.can_download is False
 
 
 def test_tree_only_mismatch_distinguishes_outdated_from_tampered(
@@ -345,3 +348,80 @@ def test_tree_only_mismatch_distinguishes_outdated_from_tampered(
     newer_ver = verify_voice_model(EMA_ENTRY_ID, cfg, **common)
     assert newer_ver.status == "outdated"
     assert newer_ver.integrity == "version_mismatch"
+
+
+def test_inventory_skips_ema_hashing_and_verify_hashes_tree_once(
+    tmp_path: Path, pinned: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from artemis.channels.voice import model_health, model_inventory
+
+    addon = tmp_path / "ema"
+    ema_addon.install_ema_addon(addon, url_fetcher=_fetcher(pinned))
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(yaml.safe_dump({}), encoding="utf-8")
+    common = {
+        "whisper_installed": lambda _n: None,
+        "piper_models_dir": tmp_path / "models",
+        "silero_dir": tmp_path / "silero",
+        "dfn3_dir": tmp_path / "dfn3",
+        "ema_dir": addon,
+        "hf_cache_roots": (),
+    }
+
+    def forbid_hash(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("Envanter EMA dosyalarını özetlememeli.")
+
+    real_tree_digest = ema_pin.tree_digest
+    real_sha256 = ema_pin.sha256_file
+    real_inv_sha256 = model_inventory._sha256_file
+
+    monkeypatch.setattr(ema_pin, "tree_digest", forbid_hash)
+    monkeypatch.setattr(ema_pin, "sha256_file", forbid_hash)
+    monkeypatch.setattr(model_inventory, "_sha256_file", forbid_hash)
+
+    # Eşleşen sürüm işaretçisi -> özetleme olmadan ok.
+    inv_ok = {e.id: e for e in inventory_voice_models(cfg, **common)}
+    assert inv_ok[EMA_ENTRY_ID].status == "ok"
+    assert inv_ok[EMA_ENTRY_ID].integrity == "ok"
+    assert inv_ok[EMA_ENTRY_ID].can_download is False
+    assert inv_ok[EMA_ENTRY_ID].can_clean is True
+
+    # Farklı sürüm veya eksik işaretçi -> özetleme olmadan outdated.
+    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.8")
+    inv_older = {e.id: e for e in inventory_voice_models(cfg, **common)}
+    assert inv_older[EMA_ENTRY_ID].status == "outdated"
+    assert inv_older[EMA_ENTRY_ID].integrity == "version_mismatch"
+    assert inv_older[EMA_ENTRY_ID].can_download is True
+    assert inv_older[EMA_ENTRY_ID].can_clean is True
+
+    marker = ema_addon_version_file(addon)
+    marker.unlink()
+    inv_missing_marker = {e.id: e for e in inventory_voice_models(cfg, **common)}
+    assert inv_missing_marker[EMA_ENTRY_ID].status == "outdated"
+    assert inv_missing_marker[EMA_ENTRY_ID].integrity == "version_mismatch"
+
+    # Açık doğrulama tree_digest'i tam 1 kez çağırır, ek _sha256_file yapmaz.
+    marker.write_text("0.2.7\n", encoding="utf-8")
+    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.7")
+    tree_calls: list[Path] = []
+    extra_sha_calls: list[Path] = []
+
+    def spy_tree_digest(root: Path) -> str:
+        tree_calls.append(root)
+        return real_tree_digest(root)
+
+    def spy_extra_sha(path: Path) -> str:
+        extra_sha_calls.append(path)
+        return real_inv_sha256(path)
+
+    monkeypatch.setattr(ema_pin, "tree_digest", spy_tree_digest)
+    monkeypatch.setattr(ema_pin, "sha256_file", real_sha256)
+    monkeypatch.setattr(model_inventory, "_sha256_file", spy_extra_sha)
+    monkeypatch.setattr(model_health, "_sha256_file", spy_extra_sha)
+
+    verified = verify_voice_model(EMA_ENTRY_ID, cfg, **common)
+    assert verified.status == "ok"
+    assert verified.integrity == "sha256_ok"
+    assert verified.can_download is False
+    assert tree_calls == [addon]
+    assert extra_sha_calls == []

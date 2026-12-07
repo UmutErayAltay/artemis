@@ -925,3 +925,87 @@ def test_summarize_health_and_verify_all_handle_outdated_status(tmp_path: Path) 
         widget.finish()
         widget.deleteLater()
         app.processEvents()
+
+
+def test_trigger_verify_all_hashes_ema_tree_once_and_surfaces_tamper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from artemis.channels.desktop.voice_model_manager import VoiceModelManagerWidget
+    from artemis.channels.voice import ema_addon, ema_pin
+    from artemis.channels.voice.model_health import EMA_ENTRY_ID
+    from artemis.config.paths import ema_addon_version_file, ema_sidecar_executable
+
+    app = QApplication.instance() or QApplication([])
+    cfg = _write_config(tmp_path)
+    hf_cache = tmp_path / "hf_cache"
+    small_snap = _make_whisper_cache(hf_cache, "small", bin_bytes=b"w" * 256)
+    piper_dir = tmp_path / "models"
+    _make_piper_pair(piper_dir, "tr_TR-dfki-medium", onnx_bytes=b"p" * 256)
+    silero_dir, dfn3_dir = _copy_bundled_silero_and_dfn3(tmp_path)
+
+    addon_dir = tmp_path / "engines" / "ema"
+    exe = ema_sidecar_executable(addon_dir)
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_bytes(b"ema-exe-bytes")
+    internal = addon_dir / "_internal" / "a.dll"
+    internal.parent.mkdir(parents=True, exist_ok=True)
+    internal.write_bytes(b"ema-dll-bytes")
+    ema_addon_version_file(addon_dir).write_text("0.2.9\n", encoding="utf-8")
+
+    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.9")
+    monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", ema_pin.sha256_file(exe))
+    monkeypatch.setattr(ema_pin, "EMA_TREE_SHA256", ema_pin.tree_digest(addon_dir))
+
+    tree_calls: list[Path] = []
+    real_tree_digest = ema_pin.tree_digest
+
+    def spy_tree_digest(root: Path) -> str:
+        tree_calls.append(root)
+        return real_tree_digest(root)
+
+    monkeypatch.setattr(ema_pin, "tree_digest", spy_tree_digest)
+
+    common = {
+        "whisper_installed": lambda name: small_snap if name == "small" else None,
+        "piper_models_dir": piper_dir,
+        "piper_pins": {"tr_TR-dfki-medium": (None, None)},
+        "silero_dir": silero_dir,
+        "dfn3_dir": dfn3_dir,
+        "ema_dir": addon_dir,
+        "hf_cache_roots": (hf_cache,),
+    }
+    widget = VoiceModelManagerWidget(
+        cfg,
+        inventory_fn=lambda p: inventory_voice_models(p, **common),
+        verify_fn=lambda eid, p: verify_voice_model(eid, p, **common),
+    )
+    try:
+        # Açılış envanteri EMA ağacını hiç özetlemez.
+        assert tree_calls == []
+
+        assert widget.trigger_verify_all()
+        assert widget._thread is not None and widget._thread.wait(3000)
+        app.processEvents()
+        # 5 kurulu model doğrulansa ve envanter yenilense bile EMA ağacı tam 1 kez özetlenir.
+        assert tree_calls == [addon_dir]
+        assert "Tüm kurulu modeller doğrulandı" in widget.status_label.text()
+
+        # Aynı sürüm işaretçisinde dosya bozulursa Tümünü doğrula bunu yakalayıp arayüze yansıtır.
+        tree_calls.clear()
+        internal.write_bytes(b"tampered-dll")
+        assert widget.trigger_verify_all()
+        assert widget._thread is not None and widget._thread.wait(3000)
+        app.processEvents()
+        assert tree_calls == [addon_dir]
+        assert "1 bozuk" in widget.status_label.text()
+        ema_entry = next(e for e in widget.entries() if e.id == EMA_ENTRY_ID)
+        assert ema_entry.status == "corrupt"
+        assert ema_entry.integrity == "sha256_mismatch"
+        assert ema_entry.can_download is True
+    finally:
+        widget.finish()
+        widget.deleteLater()
+        app.processEvents()
