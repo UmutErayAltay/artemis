@@ -198,3 +198,25 @@ Yerel bench izinde (ft20, `pc_alan_duzelt`) model e-postayı alanı temizlemeden
    tuşlar (Enter, Alt+F4, Delete, Ctrl+D) her durumda hassastır. Beyan edilmemiş yan etkili bir
    tıklamadan sonra tek bir düzeltme turu açılabilir; kabul edilen kalan risk budur.
    Denetime `computer_verify_retry` yazılır.
+
+## Ek karar (2026-12-07): doğrulamada kural tabanlı vetolar
+
+Doğrulama modeli (bugün aynı yerel 4B model) yanlışlıkla "evet" dediğinde yalnızca yazılan metin
+(`ADR 0070`) ve bölüm hedefi vetosu bunu yakalayabiliyordu; UIA onay kutusu/anahtar durumları ve
+hedefteki açık alan değerleri yalnızca modele metin olarak gidiyordu. Yeni ekran görüntüsü veya
+model çağrısı eklemeden, zaten gözlemlenen UIA olgularına dayanan iki deterministik veto eklendi
+(`artemis/computer/verify_rules.py`, Windows içe aktarımı yok):
+
+1. **Onay kutusu/anahtar kuralı (`check_toggle_rules`).** Hedef metnindeki açık aç/kapa/dokunma
+   niyetleri Türkçe çekim eki ve harf uyumlu (`İ`/`I`) tekil eşleşmeyle `_toggles_first` /
+   `_toggles_last` adlarına bağlanır. Son UIA durumu niyetle çelişiyorsa (ör. açık istenen öğe
+   işaretsizse ya da "dokunma" denen öğenin durumu değiştiyse) doğrulama veto edilir.
+2. **Alan değeri kuralı (`check_field_value_rule` + `_os_check` uzantısı).** Hedef tırnak içinde
+   açık bir değer istiyorsa (`Ad alanına "Ayşe" yaz`), doğrulama anındaki UIA `Edit` değeri
+   (`<parola>` hariç) uyuşmadığında veto edilir; yazım adımında son yazılan metin hedefteki tek
+   tırnak içi değerden farklıysa `_os_check` odaktaki alanı beklenen değer için de denetler. Ham
+   alan içeriği denetime yazılmaz; öğe adları `mask_screen_secrets` ile temizlenir.
+3. **Yalnız veto ve görüşsüzlük.** Kurallar başarısız doğrulamayı asla başarıya çevirmez; kanıt
+   eksik, belirsiz veya doğrulama hiç çalışamadıysa (`VERIFY_NOT_RUN`) `None` döner. Veto metni
+   `computer_verify` denetiminde `os_check: "contradiction"` olarak kaydedilir ve açıkken tek
+   düzeltme turuna (`_open_verify_retry`) somut gerekçe olarak verilir.
