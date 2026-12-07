@@ -1,7 +1,8 @@
 """Oturum sonu doğrulaması ve model çağrısı (session.py'den davranış değişmeden ayrıldı).
 
-`done` sonrası doğrulama modeli, OS kanıtı ve bölüm hedefi vetosu burada birleşir. Birleşik
-karar yalnız veto eder: başarısız doğrulamayı asla başarıya çevirmez.
+`done` sonrası doğrulama modeli, OS kanıtı ve kural tabanlı vetolar (bölüm hedefi, onay
+kutusu/anahtar durumu) burada birleşir. Birleşik karar yalnız veto eder: başarısız
+doğrulamayı asla başarıya çevirmez.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from artemis.computer.navigation import (
 from artemis.computer.planner import SessionMemory, build_verify_messages, render_elements
 from artemis.computer.session_observe import ObservationMixin
 from artemis.computer.session_types import _RETRY_PROMPT, SessionResult
+from artemis.computer.verify_rules import check_toggle_rules
 
 if TYPE_CHECKING:
     from artemis.computer.windows import UiElement
@@ -63,14 +65,28 @@ class VerifyMixin(ObservationMixin):
             goal, done_text, limit
         )
         os_ok, os_text = await self._os_check(limit, ask_ui=verdict[0])
-        # Bölüm hedefi kanıtı da yalnız veto eder: başarısız doğrulamayı asla başarıya çevirmez.
+        # Bölüm hedefi ve onay kutusu kuralları yalnız veto eder: başarısız doğrulamayı asla
+        # başarıya çevirmez; kanıt eksik/belirsizse görüş bildirmez (None).
         goal_ok, goal_text = check_episode_goal(
             self._episode_goal, self._initial_title, elements, verify_title
         )
-        combined_ok = verdict[0] and os_ok is not False and goal_ok is not False
-        if goal_ok is False:
+        if verdict[1].startswith(VERIFY_NOT_RUN):
+            toggle_ok: bool | None = None
+            toggle_text = ""
+        else:
+            # Yalnızca doğrulama anında gözlemlenen öğelerdeki onay kutularına bakılır;
+            # önceki pencerelerden kalan `_toggles_last` kayıtları veto üretmez.
+            toggle_ok, toggle_text = check_toggle_rules(goal, toggle_states(elements))
+        vetoes = [
+            text
+            for ok, text in ((goal_ok, goal_text), (toggle_ok, toggle_text))
+            if ok is False and text
+        ]
+        combined_ok = verdict[0] and os_ok is not False and not vetoes
+        if vetoes:
             os_state = "contradiction"
-            os_detail = goal_text if os_ok is None else f"{os_text}; {goal_text}"
+            joined = "; ".join(vetoes)
+            os_detail = joined if os_ok is None else f"{os_text}; {joined}"
         else:
             os_state = "unknown" if os_ok is None else "ok" if os_ok else "contradiction"
             os_detail = os_text

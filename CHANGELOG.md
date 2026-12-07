@@ -6,6 +6,7 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+- Bilgisayar kullanımı: doğrulama modeli yanlışlıkla "evet" dediğinde yalın tekil aç/kapa hedefleri için doğrulama anındaki UIA onay kutusu/anahtar durumuna göre dar kapsamlı, deterministik bir kural vetosu uygulanıyor; çok adımlı veya şüpheli hedeflerde görüş bildirilmiyor, çelişki somut gerekçeyle tek düzeltme turuna iletiliyor (`ADR 0039` ek karar 2026-12-07).
 - Düzeltme (Piper): kurulu uygulamada Piper ses sentezi `AttributeError` ile açılmıyordu; Piper'ın derlenmiş espeak köprüsü pakete eklenmiyordu. Köprü artık pakette ve sürüm derlemesi varlığını denetliyor.
 
 ## 0.2.10 (2026-12-07)
