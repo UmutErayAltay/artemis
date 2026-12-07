@@ -31,7 +31,10 @@ from PySide6.QtWidgets import (
 from artemis.channels.desktop.form_kit import button_row, meta_label
 from artemis.channels.desktop.page_kit import PathHint
 from artemis.channels.desktop.thread_shutdown import DETACHED, shutdown_thread, start_unparented
-from artemis.channels.voice.ema_addon import EMA_APPROX_SIZE_MB
+from artemis.channels.voice.ema_addon import (
+    EMA_APPROX_DISK_MB,
+    EMA_APPROX_DOWNLOAD_MB,
+)
 from artemis.channels.voice.model_health import (
     _PIPER_VOICE_RE,
     VoiceModelEntry,
@@ -84,6 +87,7 @@ class _ModelOpThread(QThread):
     completed = Signal(int, str, object, str)
     failed = Signal(int, str, str)
     progress = Signal(int, object, object)
+    phase = Signal(int, str)
 
     def __init__(
         self,
@@ -96,22 +100,38 @@ class _ModelOpThread(QThread):
             Callable[[Callable[[int, int | None], None]], tuple[list[VoiceModelEntry], str]]
             | None
         ) = None,
+        phase_progress_work: (
+            Callable[
+                [Callable[[int, int | None], None], Callable[[str], None]],
+                tuple[list[VoiceModelEntry], str],
+            ]
+            | None
+        ) = None,
     ) -> None:
         super().__init__(parent)
         self.generation = generation
         self.op = op
         self._work = work
         self._progress_work = progress_work
+        self._phase_progress_work = phase_progress_work
 
     def _emit_progress(self, done: int, total: int | None) -> None:
         if not self.isInterruptionRequested():
             self.progress.emit(self.generation, done, total)
 
+    def _emit_phase(self, stage: str) -> None:
+        if not self.isInterruptionRequested():
+            self.phase.emit(self.generation, stage)
+
     def run(self) -> None:
         # BaseException dahil her yolda GUI bir sonuç almalı (durum etiketi takılı kalmasın).
         reported = False
         try:
-            if self._progress_work is not None:
+            if self._phase_progress_work is not None:
+                entries, message = self._phase_progress_work(
+                    self._emit_progress, self._emit_phase
+                )
+            elif self._progress_work is not None:
                 entries, message = self._progress_work(self._emit_progress)
             else:
                 entries, message = self._work()
@@ -434,9 +454,21 @@ class VoiceModelManagerWidget(QFrame):
     def _entry_detail_text(entry: VoiceModelEntry) -> str:
         if entry.family == "ema":
             if entry.status == "ok":
+                if entry.size_bytes > 0:
+                    size_text = format_size_bytes(entry.size_bytes)
+                    return (
+                        t("Etkin · Kurulu ({size}).").format(size=size_text)
+                        if entry.active
+                        else t("Kurulu ({size}).").format(size=size_text)
+                    )
                 return t("Etkin · Kurulu.") if entry.active else t("Kurulu.")
             if entry.status == "missing":
-                return t("Kurulu değil (~{mb} MB).").format(mb=EMA_APPROX_SIZE_MB)
+                return t(
+                    "Kurulu değil (İndirme ~{download_mb} MB, diskte ~{disk_mb} MB)."
+                ).format(
+                    download_mb=EMA_APPROX_DOWNLOAD_MB,
+                    disk_mb=EMA_APPROX_DISK_MB,
+                )
             if entry.status == "outdated":
                 return (
                     t("Etkin · Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli.")
@@ -511,6 +543,13 @@ class VoiceModelManagerWidget(QFrame):
             Callable[[Callable[[int, int | None], None]], tuple[list[VoiceModelEntry], str]]
             | None
         ) = None,
+        phase_progress_work: (
+            Callable[
+                [Callable[[int, int | None], None], Callable[[str], None]],
+                tuple[list[VoiceModelEntry], str],
+            ]
+            | None
+        ) = None,
     ) -> bool:
         if self._is_thread_running():
             return False
@@ -518,10 +557,17 @@ class VoiceModelManagerWidget(QFrame):
         gen = self._generation
         self._current_op = op
         self._cancel_event = threading.Event()
-        thread = _ModelOpThread(gen, op, work, progress_work=progress_work)
+        thread = _ModelOpThread(
+            gen,
+            op,
+            work,
+            progress_work=progress_work,
+            phase_progress_work=phase_progress_work,
+        )
         thread.completed.connect(self._on_task_done)
         thread.failed.connect(self._on_task_failed)
         thread.progress.connect(self._on_task_progress)
+        thread.phase.connect(self._on_task_phase)
         thread.finished.connect(self._on_task_finished)
         self._thread = thread
         self.status_label.setText(busy_message)
@@ -648,8 +694,9 @@ class VoiceModelManagerWidget(QFrame):
             msg = t("{label} indirildi ve hazır.").format(label=t(downloaded.label))
             return entries, msg
 
-        def _progress_work(
+        def _phase_progress_work(
             report: Callable[[int, int | None], None],
+            report_phase: Callable[[str], None],
         ) -> tuple[list[VoiceModelEntry], str]:
             if self._custom_download_fn is not None:
                 return _work()
@@ -657,6 +704,7 @@ class VoiceModelManagerWidget(QFrame):
                 target_id,
                 self._config_path,
                 progress=report,
+                phase=report_phase,
                 cancelled=self._is_interrupted,
             )
             entries = self._run_inventory()
@@ -667,19 +715,33 @@ class VoiceModelManagerWidget(QFrame):
             "download",
             t("Model indiriliyor…"),
             _work,
-            progress_work=_progress_work,
+            phase_progress_work=_phase_progress_work,
         )
 
     def _on_cancel_clicked(self) -> None:
         self._cancel_event.set()
         self.cancel_button.setEnabled(False)
 
+    def _on_task_phase(self, generation: int, stage: str) -> None:
+        if generation != self._generation:
+            return
+        if stage == "downloading":
+            self.status_label.setText(t("İndiriliyor…"))
+        elif stage == "extracting":
+            self.status_label.setText(t("Açılıyor…"))
+        elif stage == "verifying":
+            self.status_label.setText(t("Doğrulanıyor…"))
+        elif stage == "installing":
+            self.status_label.setText(t("Kuruluyor…"))
+
     def _on_task_progress(self, generation: int, done: object, total: object) -> None:
         if generation != self._generation or not isinstance(done, int):
             return
         if isinstance(total, int) and total > 0:
+            pct = min(100, int(done * 100 // total))
             self.status_label.setText(
-                t("İndiriliyor: {done} MB / {total} MB").format(
+                t("İndiriliyor: %{pct} ({done} MB / {total} MB)").format(
+                    pct=pct,
                     done=f"{done / 1e6:.1f}",
                     total=f"{total / 1e6:.1f}",
                 )
@@ -808,6 +870,7 @@ class VoiceModelManagerWidget(QFrame):
                     ("completed", self._on_task_done),
                     ("failed", self._on_task_failed),
                     ("progress", self._on_task_progress),
+                    ("phase", self._on_task_phase),
                     ("finished", self._on_task_finished),
                 ):
                     return

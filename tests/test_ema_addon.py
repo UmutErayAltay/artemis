@@ -572,3 +572,205 @@ def test_widget_ema_outdated_badge_and_one_click_update(
         widget.finish()
         widget.deleteLater()
         app.processEvents()
+
+
+def test_install_emits_phases_and_cleans_only_own_stale_temps(tmp_path: Path) -> None:
+    """Kurulum aşamaları sırayla bildirilir; yalnız kendi öneklerimizdeki artıklar silinir."""
+    engines_dir = tmp_path / "engines"
+    engines_dir.mkdir(parents=True)
+    addon_dir = engines_dir / "ema"
+
+    # Kendi öneklerimiz (temizlenmeli).
+    stale_zip = engines_dir / ".ema-ab12.zip.tmp"
+    stale_zip.write_bytes(b"half")
+    stale_extract = engines_dir / ".ema-extract-old"
+    stale_extract.mkdir()
+    (stale_extract / "junk.bin").write_bytes(b"j")
+    stale_stage = engines_dir / ".ema-stage-old"
+    stale_stage.mkdir()
+    stale_bak = engines_dir / ".ema.bak-old"
+    stale_bak.mkdir()
+    stale_del = engines_dir / ".ema.del-old"
+    stale_del.mkdir()
+
+    # Kendi öneğimiz OLMAYAN dosyalar/klasörler (asla dokunulmamalı).
+    keep_file = engines_dir / "kullanici-notu.txt"
+    keep_file.write_text("sakla", encoding="utf-8")
+    keep_dir = engines_dir / "baska-motor"
+    keep_dir.mkdir()
+    (keep_dir / "veri.bin").write_bytes(b"123")
+    keep_partial_prefix = engines_dir / ".ema-not-a-zip.txt"
+    keep_partial_prefix.write_text("sakla", encoding="utf-8")
+
+    exe_name = _exe_name()
+    zip_bytes = _build_zip_bytes({exe_name: b"fake-ema-binary", "weights.bin": b"w" * 4096})
+    digest = hashlib.sha256(zip_bytes).hexdigest()
+    asset, zip_url, manifest_url = ema_addon.ema_release_urls("0.2.9")
+
+    def fake_fetch(url: str) -> bytes:
+        return f"{digest}  {asset}\n".encode() if url == manifest_url else zip_bytes
+
+    phases: list[str] = []
+    ema_addon.install_ema_addon(
+        addon_dir=addon_dir,
+        version="0.2.9",
+        url_fetcher=fake_fetch,
+        phase=phases.append,
+    )
+
+    assert phases == ["downloading", "extracting", "verifying", "installing"]
+    assert not stale_zip.exists()
+    assert not stale_extract.exists()
+    assert not stale_stage.exists()
+    assert not stale_bak.exists()
+    assert not stale_del.exists()
+    # Yabancı dosyalar tamamen korunur.
+    assert keep_file.read_text(encoding="utf-8") == "sakla"
+    assert (keep_dir / "veri.bin").read_bytes() == b"123"
+    assert keep_partial_prefix.read_text(encoding="utf-8") == "sakla"
+    # Kilit dosyası kurulum bitince temizlenir.
+    assert not (engines_dir / ema_addon.EMA_INSTALL_LOCK_NAME).exists()
+
+
+def test_install_exclusive_lock_blocks_concurrent_install(tmp_path: Path) -> None:
+    """Bir EMA kurulumu sürerken ikinci kurulum reddedilir ve ilk kurulumu bozmaz."""
+    import threading
+
+    engines_dir = tmp_path / "engines"
+    addon_dir = engines_dir / "ema"
+    exe_name = _exe_name()
+    zip_bytes = _build_zip_bytes({exe_name: b"fake-ema-binary"})
+    digest = hashlib.sha256(zip_bytes).hexdigest()
+    asset, zip_url, manifest_url = ema_addon.ema_release_urls("0.2.9")
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_fetch(url: str) -> bytes:
+        if url == manifest_url:
+            return f"{digest}  {asset}\n".encode()
+        entered.set()
+        assert release.wait(5)
+        return zip_bytes
+
+    errors: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            ema_addon.install_ema_addon(
+                addon_dir=addon_dir,
+                version="0.2.9",
+                url_fetcher=slow_fetch,
+            )
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    try:
+        assert entered.wait(3)
+        assert (engines_dir / ema_addon.EMA_INSTALL_LOCK_NAME).exists()
+        with pytest.raises(RuntimeError, match="zaten sürüyor"):
+            ema_addon.install_ema_addon(
+                addon_dir=addon_dir,
+                version="0.2.9",
+                url_fetcher=lambda u: f"{digest}  {asset}\n".encode()
+                if u == manifest_url
+                else zip_bytes,
+            )
+    finally:
+        release.set()
+        thread.join(timeout=5)
+    assert errors == []
+    assert (addon_dir / exe_name).is_file()
+    assert not (engines_dir / ema_addon.EMA_INSTALL_LOCK_NAME).exists()
+
+
+def test_widget_ema_size_hint_phases_and_double_click_guard(tmp_path: Path) -> None:
+    """Öncesinde indirme/disk boyutu, kurulumda aşama/yüzde ve çift tıklama koruması çalışır."""
+    import threading
+
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from artemis.channels.desktop.voice_model_manager import VoiceModelManagerWidget
+    from artemis.i18n import set_language
+
+    app = QApplication.instance() or QApplication([])
+    cfg = _write_config(tmp_path)
+    addon_dir = tmp_path / "engines" / "ema"
+    silero_dir = tmp_path / "silero"
+    silero_dir.mkdir()
+    (silero_dir / silero.SILERO_MODEL_NAME).write_bytes(b"s")
+    dfn3_dir = tmp_path / "dfn3"
+    dfn3_dir.mkdir()
+
+    common = {
+        "whisper_installed": lambda _n: None,
+        "piper_models_dir": tmp_path / "models",
+        "silero_dir": silero_dir,
+        "dfn3_dir": dfn3_dir,
+        "ema_dir": addon_dir,
+        "hf_cache_roots": (),
+    }
+    widget = VoiceModelManagerWidget(
+        cfg,
+        inventory_fn=lambda p: inventory_voice_models(p, **common),
+    )
+    try:
+        assert widget.select_entry(EMA_ENTRY_ID)
+        assert "İndirme ~280 MB, diskte ~680 MB" in widget.detail_label.text()
+
+        # Yüzde ve aşama metinleri arayüzde görünür (TR ve EN).
+        gen = widget._generation
+        widget._on_task_progress(gen, 5_000_000, 10_000_000)
+        assert "%50" in widget.status_label.text()
+        assert "5.0 MB / 10.0 MB" in widget.status_label.text()
+
+        for stage, expected in (
+            ("downloading", "İndiriliyor…"),
+            ("extracting", "Açılıyor…"),
+            ("verifying", "Doğrulanıyor…"),
+            ("installing", "Kuruluyor…"),
+        ):
+            widget._on_task_phase(gen, stage)
+            assert widget.status_label.text() == expected
+
+        set_language("en")
+        widget.apply_entries(widget.entries())
+        assert widget.select_entry(EMA_ENTRY_ID)
+        assert "Download ~280 MB, ~680 MB on disk" in widget.detail_label.text()
+        widget._on_task_phase(widget._generation, "verifying")
+        assert widget.status_label.text() == "Verifying…"
+        set_language("tr")
+
+        # İkinci tıklama çalışan kurulumu tekrar başlatmaz.
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_download(_eid: str, _cfg: Path):
+            started.set()
+            release.wait(5)
+            return widget.entries()[0]
+
+        widget._custom_download_fn = slow_download
+        widget._download_fn = slow_download
+        assert widget.trigger_download(EMA_ENTRY_ID) is True
+        assert started.wait(3)
+        assert widget.trigger_download(EMA_ENTRY_ID) is False
+        release.set()
+        assert widget._thread is not None and widget._thread.wait(3000)
+        app.processEvents()
+
+        # Kurulum sonrası gerçek disk boyutu gösterilir (sabit 680 MB değil).
+        addon_dir.mkdir(parents=True, exist_ok=True)
+        (addon_dir / _exe_name()).write_bytes(b"X" * 2048)
+        widget.refresh()
+        assert widget.select_entry(EMA_ENTRY_ID)
+        assert "2.0 KB" in widget.detail_label.text()
+        assert "680 MB" not in widget.detail_label.text()
+    finally:
+        set_language("tr")
+        widget.finish()
+        widget.deleteLater()
+        app.processEvents()

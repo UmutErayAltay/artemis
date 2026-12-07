@@ -11,8 +11,9 @@ import shutil
 import stat
 import sys
 import tempfile
+import threading
 import zipfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path, PureWindowsPath
 
 import httpx
@@ -30,9 +31,18 @@ EMA_ADDON_REPO = "UmutErayAltay/artemis"
 EMA_RELEASE_BASE_URL = f"https://github.com/{EMA_ADDON_REPO}/releases/download"
 EMA_MAX_DOWNLOAD_BYTES = 600 * 1024 * 1024
 EMA_MANIFEST_MAX_BYTES = 1024 * 1024
-EMA_APPROX_SIZE_MB = 300
+# Kurulum öncesi yaklaşık boyut sabitleri: sıkıştırılmış sürüm arşivi ~280 MB,
+# açıldıktan sonra CPU PyTorch (~573 MB) + EMA ağırlıkları (~99 MB) diskte ~680 MB yer tutar.
+EMA_APPROX_DOWNLOAD_MB = 280
+EMA_APPROX_DISK_MB = 680
+EMA_APPROX_SIZE_MB = EMA_APPROX_DOWNLOAD_MB
 EMA_MAX_EXTRACTED_BYTES = 2 * 1024 * 1024 * 1024
 EMA_MAX_ZIP_ENTRIES = 50_000
+EMA_INSTALL_LOCK_NAME = ".ema.install.lock"
+EMA_INSTALL_BUSY_MSG = "EMA eklenti kurulumu zaten sürüyor."
+
+_ACTIVE_INSTALLS_LOCK = threading.Lock()
+_ACTIVE_INSTALL_DIRS: set[Path] = set()
 
 _VERSION_RE = re.compile(r"^\d+(?:\.\d+)+(?:[a-zA-Z0-9._-]+)?$")
 _SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
@@ -47,6 +57,7 @@ _FORBIDDEN_CHARS = frozenset('<>:"|?*') | {chr(c) for c in range(32)}
 UrlFetchFn = Callable[[str], bytes]
 StreamFetchFn = Callable[[str], Iterable[bytes]]
 ProgressFn = Callable[[int, int | None], None]
+PhaseFn = Callable[[str], None]
 CancelFn = Callable[[], bool]
 
 
@@ -428,12 +439,112 @@ def _validate_zip_member_path(raw_name: str, dest_root: Path) -> Path:
     return target
 
 
+def _is_stale_ema_temp_name(name: str, target_name: str = "ema") -> bool:
+    """Yalnız Artemis'in kendi EMA geçici dosya/klasör öneklerini tanır."""
+    if name.startswith(".ema-") and name.endswith(".zip.tmp"):
+        return True
+    prefixes = [
+        ".ema-extract-",
+        ".ema-stage-",
+        ".ema.bak-",
+        ".ema.del-",
+    ]
+    if target_name and target_name != "ema":
+        prefixes.append(f".{target_name}.bak-")
+        prefixes.append(f".{target_name}.del-")
+    return any(name.startswith(prefix) for prefix in prefixes)
+
+
+def cleanup_stale_ema_temps(
+    engines_dir: Path, *, target_name: str = "ema"
+) -> list[Path]:
+    """Önceki yarıda kalan EMA kurulumlarından kalan geçici dosya/klasörleri siler.
+
+    Yalnız özel kurulum kilidi alındıktan sonra çağrılır; kendi öneklerimizle eşleşmeyen
+    hiçbir dosya veya klasöre asla dokunmaz.
+    """
+    removed: list[Path] = []
+    if not engines_dir.is_dir():
+        return removed
+    try:
+        entries = list(engines_dir.iterdir())
+    except OSError:
+        return removed
+    for entry in entries:
+        if not _is_stale_ema_temp_name(entry.name, target_name):
+            continue
+        try:
+            if entry.is_symlink() or entry.is_file():
+                entry.unlink(missing_ok=True)
+                removed.append(entry)
+            elif entry.is_dir():
+                shutil.rmtree(entry, ignore_errors=False)
+                removed.append(entry)
+        except OSError:
+            continue
+    return removed
+
+
+@contextlib.contextmanager
+def _ema_install_lock(target_dir: Path) -> Iterator[None]:
+    """Aynı anda yalnızca tek EMA kurulumunun çalışmasını süreç içi ve dosya kilidiyle sağlar."""
+    resolved = target_dir.resolve()
+    with _ACTIVE_INSTALLS_LOCK:
+        if resolved in _ACTIVE_INSTALL_DIRS:
+            raise RuntimeError(EMA_INSTALL_BUSY_MSG)
+        _ACTIVE_INSTALL_DIRS.add(resolved)
+    engines_dir = resolved.parent
+    lock_path = engines_dir / EMA_INSTALL_LOCK_NAME
+    fd: int | None = None
+    locked = False
+    try:
+        engines_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            if sys.platform == "win32":
+                import msvcrt
+
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"1")
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked = True
+        except OSError as exc:
+            raise RuntimeError(EMA_INSTALL_BUSY_MSG) from exc
+        yield
+    finally:
+        if fd is not None:
+            if locked:
+                with contextlib.suppress(OSError):
+                    if sys.platform == "win32":
+                        import msvcrt
+
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                    else:
+                        import fcntl
+
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            if locked:
+                with contextlib.suppress(OSError):
+                    lock_path.unlink(missing_ok=True)
+        with _ACTIVE_INSTALLS_LOCK:
+            _ACTIVE_INSTALL_DIRS.discard(resolved)
+
+
 def safe_extract_zip(
     zip_path: Path,
     dest_dir: Path,
     *,
     max_total_bytes: int = EMA_MAX_EXTRACTED_BYTES,
     max_entries: int = EMA_MAX_ZIP_ENTRIES,
+    cancelled: CancelFn | None = None,
 ) -> None:
     """Zip-slip, sembolik bağlantı ve boyut taşmasına karşı doğrulayarak zip açar."""
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -445,6 +556,8 @@ def safe_extract_zip(
         if len(infos) > max_entries:
             raise ValueError("Arşiv çok fazla dosya içeriyor.")
         for info in infos:
+            if cancelled is not None and cancelled():
+                raise ValueError("EMA eklenti kurulumu iptal edildi.")
             mode = info.external_attr >> 16
             if stat.S_ISLNK(mode):
                 raise ValueError(f"Arşivde sembolik bağlantı reddedildi: {info.filename!r}")
@@ -459,6 +572,8 @@ def safe_extract_zip(
             target.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(info, "r") as src, open(target, "wb") as out:
                 while chunk := src.read(_COPY_CHUNK_BYTES):
+                    if cancelled is not None and cancelled():
+                        raise ValueError("EMA eklenti kurulumu iptal edildi.")
                     total_bytes += len(chunk)
                     if total_bytes > max_total_bytes:
                         raise ValueError("Açılan arşiv toplam boyut sınırını aştı.")
@@ -512,6 +627,7 @@ def install_ema_addon(
     url_fetcher: UrlFetchFn | None = None,
     stream_fetcher: StreamFetchFn | None = None,
     progress: ProgressFn | None = None,
+    phase: PhaseFn | None = None,
     cancelled: CancelFn | None = None,
     windows: bool | None = None,
 ) -> Path:
@@ -523,81 +639,102 @@ def install_ema_addon(
 
     cleaned_version = _normalize_version(version)
     asset_name, zip_url, manifest_url = ema_release_urls(cleaned_version)
-    expected_sha = _pinned_zip_sha(asset_name)
-    if expected_sha is None:
-        # Kaynaktan çalışma: gömülü özet yok, release manifestine güvenilir.
-        manifest_fetcher = url_fetcher or _default_url_fetch
-        manifest_bytes = manifest_fetcher(manifest_url)
-        try:
-            manifest_text = manifest_bytes.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ValueError("SHA256SUMS.txt UTF-8 olarak okunamadı.") from exc
-        expected_sha = parse_sha256sums(manifest_text, asset_name)
 
-    target_dir.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp_zip_name = tempfile.mkstemp(
-        dir=target_dir.parent, prefix=".ema-", suffix=".zip.tmp"
-    )
-    os.close(fd)
-    temp_zip = Path(temp_zip_name)
-    extract_dir: Path | None = None
-    staging_dir: Path | None = None
+    with _ema_install_lock(resolved_target):
+        cleanup_stale_ema_temps(resolved_target.parent, target_name=resolved_target.name)
 
-    try:
-        downloaded, actual_sha = _download_zip_to_temp(
-            zip_url,
-            temp_zip,
-            max_bytes=EMA_MAX_DOWNLOAD_BYTES,
-            url_fetcher=url_fetcher,
-            stream_fetcher=stream_fetcher,
-            progress=progress,
-            cancelled=cancelled,
+        expected_sha = _pinned_zip_sha(asset_name)
+        if expected_sha is None:
+            # Kaynaktan çalışma: gömülü özet yok, release manifestine güvenilir.
+            manifest_fetcher = url_fetcher or _default_url_fetch
+            manifest_bytes = manifest_fetcher(manifest_url)
+            try:
+                manifest_text = manifest_bytes.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError("SHA256SUMS.txt UTF-8 olarak okunamadı.") from exc
+            expected_sha = parse_sha256sums(manifest_text, asset_name)
+
+        target_dir.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_zip_name = tempfile.mkstemp(
+            dir=target_dir.parent, prefix=".ema-", suffix=".zip.tmp"
         )
-        if downloaded <= 0:
-            raise ValueError(f"İndirilen EMA arşivi boş: {asset_name}")
-        if actual_sha.lower() != expected_sha.lower():
-            raise ValueError(
-                f"SHA-256 doğrulaması başarısız ({asset_name}): {actual_sha[:12]}…"
-            )
+        os.close(fd)
+        temp_zip = Path(temp_zip_name)
+        extract_dir: Path | None = None
+        staging_dir: Path | None = None
 
-        extract_dir = Path(tempfile.mkdtemp(dir=target_dir.parent, prefix=".ema-extract-"))
         try:
-            safe_extract_zip(temp_zip, extract_dir)
-        except zipfile.BadZipFile as exc:
-            raise ValueError("İndirilen EMA arşivi geçerli bir zip dosyası değil.") from exc
-
-        exe_name = ema_sidecar_executable(Path("."), windows=windows).name
-        source_root = _locate_extracted_root(extract_dir, exe_name)
-        if source_root == extract_dir:
-            staging_dir = extract_dir
-            extract_dir = None
-        else:
-            staging_dir = Path(
-                tempfile.mkdtemp(dir=target_dir.parent, prefix=".ema-stage-")
+            if phase is not None:
+                phase("downloading")
+            downloaded, actual_sha = _download_zip_to_temp(
+                zip_url,
+                temp_zip,
+                max_bytes=EMA_MAX_DOWNLOAD_BYTES,
+                url_fetcher=url_fetcher,
+                stream_fetcher=stream_fetcher,
+                progress=progress,
+                cancelled=cancelled,
             )
-            staging_dir.rmdir()
-            os.replace(source_root, staging_dir)
+            if downloaded <= 0:
+                raise ValueError(f"İndirilen EMA arşivi boş: {asset_name}")
+            if actual_sha.lower() != expected_sha.lower():
+                raise ValueError(
+                    f"SHA-256 doğrulaması başarısız ({asset_name}): {actual_sha[:12]}…"
+                )
+            if cancelled is not None and cancelled():
+                raise ValueError("EMA eklenti kurulumu iptal edildi.")
 
-        exe_path = ema_sidecar_executable(staging_dir, windows=windows)
-        try:
-            ema_pin.verify_ema_executable(exe_path)
-            ema_pin.verify_ema_tree(staging_dir)
-        except RuntimeError as exc:
-            raise ValueError(str(exc)) from exc
-        _swap_directory_atomic(staging_dir, target_dir)
-        staging_dir = None
-        _write_version_marker(target_dir, cleaned_version)
-        installed_size = compute_dir_size_bytes(target_dir)
-        if installed_size > 0:
-            write_cached_ema_size(target_dir, installed_size)
-        return ema_sidecar_executable(target_dir, windows=windows)
-    finally:
-        with contextlib.suppress(OSError):
-            temp_zip.unlink(missing_ok=True)
-        if extract_dir is not None:
-            shutil.rmtree(extract_dir, ignore_errors=True)
-        if staging_dir is not None:
-            shutil.rmtree(staging_dir, ignore_errors=True)
+            if phase is not None:
+                phase("extracting")
+            extract_dir = Path(tempfile.mkdtemp(dir=target_dir.parent, prefix=".ema-extract-"))
+            try:
+                safe_extract_zip(temp_zip, extract_dir, cancelled=cancelled)
+            except zipfile.BadZipFile as exc:
+                raise ValueError("İndirilen EMA arşivi geçerli bir zip dosyası değil.") from exc
+
+            exe_name = ema_sidecar_executable(Path("."), windows=windows).name
+            source_root = _locate_extracted_root(extract_dir, exe_name)
+            if source_root == extract_dir:
+                staging_dir = extract_dir
+                extract_dir = None
+            else:
+                staging_dir = Path(
+                    tempfile.mkdtemp(dir=target_dir.parent, prefix=".ema-stage-")
+                )
+                staging_dir.rmdir()
+                os.replace(source_root, staging_dir)
+
+            if cancelled is not None and cancelled():
+                raise ValueError("EMA eklenti kurulumu iptal edildi.")
+
+            if phase is not None:
+                phase("verifying")
+            exe_path = ema_sidecar_executable(staging_dir, windows=windows)
+            try:
+                ema_pin.verify_ema_executable(exe_path)
+                ema_pin.verify_ema_tree(staging_dir)
+            except RuntimeError as exc:
+                raise ValueError(str(exc)) from exc
+
+            if cancelled is not None and cancelled():
+                raise ValueError("EMA eklenti kurulumu iptal edildi.")
+
+            if phase is not None:
+                phase("installing")
+            _swap_directory_atomic(staging_dir, target_dir)
+            staging_dir = None
+            _write_version_marker(target_dir, cleaned_version)
+            installed_size = compute_dir_size_bytes(target_dir)
+            if installed_size > 0:
+                write_cached_ema_size(target_dir, installed_size)
+            return ema_sidecar_executable(target_dir, windows=windows)
+        finally:
+            with contextlib.suppress(OSError):
+                temp_zip.unlink(missing_ok=True)
+            if extract_dir is not None:
+                shutil.rmtree(extract_dir, ignore_errors=True)
+            if staging_dir is not None:
+                shutil.rmtree(staging_dir, ignore_errors=True)
 
 
 def remove_ema_addon(addon_dir: Path | None = None) -> bool:

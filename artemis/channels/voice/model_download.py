@@ -11,6 +11,7 @@ import httpx
 from artemis.channels.voice import silero, stt_catalog
 from artemis.channels.voice.ema_addon import (
     CancelFn,
+    PhaseFn,
     ProgressFn,
     StreamFetchFn,
     install_ema_addon,
@@ -200,6 +201,7 @@ def download_voice_model(
     ema_version: str | None = None,
     ema_stream_fetcher: StreamFetchFn | None = None,
     progress: ProgressFn | None = None,
+    phase: PhaseFn | None = None,
     cancelled: CancelFn | None = None,
     hf_cache_roots: Sequence[Path] | None = None,
 ) -> VoiceModelEntry:
@@ -254,6 +256,7 @@ def download_voice_model(
             url_fetcher=url_fetcher,
             stream_fetcher=ema_stream_fetcher,
             progress=progress,
+            phase=phase,
             cancelled=cancelled,
         )
     else:

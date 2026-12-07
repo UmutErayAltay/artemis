@@ -17,7 +17,8 @@ from pydantic import ValidationError
 
 from artemis.channels.voice import denoise, ema_pin, silero, stt_catalog
 from artemis.channels.voice.ema_addon import (
-    EMA_APPROX_SIZE_MB,
+    EMA_APPROX_DISK_MB,
+    EMA_APPROX_DOWNLOAD_MB,
     addon_matches_running_version,
     compute_dir_size_bytes,
     read_cached_ema_size,
@@ -768,7 +769,11 @@ def _ema_entry(
                     detail=detail,
                     language="tr",
                 )
-            detail = "Etkin · Kurulu." if active else "Kurulu."
+            if size_bytes > 0:
+                size_text = format_size_bytes(size_bytes)
+                detail = f"Etkin · Kurulu ({size_text})." if active else f"Kurulu ({size_text})."
+            else:
+                detail = "Etkin · Kurulu." if active else "Kurulu."
             return VoiceModelEntry(
                 id=EMA_ENTRY_ID,
                 family="ema",
@@ -821,7 +826,10 @@ def _ema_entry(
         can_download=True,
         can_clean=False,
         active=active,
-        detail=f"Kurulu değil (~{EMA_APPROX_SIZE_MB} MB).",
+        detail=(
+            f"Kurulu değil (İndirme ~{EMA_APPROX_DOWNLOAD_MB} MB, "
+            f"diskte ~{EMA_APPROX_DISK_MB} MB)."
+        ),
         language="tr",
     )
 
