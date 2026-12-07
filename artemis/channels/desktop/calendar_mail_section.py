@@ -20,7 +20,7 @@ from PySide6.QtCore import QThread
 from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from artemis.channels.desktop.form_kit import button_row, field, meta_label
-from artemis.channels.desktop.thread_shutdown import start_unparented
+from artemis.channels.desktop.thread_shutdown import is_thread_running, start_unparented
 from artemis.config.settings import load_settings
 from artemis.i18n import t
 from artemis.tools import calendar_mail as core
@@ -196,7 +196,7 @@ class CalendarMailSection(QWidget):
                 widget.setEnabled(False)
 
     def _busy(self) -> bool:
-        return self._job is not None and not self._job.isFinished()
+        return is_thread_running(self._job)
 
     def _start(self, job: Callable[[], str | None], secret: str, target: str, label: str) -> None:
         if self._busy():
@@ -211,6 +211,9 @@ class CalendarMailSection(QWidget):
         start_unparented(thread)
 
     def _on_job_done(self) -> None:
+        sender = self.sender()
+        if sender is not None and self._job is not None and sender is not self._job:
+            return
         thread = self._job
         self._job = None  # start_unparented bitince deleteLater çağırır; eski sarmalayıcı kalmasın
         secret, target, label = self._pending

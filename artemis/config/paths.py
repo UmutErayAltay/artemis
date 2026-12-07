@@ -86,6 +86,27 @@ def ema_addon_version_file(
     return base.parent / f"{name}.version"
 
 
+def ema_addon_size_file(
+    addon_dir: Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+    windows: bool | None = None,
+) -> Path:
+    """Kurulu EMA eklentisinin disk boyutu önbellek dosyası (`<ad>.size`, ağaç dışı).
+
+    Neden: ~680 MB / binlerce dosyalık eklenti ağacını her Ayarlar yenilemesinde baştan
+    yürümek saniyeler sürer; önbellek `tree_digest` kapsamına girmemesi için kardeş dosyadır.
+    """
+    base = (
+        ema_addon_dir(env=env, home=home, windows=windows)
+        if addon_dir is None
+        else Path(addon_dir)
+    )
+    name = base.name or "ema"
+    return base.parent / f"{name}.size"
+
+
 def bundled_example_config() -> Path:
     """Depo kökündeki veya dondurulmuş paketin içindeki `config.example.yaml` yolu."""
     if getattr(sys, "frozen", False):

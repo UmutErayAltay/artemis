@@ -161,7 +161,7 @@ def test_update_section_close_detaches_running_thread(
     section.check_button.click()
     assert entered.wait(3)
     thread = section._thread
-    assert thread is not None and thread.isRunning() and thread.parent() is section
+    assert thread is not None and thread.isRunning() and thread.parent() is None
 
     section.close()
     assert thread.parent() is None

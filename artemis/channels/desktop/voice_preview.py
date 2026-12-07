@@ -24,7 +24,11 @@ from PySide6.QtWidgets import (
 )
 
 from artemis.channels.desktop.form_kit import _HeightForWidthBox, field, meta_label
-from artemis.channels.desktop.thread_shutdown import DETACHED
+from artemis.channels.desktop.thread_shutdown import (
+    DETACHED,
+    is_thread_running,
+    start_unparented,
+)
 from artemis.channels.voice.adapters import (
     EdgeTTSynthesizer,
     EmaSynthesizer,
@@ -513,7 +517,7 @@ def sync_voice_output_controls(panel: SettingsPanel) -> None:
     panel.tts_edge_box.setVisible(backend == "edge")
     panel.tts_piper_box.setVisible(backend == "piper")
     panel.tts_cloud_consent.setVisible(backend in ("edge", "cloud"))
-    running = panel.tts_preview_thread is not None and panel.tts_preview_thread.isRunning()
+    running = is_thread_running(panel.tts_preview_thread)
     panel.tts_preview_button.setEnabled(not panel._demo)
     label = t("Önizlemeyi durdur") if running else t("Sesi Test Et / Önizle")
     panel.tts_preview_button.setText(label)
@@ -529,7 +533,7 @@ def toggle_voice_preview(
     if panel._demo:
         return
     running = panel.tts_preview_thread
-    if running is not None and running.isRunning():
+    if running is not None and is_thread_running(running):
         running.requestInterruption()
         panel.tts_preview_status.setText(t("Önizleme durduruluyor…"))
         return
@@ -541,16 +545,15 @@ def toggle_voice_preview(
         req,
         endpoint,
         audit_path,
-        panel,
+        None,
         synthesizer_factory=synthesizer_factory,
         sink_factory=sink_factory,
     )
     thread.done.connect(panel._voice_preview_done)
     thread.failed.connect(panel._voice_preview_failed)
     thread.finished.connect(panel._voice_preview_finished)
-    thread.finished.connect(thread.deleteLater)
     panel.tts_preview_thread = thread
     panel._tts_preview_reported = False
     panel.tts_preview_status.setText(t("Ses önizleniyor…"))
     sync_voice_output_controls(panel)
-    thread.start()
+    start_unparented(thread)
