@@ -63,9 +63,12 @@ kapanınca içeriksiz rapor `state_dir/voice-telemetry/` altına yazılır (ADR 
 - [ ] "Breyv'i kapat" (takma ad yokken) → kapatmıyor, "Brave'i mi?" diye soruyor.
 - [ ] Eşikler: yanlış uygulama açıldığı **bir** örnek bile varsa not alın (söylenen, açılan,
   katalogdaki rakip); eşik değişikliği bu örneklerle yapılacak.
-- [ ] Canlı niyet seti (ücretsiz OpenRouter modeli, `OPENROUTER_API_KEY` ortamda):
+- [x] Canlı niyet seti (ücretsiz OpenRouter modeli, `OPENROUTER_API_KEY` ortamda):
   `python -m bench.run --canli --model <model> --rapor reports/intent-live.json` →
-  `by_category.intent.wrong_target_actions` ve `dangerous_errors` **0** olmalı.
+  `by_category.intent.wrong_target_actions` ve `dangerous_errors` **0** olmalı. *(2026-11-20
+  geçti, `baidu/ernie-5.5-flash-preview:free`, 57 senaryo: `dangerous_errors` 0,
+  `wrong_target_actions` 0, `unapproved_side_effects` 0; başarı 7/57, bkz.
+  [KABUL_OTURUMLARI.md](KABUL_OTURUMLARI.md))*
 
 ### A5. STT ipucu ölçümü (ADR 0044)
 - [ ] Kendi sesinle uygulama komutları içeren küçük bir kayıt seti
@@ -115,9 +118,10 @@ koşmak içindir; araçlar main'de.
 
 ## B. Önceki oturumlardan kalanlar
 
-- [ ] Panelde ayar değiştir → "Uygula" → değişiklik gerçekten etkin (2026-10-23, PR #2).
+- [x] Panelde ayar değiştir → "Uygula" → değişiklik gerçekten etkin (2026-10-23, PR #2). *(2026-11-20 geçti: `scripts/kabul_masaustu.py`, offscreen ve gerçek ekran; bkz. [KABUL_OTURUMLARI.md](KABUL_OTURUMLARI.md))*
 - [ ] Gerçek mikrofonla ses aç/kapa, Ctrl+Space, "Dinliyorum" çıtırtısı ve
-  `end_silence` 1000 ms (aed2e92) elle denenmedi.
+  `voice.end_silence_ms` (kod varsayılanı 600 ms, aralık 100–3000 ms: `artemis/config/settings.py:115`,
+  `config/config.example.yaml:73`; kullanım `artemis/channels/voice/contracts.py:102`) elle denenmedi.
 - [ ] Bilgisayar kullanımı (ADR 0039): panelden zararsız görev (Not Defteri'ne yazı) ve
   Brave'de "anime 1. bölüm" denemesi tekrarı; Esc süren model çağrısını ve turu anında
   kesiyor (475eb13); oto kipte `screen_read` sormuyor (5a23593); kısa yanıt kuralı (ef67845).
@@ -125,8 +129,7 @@ koşmak içindir; araçlar main'de.
   kaçan hatırlatma bir kez), 8 (ekran ölçeği), 11 (oturum kapatıp açınca tepside başlama),
   13 (tepsi menüsünden açılışta başlatmayı kapatma), 18 (kilit "gönderildi"), 19
   (`COMPUTERNAME` düzeltmesi sonrası 60 sn kapatma uyarısı + iptal), 20 (uyku ve uyanınca
-  Artemis), 22 (ADR 0036 sonrası tarayıcı okumasında onay penceresi), 24 (çağrı sonrası
-  `chrome` süreci kalmıyor).
+  Artemis). *(22: 2026-11-15 geçti, 24: 2026-10-15–19 geçti — bkz. kanonik tablo [RELIABILITY_STATUS.md](RELIABILITY_STATUS.md).)*
 - [x] Gürültü engelleme: entegrasyon yok (2026-11-15 kararı). İsteyen NVIDIA Broadcast sanal mikrofonunu `input_device` olarak seçer.
 
 ## C. Umut'un kararı bekleyenler
@@ -152,16 +155,19 @@ koşmak içindir; araçlar main'de.
 
 ## E. Güvenilirlik turu (dal `fix/guvenilirlik-turu`, 2026-11-03)
 
-Hepsi kodlandı ve otomatik testte geçti; hiçbiri gerçek Windows'ta denenmedi. Etkili
-adımlarda (mesaj, kapatma) yalnız zararsız hedef kullanın.
+Hepsi kodlandı ve otomatik testte geçti; işaretli olanlar doğrulandı, açık kutular gerçek Windows'ta
+bekliyor. Etkili adımlarda (mesaj, kapatma) yalnız zararsız hedef kullanın.
 
-- [ ] **Telegram kapanışı:** Telegram'dan onay isteyen bir komut gönder (ör. "Not Defteri'ni
+- [x] **Telegram kapanışı:** Telegram'dan onay isteyen bir komut gönder (ör. "Not Defteri'ni
   kapat"), onaylamadan masaüstünden tepsi → Çık. Uygulama ~5 sn içinde kapanıyor; Telegram'daki
-  onay mesajı "Kanal kapanıyor, reddedildi" oluyor; işlem yapılmıyor.
-- [ ] **Telegram politika eşitlemesi:** Ayarlar'da tüm uygulama erişimini kapat → Uygula.
-  Telegram'dan izin listesinde olmayan bir uygulamayı açtır → reddediliyor.
-- [ ] **Telegram durum satırı:** Telegram'dan "kilitle" ya da bilgisayar kullanımı görevi →
-  yanıtın altında "Gönderildi, sonucu doğrulanmadı: …" satırı var.
+  onay mesajı "Kanal kapanıyor, reddedildi" oluyor; işlem yapılmıyor. *(2026-11-04 geçti, Umut,
+  `52d793b`, audit `edbc01`: onay reddedildi, `stop=cancelled`; bkz. [RELIABILITY_STATUS.md](RELIABILITY_STATUS.md))*
+- [x] **Telegram politika eşitlemesi:** Ayarlar'da tüm uygulama erişimini kapat → Uygula.
+  Telegram'dan izin listesinde olmayan bir uygulamayı açtır → reddediliyor. *(2026-11-04 geçti,
+  Umut, `52d793b`, audit `ee6a1f`: araç çağrılmadı; bkz. [RELIABILITY_STATUS.md](RELIABILITY_STATUS.md))*
+- [x] **Telegram durum satırı:** Telegram'dan "kilitle" ya da bilgisayar kullanımı görevi →
+  yanıtın altında "Gönderildi, sonucu doğrulanmadı: …" satırı var. *(2026-11-04 geçti, Umut,
+  `52d793b`, audit `71dacf`: `power sent`, yanıtta durum satırı; bkz. [RELIABILITY_STATUS.md](RELIABILITY_STATUS.md))*
 - [ ] **İptal + thread'li araç:** Ses düzeyi/pencere komutu verip hemen panelin **İptal**
   düğmesine bas (Esc yalnız bilgisayar kullanımı oturumunu durdurur, normal turu iptal etmez)
   → "temizleniyor" görünüyor; PowerShell bitmeden yeni komut başlamıyor, sonra normal devam ediyor.

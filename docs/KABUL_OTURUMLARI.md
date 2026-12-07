@@ -86,7 +86,7 @@ Oturum boyutları (tahmini süre, kaynakta yoktur):
 - [ ] Yanlış açılan her örnek not edilir (söylenen, açılan, katalogdaki rakip); eşik değişikliği bu örneklerle yapılır. `W:64`
 - [ ] Kendi sesinle uygulama komutları içeren küçük kayıt seti; `bench.speech_accuracy --canli --corpus <corpus.yaml>` ve `--ek-hotword Brave ...` ile A/B → uygulama adı doğruluğu artar, WER ve sessizlik uydurması kötüleşmez. `W:71-75`
 - [ ] Fayda görülürse `voice.stt_alias_hotwords: true` ile bir gün kullan → uyandırma kaçırma ya da yanlış uyanma artmaz; takma ad eklenince ses yeniden açılır. `W:76-78`
-- [ ] Gerçek mikrofonla ses aç/kapa, Ctrl+Space, "Dinliyorum" çıtırtısı; `end_silence` davranışı (not: kodda varsayılan 600 ms, beklenti 1000 ms'den eski, bkz. Eskimiş bölümü) → W:119-120 metni: elle denenmedi. `W:119-120`
+- [ ] Gerçek mikrofonla ses aç/kapa, Ctrl+Space, "Dinliyorum" çıtırtısı; `voice.end_silence_ms` (kod varsayılanı 600 ms: `artemis/config/settings.py:115`, `config/config.example.yaml:73`) → `W:119-120` elle denenmedi. `W:119-120`
 - [ ] STT sürerken peş peşe sözler yakalanır; yoğunlukta uyarı, kuyruk ve kayıp metrikleri görünür. `W:145` (birleşik: `R:150`)
 - [ ] Onay sırasında ya da ses kapatılınca sıradaki eski sözler sonradan komut olmaz. `W:146`
 - [ ] Konuşma sonu → eylem bitişi gecikmesi canlı ölçümle kaydedilir. `R:78`
@@ -324,17 +324,17 @@ Kaynak: Karne 9 (2026-12-02). Bu maddeler otomatik testte geçti, gerçek Window
 
 ### Çıkarıldı: kaynak başka satırda geçti ya da artık geçerli değil
 
-1. `W:158` Telegram kapanışı. `R:62`: "geçti 2026-11-04 (Umut): onay beklerken Çık → kapandı, onay reddedildi; audit `edbc01`, `stop=cancelled`." Kanıt var; Umut farklı bir gözlem istiyorsa kutuyu geri açsın.
-2. `W:161` Telegram politika eşitlemesi. `R:63`: "geçti 2026-11-04 (Umut): tüm uygulama erişimi kapalıyken Telegram'dan 'Operayı aç' reddedildi (`ee6a1f`)."
-3. `W:163` Telegram durum satırı. `R:64`: "geçti 2026-11-04 (Umut): 'Ekranı kilitle' → `power sent` (`71dacf`), yanıtta durum satırı."
-4. `W:128` / `F:112` / `F:129` / `R:185` (#22, site okuma onayı). `F:129` ve `R:185`: "geçti (2026-11-15)". `W:128` hâlâ bekliyor diyor; çelişki kaynak `W`'dedir.
-5. `W:129` / `F:114` / `R:187` (#24, Chromium süreci). `F:114` ve `R:187`: "geçti". `W:129` `chrome`/`chromium` diye yazar; `F:114` `ms-playwright` diye; terim farkı varsa ayrı bir kutu aç.
+1. `W:158` Telegram kapanışı. Kanonik tablo (`RELIABILITY_STATUS.md`, `52d793b`): "geçti 2026-11-04 (Umut): onay beklerken Çık → kapandı, onay reddedildi; audit `edbc01`, `stop=cancelled`." `WINDOWS_CHECKLIST.md` kutusu buna göre `[x]` olarak eşitlendi; Umut farklı bir gözlem istiyorsa kutuyu geri açsın.
+2. `W:161` Telegram politika eşitlemesi. Kanonik tablo (`RELIABILITY_STATUS.md`, `52d793b`): "geçti 2026-11-04 (Umut): tüm uygulama erişimi kapalıyken Telegram'dan 'Operayı aç' reddedildi (`ee6a1f`)." `WINDOWS_CHECKLIST.md` kutusu `[x]` olarak eşitlendi.
+3. `W:163` Telegram durum satırı. Kanonik tablo (`RELIABILITY_STATUS.md`, `52d793b`): "geçti 2026-11-04 (Umut): 'Ekranı kilitle' → `power sent` (`71dacf`), yanıtta durum satırı." `WINDOWS_CHECKLIST.md` kutusu `[x]` olarak eşitlendi.
+4. `W:128` / `F:112` / `F:129` / `RELIABILITY_STATUS.md` (#22, site okuma onayı). Kanonik tablo ve `F:129`: "geçti (2026-11-15)". `WINDOWS_CHECKLIST.md` bekleyen listesinden çıkarılarak eşitlendi.
+5. `W:129` / `F:114` / `RELIABILITY_STATUS.md` (#24, Chromium süreci). Kanonik tablo ve `F:114`: "geçti" (2026-10-15–19). `WINDOWS_CHECKLIST.md` bekleyen listesinden çıkarılarak eşitlendi (`F:114` `ms-playwright` diye yazar; terim farkı varsa ayrı bir kutu aç).
 6. `F:97` / `F:126` / `R:170` (#7, OCR i/ö). Kalan kayma Windows OCR'ın davranışı (`F:97`, "kodla çözülmez"). Kabul maddesi olarak tutulmadı; bilinen sınır.
 7. `F:99` (#9, OCR dil paketi). "Uygulanamadı": Türkçe dil paketi kurulu, "paket yok" yolu tetiklenemez.
 
 ### Düzeltilmesi gereken ifadeler (madde kalır)
 
-- `W:120` "end_silence 1000 ms (aed2e92)" beklentisi eski. Kodda varsayılan 600 ms: `artemis/config/settings.py:94`, `config/config.example.yaml:69`. `W:119` maddesi kalır, beklenen değer güncel değere göre okunmalı.
+- `W:120` "end_silence 1000 ms (aed2e92)" beklentisi eskiydi; `WINDOWS_CHECKLIST.md` güncel varsayılan olan `voice.end_silence_ms = 600` ms (`artemis/config/settings.py:115`, `config/config.example.yaml:73`) ile güncellendi. `W:119` maddesi elle deneme için kalır.
 - "Uygula" etiketi: ayar sayfasında düğme **Kaydet** (`artemis/channels/desktop/settings_pages.py:129`, commit `66be752`). "Uygula" hâlâ bazı panellerde var (`artemis/channels/desktop/data_panel.py:143`). `Y:40, 41, 81, 85, 100, 106, 118, 136, 152` ve `W:118, 161` satırları bu etiketi kullanır; maddeler kalır.
 - `Y:94` "Klasörü aç": beceri panelinde buton **Klasörü göster** (`artemis/channels/desktop/skills_section.py:96`). Madde kalır.
 - `F:92` (#2) "Read-Host" notu eski: 2026-10-19'da kaldırıldı. Madde (kaçan hatırlatma) kalır.
