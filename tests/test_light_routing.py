@@ -87,6 +87,15 @@ def test_destructive_tool_offered_with_intent(text: str) -> None:
     assert names is None or "delete_file" in names  # None: tam set
 
 
+@pytest.mark.parametrize("text", ["eski logları temizle", "çöpü boşalt", "şunu sil"])
+def test_unmatched_destructive_intent_routes_to_files_under_cap(text: str) -> None:
+    assert route_groups(text) == ["files"]
+    names = route_tools(text)
+    assert names is not None
+    assert len(names) <= MAX_NARROWED_TOOLS
+    assert {"delete_file", "list_files"} | ALWAYS_TOOLS <= names
+
+
 # (araç, niyetli metin, niyetsiz metin): ikisi de aynı gruba yönlenir.
 _DESTRUCTIVE_CASES = [
     ("delete_file", "plan.txt dosyasını sil", "plan.txt dosyasını oku"),
