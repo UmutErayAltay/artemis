@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -485,6 +486,18 @@ def cleanup_stale_ema_temps(
     return removed
 
 
+_LOCK_BUSY_ERRNOS = frozenset(
+    code
+    for code in (
+        getattr(errno, "EACCES", None),
+        getattr(errno, "EAGAIN", None),
+        getattr(errno, "EWOULDBLOCK", None),
+        getattr(errno, "EDEADLK", None),
+    )
+    if code is not None
+)
+
+
 @contextlib.contextmanager
 def _ema_install_lock(target_dir: Path) -> Iterator[None]:
     """Aynı anda yalnızca tek EMA kurulumunun çalışmasını süreç içi ve dosya kilidiyle sağlar."""
@@ -499,22 +512,29 @@ def _ema_install_lock(target_dir: Path) -> Iterator[None]:
     locked = False
     try:
         engines_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-            if sys.platform == "win32":
-                import msvcrt
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        if sys.platform == "win32":
+            import msvcrt
 
-                if os.fstat(fd).st_size == 0:
-                    os.write(fd, b"1")
-                os.lseek(fd, 0, os.SEEK_SET)
+            if os.fstat(fd).st_size == 0:
+                os.write(fd, b"1")
+            os.lseek(fd, 0, os.SEEK_SET)
+            try:
                 msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
+            except OSError as exc:
+                if exc.errno in _LOCK_BUSY_ERRNOS:
+                    raise RuntimeError(EMA_INSTALL_BUSY_MSG) from exc
+                raise
+        else:
+            import fcntl
 
+            try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            locked = True
-        except OSError as exc:
-            raise RuntimeError(EMA_INSTALL_BUSY_MSG) from exc
+            except OSError as exc:
+                if exc.errno in _LOCK_BUSY_ERRNOS:
+                    raise RuntimeError(EMA_INSTALL_BUSY_MSG) from exc
+                raise
+        locked = True
         yield
     finally:
         if fd is not None:
@@ -531,9 +551,7 @@ def _ema_install_lock(target_dir: Path) -> Iterator[None]:
                         fcntl.flock(fd, fcntl.LOCK_UN)
             with contextlib.suppress(OSError):
                 os.close(fd)
-            if locked:
-                with contextlib.suppress(OSError):
-                    lock_path.unlink(missing_ok=True)
+        # POSIX fcntl.flock kilit-dosyası-silme yarışını önlemek için kilit dosyası silinmez.
         with _ACTIVE_INSTALLS_LOCK:
             _ACTIVE_INSTALL_DIRS.discard(resolved)
 

@@ -628,8 +628,10 @@ def test_install_emits_phases_and_cleans_only_own_stale_temps(tmp_path: Path) ->
     assert keep_file.read_text(encoding="utf-8") == "sakla"
     assert (keep_dir / "veri.bin").read_bytes() == b"123"
     assert keep_partial_prefix.read_text(encoding="utf-8") == "sakla"
-    # Kilit dosyası kurulum bitince temizlenir.
-    assert not (engines_dir / ema_addon.EMA_INSTALL_LOCK_NAME).exists()
+    # Kilit dosyası serbest bırakma yarışını önlemek için korunur, ama yeni kurulum kilidi alabilir.
+    assert (engines_dir / ema_addon.EMA_INSTALL_LOCK_NAME).exists()
+    with ema_addon._ema_install_lock(addon_dir):
+        pass
 
 
 def test_install_exclusive_lock_blocks_concurrent_install(tmp_path: Path) -> None:
@@ -683,7 +685,85 @@ def test_install_exclusive_lock_blocks_concurrent_install(tmp_path: Path) -> Non
         thread.join(timeout=5)
     assert errors == []
     assert (addon_dir / exe_name).is_file()
-    assert not (engines_dir / ema_addon.EMA_INSTALL_LOCK_NAME).exists()
+    assert (engines_dir / ema_addon.EMA_INSTALL_LOCK_NAME).exists()
+    with ema_addon._ema_install_lock(addon_dir):
+        pass
+
+
+def test_install_exclusive_lock_blocks_cross_process_and_does_not_mask_open_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Başka süreç kilidi tutarken kurulum meşguliyet hatası verir; açma OSError'ı maskelenmez."""
+    import os
+    import subprocess
+    import sys
+
+    repo_root = Path(__file__).resolve().parent.parent
+    engines_dir = tmp_path / "engines"
+    addon_dir = engines_dir / "ema"
+    exe_name = _exe_name()
+    zip_bytes = _build_zip_bytes({exe_name: b"fake-ema-binary"})
+    digest = hashlib.sha256(zip_bytes).hexdigest()
+    asset, _zip_url, manifest_url = ema_addon.ema_release_urls("0.2.9")
+
+    holder_code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from artemis.channels.voice.ema_addon import _ema_install_lock\n"
+        f"with _ema_install_lock(Path({str(addon_dir)!r})):\n"
+        "    print('LOCKED', flush=True)\n"
+        "    sys.stdin.readline()\n"
+    )
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    py_path = f"{repo_root}{os.pathsep}{existing_pp}" if existing_pp else str(repo_root)
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": py_path}
+    proc = subprocess.Popen(
+        [sys.executable, "-c", holder_code],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    try:
+        assert proc.stdout is not None
+        ready = proc.stdout.readline().strip()
+        assert ready == "LOCKED", f"alt süreç kilidi alamadı: {ready!r}"
+        with pytest.raises(RuntimeError, match="zaten sürüyor"):
+            ema_addon.install_ema_addon(
+                addon_dir=addon_dir,
+                version="0.2.9",
+                url_fetcher=lambda u: f"{digest}  {asset}\n".encode()
+                if u == manifest_url
+                else zip_bytes,
+            )
+    finally:
+        if proc.stdin is not None:
+            proc.stdin.write("\n")
+            proc.stdin.flush()
+            proc.stdin.close()
+        out_rc = proc.wait(timeout=10)
+    assert out_rc == 0
+
+    # Alt süreç çıktıktan sonra kilit dosyası kalır ama kurulum kilidi yeniden alabilir.
+    assert (engines_dir / ema_addon.EMA_INSTALL_LOCK_NAME).exists()
+    installed = ema_addon.install_ema_addon(
+        addon_dir=addon_dir,
+        version="0.2.9",
+        url_fetcher=lambda u: f"{digest}  {asset}\n".encode()
+        if u == manifest_url
+        else zip_bytes,
+    )
+    assert installed.is_file()
+
+    # Kilit dosyası açma izin hatası (PermissionError) "zaten sürüyor" olarak maskelenmez.
+    def deny_open(*_args: object, **_kwargs: object) -> int:
+        raise PermissionError("klasör salt okunur")
+
+    monkeypatch.setattr(os, "open", deny_open)
+    with pytest.raises(PermissionError, match="salt okunur"):
+        with ema_addon._ema_install_lock(addon_dir):
+            pass
 
 
 def test_widget_ema_size_hint_phases_and_double_click_guard(tmp_path: Path) -> None:
