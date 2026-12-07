@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -25,6 +26,9 @@ _MESSAGE_OVERHEAD_TOKENS = 4
 _TOOL_OVERHEAD_TOKENS = 12
 # Çıktı için ayrılan üst sınır: model penceresinin dörtte birini ve 4096'yı aşmaz.
 _MAX_OUTPUT_RESERVE = 4096
+# Dış (MCP/eklenti) araç ad/açıklama eşleştirme kuralları.
+_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_MIN_MATCH_TOKEN_LEN = 3
 
 # Bağlam bütçesi daraltmasında sabit grup öncelik sırası (günlük asistan kullanım sıklığına göre).
 # Tüm TOOL_GROUPS anahtarlarını tam bir kez içerir (test kilitler).
@@ -86,6 +90,60 @@ def estimate_request_tokens(
 ) -> int:
     """Mesajlar + araç şemaları için toplam tahmini girdi token sayısı."""
     return estimate_messages_tokens(messages) + sum(estimate_tool_tokens(tool) for tool in tools)
+
+
+def _normalize_tr(text: str) -> str:
+    return text.replace("İ", "i").replace("I", "ı").lower()
+
+
+def _match_tokens(text: str) -> frozenset[str]:
+    """Metinden dış araç eşleştirmesinde kullanılacak küçük harfli sözcük kökleri."""
+    raw = f"{_normalize_tr(text)} {text.replace('İ', 'i').lower()}"
+    return frozenset(
+        token for token in _WORD_RE.findall(raw) if len(token) >= _MIN_MATCH_TOKEN_LEN
+    )
+
+
+def _external_match_score(tool: ToolDefinition, turn_tokens: frozenset[str]) -> tuple[int, int]:
+    """Dış (MCP/eklenti) aracın tur metniyle ad ve açıklama eşleşme puanı."""
+    if not turn_tokens:
+        return (0, 0)
+
+    def _hits(tokens: frozenset[str]) -> int:
+        return sum(
+            1
+            for token in tokens
+            if any(
+                turn == token or turn.startswith(token) or token.startswith(turn)
+                for turn in turn_tokens
+            )
+        )
+
+    return (_hits(_match_tokens(tool.name)), _hits(_match_tokens(tool.description)))
+
+
+def _ordered_external_tools(
+    definitions: Sequence[ToolDefinition],
+    kept_names: set[str],
+    grouped_all: frozenset[str],
+    combined_text: str,
+) -> list[ToolDefinition]:
+    """TOOL_GROUPS dışındaki (MCP/eklenti) araçları metin eşleşmesine göre önceliklendirir."""
+    external = [
+        tool
+        for tool in definitions
+        if tool.name not in kept_names and tool.name not in grouped_all
+    ]
+    if not external or not combined_text:
+        return external
+    turn_tokens = _match_tokens(combined_text)
+    if not turn_tokens:
+        return external
+    return sorted(
+        external,
+        key=lambda tool: _external_match_score(tool, turn_tokens),
+        reverse=True,
+    )
 
 
 def fit_tools_to_context(
@@ -152,9 +210,20 @@ def fit_tools_to_context(
         combined_parts = [*history_texts, user_text]
     combined_text = "\n".join(part for part in combined_parts if part)
     routed = set(route_groups(combined_text))
-    ordered_groups = [group for group in GROUP_PRIORITY if group in routed] + [
-        group for group in GROUP_PRIORITY if group not in routed
-    ]
+    routed_groups = [group for group in GROUP_PRIORITY if group in routed]
+    fallback_groups = [group for group in GROUP_PRIORITY if group not in routed]
+
+    def _try_add_tool(tool: ToolDefinition) -> bool:
+        nonlocal used
+        if tool.name in kept_names:
+            return False
+        cost = tool_costs[tool.name]
+        if used + cost <= input_budget:
+            kept.append(tool)
+            kept_names.add(tool.name)
+            used += cost
+            return True
+        return False
 
     def _try_add_group(names: frozenset[str]) -> None:
         nonlocal used
@@ -174,18 +243,18 @@ def fit_tools_to_context(
     if routed:
         routed_union: frozenset[str] = frozenset().union(*(TOOL_GROUPS[group] for group in routed))
         _try_add_group(routed_union)
-    for group in ordered_groups:
+    for group in routed_groups:
         _try_add_group(TOOL_GROUPS[group])
 
+    # TOOL_GROUPS dışındaki MCP/eklenti araçları yedek yerleşik gruplardan önce değerlendirilir;
+    # aksi halde 6144 token gibi küçük pencerede yerleşik gruplar bütçeyi doldurup dış araçları
+    # aç bırakır.
     grouped_all: frozenset[str] = frozenset().union(*TOOL_GROUPS.values())
-    for tool in definitions:
-        if tool.name in kept_names or tool.name in grouped_all:
-            continue
-        cost = tool_costs[tool.name]
-        if used + cost <= input_budget:
-            kept.append(tool)
-            kept_names.add(tool.name)
-            used += cost
+    for tool in _ordered_external_tools(definitions, kept_names, grouped_all, combined_text):
+        _try_add_tool(tool)
+
+    for group in fallback_groups:
+        _try_add_group(TOOL_GROUPS[group])
 
     kept_ordered = [tool for tool in definitions if tool.name in kept_names]
     return BudgetFit(

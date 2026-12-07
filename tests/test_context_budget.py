@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict
+
 from artemis.brain.agent_loop import AgentLoop
 from artemis.brain.context_budget import (
     GROUP_PRIORITY,
@@ -22,8 +24,8 @@ from artemis.brain.models import Completion, Message, ToolCall
 from artemis.config.settings import ModelConfig, Settings
 from artemis.safety.audit import AuditLog
 from artemis.safety.gate import SafetyGate
-from artemis.tools.base import ToolContext, ToolDefinition
-from artemis.tools.registry import discover_tools
+from artemis.tools.base import BaseTool, Risk, ToolContext, ToolDefinition, ToolResult
+from artemis.tools.registry import ToolRegistry, discover_tools
 
 
 class _Recorder:
@@ -59,6 +61,7 @@ def _make_loop(
     *,
     model: ModelConfig | None = None,
     max_output_tokens: int = 1024,
+    registry: ToolRegistry | None = None,
 ) -> tuple[AgentLoop, _Recorder, Settings]:
     models = {"m": model} if model is not None else {}
     settings = Settings(
@@ -73,7 +76,9 @@ def _make_loop(
         workspace=tmp_path, settings=settings, audit=AuditLog(settings.audit_path)
     )
     provider = _Recorder(responses)
-    loop = AgentLoop(provider, SafetyGate(discover_tools()), context, lambda *_: False)
+    loop = AgentLoop(
+        provider, SafetyGate(registry or discover_tools()), context, lambda *_: False
+    )
     return loop, provider, settings
 
 
@@ -219,3 +224,85 @@ async def test_model_without_context_window_keeps_todays_behaviour(tmp_path: Pat
     )
     assert fit.trimmed is False
     assert len(fit.tools) == len(all_defs)
+
+
+class _EmptyArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _McpCrmLookup(BaseTool):
+    name = "mcp_crm_lookup"
+    description = "CRM müşteri kaydını sorgular."
+    args_model = _EmptyArgs
+    risk = Risk.READ_ONLY
+
+    async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
+        return ToolResult(success=True, status="ok", message="tamam")
+
+
+async def test_need_more_tools_expansion_keeps_external_mcp_tool_on_6k_model(
+    tmp_path: Path,
+) -> None:
+    registry = discover_tools().copy()
+    registry.register(_McpCrmLookup)
+    assert _McpCrmLookup.name not in frozenset().union(*TOOL_GROUPS.values())
+
+    loop, provider, _ = _make_loop(
+        tmp_path,
+        [
+            Completion(tool_calls=[ToolCall(id="c1", name=NEED_MORE_TOOLS, arguments={})]),
+            Completion(content="Tamam."),
+        ],
+        model=_local_6k(),
+        registry=registry,
+    )
+    result = await loop.run("CRM kaydını sorgula")
+    assert result.stop_reason == "completed"
+    assert len(provider.requests) == 2
+
+    first_names = {tool.name for tool in provider.requests[0][1]}
+    assert first_names == set(ALWAYS_TOOLS) | {NEED_MORE_TOOLS}
+
+    second_messages, second_tools = provider.requests[1]
+    second_names = {tool.name for tool in second_tools}
+    assert len(second_tools) < len(registry.definitions())
+    assert _McpCrmLookup.name in second_names
+    assert (
+        estimate_request_tokens(second_messages, second_tools) + output_reserve(6144, 1024)
+        <= 6144
+    )
+
+
+def test_external_tools_prefer_name_and_description_match_when_budget_is_tight() -> None:
+    padding_tools = [
+        ToolDefinition(
+            name=f"mcp_padding_{index:02d}",
+            description="Alakasız dış eklenti aracı. " + ("x" * 600),
+            parameters={"type": "object", "properties": {}},
+            risk=Risk.READ_ONLY,
+        )
+        for index in range(25)
+    ]
+    matching_tool = ToolDefinition(
+        name="mcp_jira_ticket",
+        description="Jira üzerinde yeni görev oluşturur.",
+        parameters={"type": "object", "properties": {}},
+        risk=Risk.READ_ONLY,
+    )
+    all_defs = [*discover_tools().definitions(), *padding_tools, matching_tool]
+    messages = [Message(role="user", content="Jira görevini oluştur")]
+
+    fit = fit_tools_to_context(
+        messages,
+        all_defs,
+        _local_6k(),
+        max_output_tokens=1024,
+        user_text="Jira görevini oluştur",
+    )
+    kept_names = {tool.name for tool in fit.tools}
+    assert fit.trimmed is True
+    assert "mcp_jira_ticket" in kept_names
+    assert len([name for name in kept_names if name.startswith("mcp_padding_")]) < len(
+        padding_tools
+    )
+    assert fit.estimated_after + output_reserve(6144, 1024) <= 6144
