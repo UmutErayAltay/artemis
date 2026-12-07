@@ -39,3 +39,12 @@ bağlamda özel veri gerekir; bu yüzden onay kuralı değil özel veri kaldır�
   (`with_code_agent=False`) işi başlatamaz, ikinci runtime çalışan işi `uncertain` yapmasın diye.
 - Sayfa getirme, sonuç özetleme için ikinci model, kasaya otomatik yazma yok.
 - Paneldeki iş listesi eklenmedi; durum `research_status` ve bildirimle izlenir.
+
+## Ek karar (2026-12-08) — Arama özetleri ve güvenli sayfa okuma
+
+**Neden:** Yalnız arama başlıkları ve URL'leri döndüren `web_search`, modelin "X sitesinde bilgi var" biçiminde başlık tekrarlamasına yol açıyordu; gerçek sentez için sayfa metni gerekti.
+
+1. **Arama özetleri:** `SearchParser`, DuckDuckGo sonuçlarındaki `result__snippet` özetlerini isteğe bağlı `snippet` alanıyla ayrıştırır.
+2. **Güvenli `web_fetch` aracı (`artemis/tools/web_fetch.py`):** `ResearchJobs` döngüsünde `{"web_search", "web_fetch"}` açılır. `web_fetch`, tarayıcı MCP ile aynı `check_url` SSRF politikasını (`http/https` dışı, `user@host`, `localhost` ve özel/loopback IP'lere yönlendirme engeli) uygular; video/sunum/ikili URL'leri eler, yanıt boyutunu (512 KB) ve düz metin uzunluğunu sınırlar (`external=True`, `outbound=True`).
+3. **Ön-onay ve küçük bağlam bütçesi:** `research_start(topic, max_searches, max_fetches)` onayında sayfa okuma üst sınırı (`research.max_fetches`, varsayılan 6) da gösterilir ve sayaç/denetim (`research_fetch`) iş içinde izlenir. `primary_model` bağlam penceresi `<= 8192` ise (ör. yerel `artemis-4b` 6144) sayfa okuma üst sınırı otomatik 4 sayfa ve 1800 karakter ile kısılır.
+
