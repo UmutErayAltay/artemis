@@ -62,6 +62,7 @@ from artemis.channels.desktop.chat_widgets import (
     welcome_suggestions,
 )
 from artemis.channels.desktop.connect_wizard import maybe_connect
+from artemis.channels.desktop.crash_log import install_crash_diagnostics
 from artemis.channels.desktop.data_panel import DataPanel
 from artemis.channels.desktop.dictation_history import (
     DictationHistory,
@@ -1153,6 +1154,13 @@ def _instance_key(config_path: Path) -> Path:
         return config_path.resolve()
 
 
+def _crash_log_dir(config_path: Path) -> Path:
+    try:
+        return load_settings(config_path).state_dir
+    except (OSError, ValueError, ValidationError, yaml.YAMLError):
+        return config_path.resolve().parent / "state"
+
+
 def app_icon() -> QIcon:
     """Paketle gelen çok boyutlu simge; tepsi ve tüm pencereler aynı dosyayı kullanır."""
     return QIcon(str(Path(__file__).with_name("artemis.ico")))
@@ -1161,6 +1169,8 @@ def app_icon() -> QIcon:
 def run_desktop(
     config_path: Path, *, demo: bool = False, voice: bool = False, background: bool = False
 ) -> int:
+    if not demo:
+        install_crash_diagnostics(_crash_log_dir(config_path))
     set_app_user_model_id()
     current = QApplication.instance()
     app = current if isinstance(current, QApplication) else QApplication([])
