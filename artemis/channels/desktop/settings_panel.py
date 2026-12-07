@@ -1164,7 +1164,7 @@ class SettingsPanel(QWidget):
         self.voice_model_manager.request_cancel()
         interrupt_threads(
             self.github, self._cloud_fetch, self.stt_download_thread, self.gpu_probe,
-            self.tts_preview_thread, self.voice_model_manager._thread,
+            self.tts_preview_thread, self.voice_model_manager._thread, self.telegram._job,
         )
 
     def finish_inventory(self) -> None:

@@ -479,3 +479,116 @@ def test_github_sync_and_cloud_fetch_run_twice_after_delete_later(
         panel.finish_inventory()
         panel.deleteLater()
         app.processEvents()
+
+
+def test_pet_creator_and_telegram_jobs_routed_through_thread_shutdown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`TelegramJob` ve pet `ImageCall` `thread_shutdown` üzerinden ebeveynsiz çalışır ve boşaltılır."""
+    import time
+
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from artemis.channels.desktop import thread_shutdown as ts
+    from artemis.channels.desktop.pet_creator_panel import CreatorPanel
+    from artemis.channels.desktop.telegram_section import TelegramSection
+
+    app = QApplication.instance() or QApplication([])
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        yaml.safe_dump(
+            {
+                "workspace": str(tmp_path),
+                "primary_model": "chat-m",
+                "endpoints": {
+                    "local": {"base_url": "http://127.0.0.1:1234/v1", "api_key": False}
+                },
+                "models": {
+                    "chat-m": {
+                        "provider": "openai_compatible",
+                        "endpoint": "local",
+                        "model": "m-chat",
+                        "input_per_million": "0",
+                        "output_per_million": "0",
+                    },
+                    "img-m": {
+                        "provider": "openai_compatible",
+                        "endpoint": "local",
+                        "model": "m-img",
+                        "kind": "image",
+                        "input_per_million": "0",
+                        "output_per_million": "0",
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 1) TelegramSection: iki ardışık iş + yavaş işte finish() sınırlı bütçede ayrılır.
+    section = TelegramSection(cfg)
+    try:
+        results: list[object] = []
+        for idx in (1, 2):
+            section._start(lambda _t, val=idx: val, results.append)
+            job = section._job
+            assert job is not None and job.parent() is None
+            assert job.wait(3000)
+            app.processEvents()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            app.processEvents()
+            assert section._job is None
+        assert results == [1, 2]
+
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_tg(_t) -> object:
+            started.set()
+            release.wait(5)
+            return "ok"
+
+        monkeypatch.setattr(ts, "CLOSE_BUDGET_MS", 40)
+        section._start(slow_tg, lambda _r: None)
+        assert started.wait(3)
+        slow_job = section._job
+        assert slow_job is not None and slow_job in ts._UNPARENTED
+        t0 = time.monotonic()
+        section.finish()
+        elapsed = time.monotonic() - t0
+        assert elapsed < 2.0
+        assert section._job is None
+        assert slow_job in ts.DETACHED
+        release.set()
+        ts.drain_threads(3000)
+        assert not slow_job.isRunning()
+        app.processEvents()
+    finally:
+        section.deleteLater()
+        app.processEvents()
+
+    # 2) Pet CreatorPanel: ImageCall start_unparented + drain_threads ile kapsanır.
+    pet_started = threading.Event()
+    pet_panel = CreatorPanel(cfg, tmp_path / "pets")
+    try:
+        def coop_work(call, _generate):
+            pet_started.set()
+            for _ in range(300):
+                if call.cancel_requested or call.isInterruptionRequested():
+                    return None
+                time.sleep(0.01)
+            return None
+
+        assert pet_panel._start_image("img-m", 1, coop_work, pet_panel._on_base)
+        assert pet_started.wait(3)
+        img_thread = pet_panel._image_call
+        assert img_thread is not None and img_thread.parent() is None
+        assert img_thread in ts._UNPARENTED
+        ts.drain_threads(3000)
+        assert not img_thread.isRunning()
+        app.processEvents()
+    finally:
+        pet_panel.shutdown()
+        pet_panel.deleteLater()
+        app.processEvents()

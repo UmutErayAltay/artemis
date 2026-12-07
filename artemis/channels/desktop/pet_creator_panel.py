@@ -10,6 +10,7 @@ tutar×çağrı sayısı açıkça onaylatılır.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -48,18 +49,21 @@ from artemis.channels.desktop import pet_animator, pet_creator, pet_sprite
 from artemis.channels.desktop import pet_image_pipeline as pipe
 from artemis.channels.desktop.page_kit import EmptyState
 from artemis.channels.desktop.pet_sprite import PetError, PetExistsError
+from artemis.channels.desktop.thread_shutdown import (
+    shared_budget,
+    shutdown_thread,
+    start_unparented,
+)
 from artemis.channels.desktop.widgets import HelpTip, with_help
 from artemis.config.settings import ModelConfig, load_settings
 from artemis.i18n import t
 from artemis.safety.audit import AuditLog
 
 CALL_TIMEOUT = 120.0
-# Pencere/panel kapanırken çalışan çağrının QThread'i yok edilmesin (çökme); biter bitmez düşer.
-_RUNNING: set[QThread] = set()
 
 
 class ModelCall(QThread):
-    """Tek model isteği; (yanıt, hata) iletir. Parent verilmez: bkz. `_RUNNING`."""
+    """Tek model isteği; (yanıt, hata) iletir. `start_unparented` ile yaşam döngüsü yönetilir."""
 
     done = Signal(str, str)
 
@@ -68,8 +72,6 @@ class ModelCall(QThread):
         self._config_path = config_path
         self._alias = alias
         self._messages = messages
-        _RUNNING.add(self)
-        self.finished.connect(lambda: _RUNNING.discard(self))
 
     def run(self) -> None:
         try:
@@ -114,8 +116,6 @@ class ImageCall(QThread):
         self._alias = alias
         self._work = work
         self.cancel_requested = False
-        _RUNNING.add(self)
-        self.finished.connect(lambda: _RUNNING.discard(self))
 
     def run(self) -> None:
         try:
@@ -646,7 +646,7 @@ class CreatorPanel(QFrame):
         self._call = ModelCall(self._config_path, str(alias), messages)
         self._call.done.connect(self._on_reply)
         self._update_buttons()
-        self._call.start()
+        start_unparented(self._call)
 
     def _on_reply(self, reply: str, error: str) -> None:
         sender = self.sender()
@@ -695,7 +695,7 @@ class CreatorPanel(QFrame):
         call.done.connect(on_done)
         self._image_call = call
         self._update_buttons()
-        call.start()
+        start_unparented(call)
         return True
 
     def _send_image(self, text: str, alias: str) -> None:
@@ -707,7 +707,7 @@ class CreatorPanel(QFrame):
                 if base_png is None
                 else pipe.edit_base(text, base_png, generate)
             )
-            if call.cancel_requested:
+            if call.cancel_requested or call.isInterruptionRequested():
                 raise pipe.Cancelled
             return res
 
@@ -753,7 +753,7 @@ class CreatorPanel(QFrame):
                 base_png, base, generate,
                 progress=lambda done, total, row: call.progress.emit(done, total, row),
                 row_ready=lambda row, cells: call.row_ready.emit(row, cells),
-                cancelled=lambda: call.cancel_requested,
+                cancelled=lambda: call.cancel_requested or call.isInterruptionRequested(),
             )
 
         if self._start_image(str(alias), len(pipe.ROWS), work, self._on_animated):
@@ -870,20 +870,34 @@ class CreatorPanel(QFrame):
         self.installed.emit(info.id)
 
     def shutdown(self) -> None:
-        """Panel kapanırken: zamanlayıcı durur, çalışan çağrıların sonucu yok sayılır."""
+        """Panel kapanırken: zamanlayıcı durur, çalışan çağrılar `thread_shutdown` ile yönetilir."""
         self._timer.stop()
-        if self._call is not None:
-            self._call.done.disconnect(self._on_reply)  # iş parçacığı `_RUNNING` ile yaşar
-            self._call = None
-        for call in self._abandoned:
-            call.done.disconnect(self._on_reply)
-        self._abandoned.clear()
-        if self._image_call is not None:
-            self._image_call.cancel_requested = True
-            for signal in (self._image_call.progress, self._image_call.row_ready,
-                           self._image_call.done):
-                signal.disconnect()  # sonuç yok sayılır; iş parçacığı `_RUNNING`'de biter
-            self._image_call = None
+        with shared_budget():
+            if self._call is not None:
+                call = self._call
+                self._call = None
+                shutdown_thread(call, ("done", self._on_reply))
+                with contextlib.suppress(RuntimeError, TypeError):
+                    call.done.disconnect(self._on_reply)
+            for call in list(self._abandoned):
+                shutdown_thread(call, ("done", self._on_reply))
+                with contextlib.suppress(RuntimeError, TypeError):
+                    call.done.disconnect(self._on_reply)
+            self._abandoned.clear()
+            if self._image_call is not None:
+                image_call = self._image_call
+                self._image_call = None
+                image_call.cancel_requested = True
+                shutdown_thread(
+                    image_call,
+                    ("progress", self._on_progress),
+                    ("row_ready", self._on_row),
+                    ("done", self._on_base),
+                    ("done", self._on_animated),
+                )
+                for signal in (image_call.progress, image_call.row_ready, image_call.done):
+                    with contextlib.suppress(RuntimeError, TypeError):
+                        signal.disconnect()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self.shutdown()

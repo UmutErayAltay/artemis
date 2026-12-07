@@ -36,7 +36,8 @@ def shared_budget(total_ms: int | None = None) -> Iterator[None]:
     global _budget_end
     previous = _budget_end
     ms = CLOSE_BUDGET_MS if total_ms is None else total_ms
-    _budget_end = time.monotonic() + ms / 1000
+    candidate = time.monotonic() + ms / 1000
+    _budget_end = candidate if previous is None else min(previous, candidate)
     try:
         yield
     finally:
