@@ -37,8 +37,9 @@ def _is_secret_key(key: str) -> bool:
         "maxoutputtokens",
         "tokencount",
         "cachedinputtokens",
-        # Bağlam ölçüsü (ADR 0012) bir sayıdır, sır değildir.
+        # Bağlam ölçüsü (ADR 0012) ve bütçe tahmini birer sayıdır, sır değildir.
         "contextestimatedtokens",
+        "estimatedtokens",
     }:
         return False
     return bool(_SECRET_NAME.search(normalized))

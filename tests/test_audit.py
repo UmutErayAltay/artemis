@@ -133,3 +133,18 @@ def test_event_and_timestamp_are_never_redacted(
     assert first["timestamp"].endswith("+00:00")
     assert second["event"] == "false"
     assert second["timestamp"].endswith("+00:00")
+
+
+def test_estimated_tokens_count_is_preserved_as_int(tmp_path: Path) -> None:
+    audit = AuditLog(tmp_path / "audit.jsonl")
+    audit.emit(
+        "tool_budget_trim",
+        estimated_tokens=7200,
+        context_estimated_tokens=512,
+        api_token="synthetic-secret-token",
+    )
+    record = json.loads(audit.path.read_text(encoding="utf-8"))
+    assert record["estimated_tokens"] == 7200
+    assert isinstance(record["estimated_tokens"], int)
+    assert record["context_estimated_tokens"] == 512
+    assert record["api_token"] == "[GİZLENDİ]"
