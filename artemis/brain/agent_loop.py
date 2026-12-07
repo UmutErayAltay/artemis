@@ -13,7 +13,9 @@ from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field, ValidationError
 
+from artemis.brain.context_budget import fit_tools_to_context
 from artemis.brain.conversation import (
+    HISTORY_PREFIX,
     NORMAL_BODY_CHARS,
     ContextWindow,
     ToolExchange,
@@ -491,6 +493,7 @@ class _Turn:
     succeeded_tools: list[str] = field(default_factory=list)
     incomplete_file_op: bool = False
     light: LightState | None = None
+    history_texts: tuple[str, ...] = ()
 
     def remaining(self) -> float:
         return self.settings.max_seconds - (time.monotonic() - self.start)
@@ -783,6 +786,11 @@ class AgentLoop:
         full_past_private = any(message.private for message in past)
         if light is not None:
             past = last_turns(past)
+        history_texts = tuple(
+            message.content
+            for message in past
+            if message.role == "user" and not message.content.startswith(HISTORY_PREFIX)
+        )
         messages, history_private, started_at = self._opening_messages(
             text,
             attachment,
@@ -819,6 +827,7 @@ class AgentLoop:
             history_private=history_private,
             private_seen=private_seen,
             light=light,
+            history_texts=history_texts,
         )
 
         finished = False
@@ -916,6 +925,27 @@ class AgentLoop:
         turn.steps += 1
         turn.phases.append(PhaseTiming(stage="model_request", timestamp=time.monotonic()))
         definitions = narrowed_definitions(turn.light, self.gate.registry.definitions())
+        alias = turn.route.get("model") or settings.primary_model
+        model_cfg = settings.models.get(alias) if alias else None
+        fit = fit_tools_to_context(
+            turn.messages,
+            definitions,
+            model_cfg,
+            max_output_tokens=settings.max_output_tokens,
+            user_text=turn.text,
+            history_texts=turn.history_texts,
+            light=turn.light,
+        )
+        definitions = fit.tools
+        if fit.trimmed and model_cfg is not None:
+            audit.emit(
+                "tool_budget_trim",
+                turn_id=state.turn_id,
+                model=model_cfg.model,
+                estimated_tokens=fit.estimated_before,
+                window=fit.window,
+                kept_tools=len(definitions),
+            )
         step_stream = None
         if turn.stream is not None:
             # ADR 0043: akışa yalnız metin gider; araç çağrısı yine tam Completion'dan

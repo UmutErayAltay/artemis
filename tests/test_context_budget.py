@@ -1,0 +1,221 @@
+"""Bağlam bütçesi koruyucusu: genişletmede daraltma, taşmada ön ret ve denetim."""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from artemis.brain.agent_loop import AgentLoop
+from artemis.brain.context_budget import (
+    GROUP_PRIORITY,
+    estimate_request_tokens,
+    fit_tools_to_context,
+    output_reserve,
+)
+from artemis.brain.conversation import ContextWindow
+from artemis.brain.errors import ContextWindowExceededError
+from artemis.brain.light_mode import ALWAYS_TOOLS, NEED_MORE_TOOLS, TOOL_GROUPS
+from artemis.brain.models import Completion, Message, ToolCall
+from artemis.config.settings import ModelConfig, Settings
+from artemis.safety.audit import AuditLog
+from artemis.safety.gate import SafetyGate
+from artemis.tools.base import ToolContext, ToolDefinition
+from artemis.tools.registry import discover_tools
+
+
+class _Recorder:
+    def __init__(self, responses: list[Completion]) -> None:
+        self.responses = list(responses)
+        self.requests: list[tuple[list[Message], list[ToolDefinition]]] = []
+
+    async def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolDefinition],
+        *,
+        timeout: float,
+        stream: Any = None,
+    ) -> Completion:
+        self.requests.append(([m.model_copy(deep=True) for m in messages], list(tools)))
+        return self.responses.pop(0)
+
+
+def _local_6k() -> ModelConfig:
+    return ModelConfig(
+        provider="ollama",
+        model="artemis-4b:latest",
+        input_per_million=Decimal("0"),
+        output_per_million=Decimal("0"),
+        context_window=6144,
+    )
+
+
+def _make_loop(
+    tmp_path: Path,
+    responses: list[Completion],
+    *,
+    model: ModelConfig | None = None,
+    max_output_tokens: int = 1024,
+) -> tuple[AgentLoop, _Recorder, Settings]:
+    models = {"m": model} if model is not None else {}
+    settings = Settings(
+        workspace=tmp_path,
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        models=models,
+        primary_model="m" if model is not None else "",
+        max_output_tokens=max_output_tokens,
+    )
+    context = ToolContext(
+        workspace=tmp_path, settings=settings, audit=AuditLog(settings.audit_path)
+    )
+    provider = _Recorder(responses)
+    loop = AgentLoop(provider, SafetyGate(discover_tools()), context, lambda *_: False)
+    return loop, provider, settings
+
+
+def _audits(settings: Settings) -> list[dict[str, Any]]:
+    return [
+        json.loads(line)
+        for line in settings.audit_path.read_text(encoding="utf-8").splitlines()
+    ]
+
+
+def test_group_priority_covers_every_tool_group_once() -> None:
+    assert len(GROUP_PRIORITY) == len(set(GROUP_PRIORITY))
+    assert set(GROUP_PRIORITY) == set(TOOL_GROUPS)
+
+
+def test_output_reserve_is_capped_sensibly() -> None:
+    assert output_reserve(6144, 1024) == 1024
+    assert output_reserve(6144, 8192) == 1536
+    assert output_reserve(32768, 16000) == 4096
+
+
+async def test_need_more_tools_expansion_trims_with_history_routing_and_audits(
+    tmp_path: Path,
+) -> None:
+    secret_phrase = "gizli-sohbet-icerigi-9988"
+    past = [
+        Message(role="user", content=f"yarın 9'da beni hatırlat ({secret_phrase})"),
+        Message(role="assistant", content="Tamam."),
+    ]
+    window = ContextWindow(
+        messages=past, turns=1, shortened_outputs=0, dropped_turns=0, estimated_tokens=20
+    )
+    loop, provider, settings = _make_loop(
+        tmp_path,
+        [
+            Completion(tool_calls=[ToolCall(id="c1", name=NEED_MORE_TOOLS, arguments={})]),
+            Completion(content="Tamam."),
+        ],
+        model=_local_6k(),
+    )
+
+    result = await loop.run("bunu hallet", window)
+    assert result.stop_reason == "completed"
+    assert len(provider.requests) == 2
+
+    first_tools = {tool.name for tool in provider.requests[0][1]}
+    assert first_tools == set(ALWAYS_TOOLS) | {NEED_MORE_TOOLS}
+
+    second_messages, second_tools = provider.requests[1]
+    second_names = {tool.name for tool in second_tools}
+    all_defs = discover_tools().definitions()
+    assert len(second_tools) < len(all_defs)
+    # Son geçmişteki hatırlatma niyetinden yönlendirilen grup öncelikle korunur.
+    assert "reminder_create" in second_names
+    assert (
+        estimate_request_tokens(second_messages, second_tools) + output_reserve(6144, 1024)
+        <= 6144
+    )
+
+    trim_events = [e for e in _audits(settings) if e["event"] == "tool_budget_trim"]
+    assert len(trim_events) == 1
+    ev = trim_events[0]
+    assert ev["model"] == "artemis-4b:latest"
+    assert ev["window"] == 6144
+    assert ev["kept_tools"] == len(second_tools)
+    assert ev["estimated_tokens"] > 6144 - output_reserve(6144, 1024)
+    assert secret_phrase not in json.dumps(ev, ensure_ascii=False)
+
+
+async def test_need_more_tools_expansion_without_routing_follows_group_priority(
+    tmp_path: Path,
+) -> None:
+    loop, provider, _ = _make_loop(
+        tmp_path,
+        [
+            Completion(tool_calls=[ToolCall(id="c1", name=NEED_MORE_TOOLS, arguments={})]),
+            Completion(content="Merhaba."),
+        ],
+        model=_local_6k(),
+    )
+    result = await loop.run("merhaba")
+    assert result.stop_reason == "completed"
+    second_messages, second_tools = provider.requests[1]
+    second_names = {tool.name for tool in second_tools}
+    assert len(second_tools) < len(discover_tools().definitions())
+    assert TOOL_GROUPS[GROUP_PRIORITY[0]] <= second_names
+    assert (
+        estimate_request_tokens(second_messages, second_tools) + output_reserve(6144, 1024)
+        <= 6144
+    )
+
+
+async def test_known_overflow_fails_before_calling_provider(tmp_path: Path) -> None:
+    huge = "çok uzun konuşma geçmişi " * 1200  # ~30.000 karakter (~10.000 token) > 6144
+    window = ContextWindow(
+        messages=[
+            Message(role="user", content=huge),
+            Message(role="assistant", content="tamam"),
+        ],
+        turns=1,
+        shortened_outputs=0,
+        dropped_turns=0,
+        estimated_tokens=10000,
+    )
+    loop, provider, settings = _make_loop(
+        tmp_path, [Completion(content="çağrılmamalı")], model=_local_6k()
+    )
+    result = await loop.run("merhaba", window)
+    assert provider.requests == []
+    assert result.stop_reason == "provider_error"
+    assert result.error_type == ContextWindowExceededError.__name__
+    assert "bağlam penceresini aşıyor" in result.text
+    assert "6144" in result.text
+    assert any(
+        e["event"] == "provider_error" and e["error_type"] == "ContextWindowExceededError"
+        for e in _audits(settings)
+    )
+
+
+async def test_model_without_context_window_keeps_todays_behaviour(tmp_path: Path) -> None:
+    huge = "uzun geçmiş " * 3000
+    window = ContextWindow(
+        messages=[Message(role="user", content=huge), Message(role="assistant", content="ok")],
+        turns=1,
+        shortened_outputs=0,
+        dropped_turns=0,
+        estimated_tokens=12000,
+    )
+    # Model tanımı yok -> bağlam koruyucusu devreye girmez, tam araç seti gider.
+    loop, provider, settings = _make_loop(tmp_path, [Completion(content="tamam")], model=None)
+    result = await loop.run("merhaba", window)
+    assert result.stop_reason == "completed"
+    assert len(provider.requests[0][1]) == len(discover_tools().definitions())
+    assert not any(e["event"] == "tool_budget_trim" for e in _audits(settings))
+
+    # context_window=None olan nesne de bugünkü davranışı korur.
+    all_defs = discover_tools().definitions()
+    fit = fit_tools_to_context(
+        [Message(role="user", content=huge)],
+        all_defs,
+        SimpleNamespace(model="x", context_window=None),  # type: ignore[arg-type]
+        max_output_tokens=1024,
+    )
+    assert fit.trimmed is False
+    assert len(fit.tools) == len(all_defs)
