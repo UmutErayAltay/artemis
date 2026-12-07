@@ -15,7 +15,10 @@ from pathlib import Path
 import httpx as httpx  # noqa: F401  (testler `model_health.httpx` yamalar)
 
 from artemis.channels.voice import ema_pin, silero, stt_catalog
-from artemis.channels.voice.ema_addon import remove_ema_addon
+from artemis.channels.voice.ema_addon import (
+    addon_matches_running_version,
+    remove_ema_addon,
+)
 from artemis.channels.voice.model_download import (
     MAX_DOWNLOAD_BYTES as MAX_DOWNLOAD_BYTES,
 )
@@ -119,6 +122,64 @@ from artemis.config.paths import ema_sidecar_executable
 from artemis.config.settings import Settings
 
 
+def _ema_mismatch_result(
+    resolved_dir: Path,
+    *,
+    active: bool,
+    bad_exe_digest: str | None = None,
+) -> tuple[ModelStatus, str, str]:
+    """EMA özet uyuşmazlığını sürüm işaretçisine göre eski sürüm veya bozuk olarak ayırır."""
+    if not addon_matches_running_version(resolved_dir):
+        detail = "Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli."
+        if active:
+            detail = f"Etkin · {detail}"
+        return "outdated", "version_mismatch", detail
+    if bad_exe_digest:
+        detail = f"SHA-256 uyuşmuyor ({bad_exe_digest[:12]}…); yeniden kurun."
+    else:
+        detail = "EMA eklenti dosyası doğrulanamadı; yeniden kurun."
+    if active:
+        detail = f"Etkin · {detail}"
+    return "corrupt", "sha256_mismatch", detail
+
+
+def _verify_ema_installation(
+    resolved_dir: Path, exe: Path, *, active: bool
+) -> tuple[ModelStatus, str, str]:
+    """Kurulu EMA eklentisini gömülü özetlerle doğrular; gereksiz ek dosya okuması yapmaz."""
+    pinned_exe = ema_pin.EMA_EXE_SHA256
+    pinned_tree = ema_pin.EMA_TREE_SHA256
+    if not (pinned_exe or pinned_tree):
+        try:
+            digest = ema_pin.sha256_file(exe)
+        except OSError:
+            detail = "EMA eklenti dosyası okunamadı."
+            if active:
+                detail = f"Etkin · {detail}"
+            return "corrupt", "corrupt", detail
+        return "ok", "sha256_ok", f"SHA-256 hesaplandı ({digest[:12]}…)."
+
+    exe_digest: str | None = None
+    if pinned_exe:
+        try:
+            exe_digest = ema_pin.sha256_file(exe)
+        except OSError:
+            return _ema_mismatch_result(resolved_dir, active=active)
+        if exe_digest != pinned_exe.lower():
+            return _ema_mismatch_result(
+                resolved_dir, active=active, bad_exe_digest=exe_digest
+            )
+
+    if pinned_tree:
+        try:
+            ema_pin.verify_ema_tree(resolved_dir)
+        except RuntimeError:
+            return _ema_mismatch_result(resolved_dir, active=active)
+
+    shown = exe_digest or (pinned_tree.lower() if pinned_tree else "")
+    return "ok", "sha256_ok", f"SHA-256 doğrulandı ({shown[:12]}…)."
+
+
 def verify_voice_model(
     entry_id: str,
     config_path: Path,
@@ -174,38 +235,20 @@ def verify_voice_model(
         )
     if (
         entry.family == "ema"
-        and entry.status == "ok"
+        and entry.status in ("ok", "outdated")
         and entry.path is not None
         and ema_sidecar_executable(entry.path).is_file()
     ):
-        digest = _sha256_file(ema_sidecar_executable(entry.path))
-        pinned = ema_pin.EMA_EXE_SHA256
-        if pinned and digest != pinned.lower():
-            return replace(
-                entry,
-                status="corrupt",
-                integrity="sha256_mismatch",
-                detail=f"SHA-256 uyuşmuyor ({digest[:12]}…); yeniden kurun.",
-            )
-        return VoiceModelEntry(
-            id=entry.id,
-            family=entry.family,
-            name=entry.name,
-            label=entry.label,
-            path=entry.path,
-            size_bytes=entry.size_bytes,
-            status="ok",
-            integrity="sha256_ok",
-            bundled=entry.bundled,
-            can_download=entry.can_download,
-            can_clean=entry.can_clean,
-            active=entry.active,
-            detail=(
-                f"SHA-256 doğrulandı ({digest[:12]}…)."
-                if pinned
-                else f"SHA-256 hesaplandı ({digest[:12]}…)."
-            ),
-            language=entry.language,
+        exe = ema_sidecar_executable(entry.path)
+        status, integrity, detail = _verify_ema_installation(
+            entry.path, exe, active=entry.active
+        )
+        return replace(
+            entry,
+            status=status,
+            integrity=integrity,
+            can_download=(status != "ok"),
+            detail=detail,
         )
     return entry
 

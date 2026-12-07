@@ -35,6 +35,9 @@ from artemis.channels.voice.ema_synthesizer import (
     EMA_NOT_INSTALLED_MSG as EMA_NOT_INSTALLED_MSG,
 )
 from artemis.channels.voice.ema_synthesizer import (
+    EMA_OUTDATED_MSG as EMA_OUTDATED_MSG,
+)
+from artemis.channels.voice.ema_synthesizer import (
     EmaSynthesizer as EmaSynthesizer,
 )
 from artemis.channels.voice.ema_synthesizer import (

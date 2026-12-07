@@ -6,6 +6,8 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+- Düzeltme (EMA eklentisi): Artemis yeni bir sürüme güncellendiğinde önceki sürüm için kurulu EMA ses motoru artık yanlışlıkla "doğrulanamadı / bozuk" olarak değil, "Güncelleme gerekli" olarak bildiriliyor; doğrulanmayan eski yürütülebilir dosya çalıştırılmıyor ve *Ayarlar > Ses > Modeller ve ölçüm* altından **Güncelle** düğmesiyle tek tıkla yenilenebiliyor (`ADR 0091`).
+
 ## 0.2.8 (2026-12-02)
 
 - Güvenlik (EMA): eklenti özeti uygulamanın içine gömülü; indirme, kurulum sonrası ve her başlatmada exe doğrulanıyor. Exe doğrulaması yan süreç her yeniden başladığında tekrarlanıyor ve paketin tamamı (DLL, `.pyd`, model dosyaları) için gömülü ağaç özeti kurulumda ve başlatmada kontrol ediliyor. Zip üyelerinde alternatif veri akışı, aygıt adı ve sondaki nokta/boşluk reddediliyor.

@@ -15,9 +15,10 @@ from typing import Any, Literal
 import yaml
 from pydantic import ValidationError
 
-from artemis.channels.voice import denoise, silero, stt_catalog
+from artemis.channels.voice import denoise, ema_pin, silero, stt_catalog
 from artemis.channels.voice.ema_addon import (
     EMA_APPROX_SIZE_MB,
+    addon_matches_running_version,
 )
 from artemis.channels.voice.piper_voices import (
     _PIPER_VOICE_RE as _PIPER_VOICE_RE,
@@ -39,7 +40,7 @@ from artemis.config.paths import ema_addon_dir, ema_sidecar_executable
 from artemis.config.settings import Settings, load_settings
 
 ModelFamily = Literal["whisper", "piper", "silero", "dfn3", "ema"]
-ModelStatus = Literal["ok", "missing", "corrupt"]
+ModelStatus = Literal["ok", "missing", "outdated", "corrupt"]
 
 EMA_ENTRY_ID = "ema:addon"
 EMA_ENTRY_LABEL = "EMA ses motoru (Türkçe, yerel)"
@@ -83,6 +84,7 @@ class VoiceHealthSummary:
     missing_count: int
     corrupt_count: int
     total_size_bytes: int
+    outdated_count: int = 0
 
 
 def format_size_bytes(size_bytes: int) -> str:
@@ -736,6 +738,29 @@ def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
             exe_size = 0
         if exe_size > 0:
             size_bytes = _dir_size_bytes(resolved_dir)
+            # Envanter hafif kalır: ~300 MB eklenti ağacı burada özetlenmez;
+            # gömülü özet varsa yalnız ağaç dışı sürüm işaretçisi denetlenir.
+            pinned = bool(ema_pin.EMA_EXE_SHA256 or ema_pin.EMA_TREE_SHA256)
+            if pinned and not addon_matches_running_version(resolved_dir):
+                detail = "Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli."
+                if active:
+                    detail = f"Etkin · {detail}"
+                return VoiceModelEntry(
+                    id=EMA_ENTRY_ID,
+                    family="ema",
+                    name="ema",
+                    label=EMA_ENTRY_LABEL,
+                    path=resolved_dir,
+                    size_bytes=size_bytes,
+                    status="outdated",
+                    integrity="version_mismatch",
+                    bundled=False,
+                    can_download=True,
+                    can_clean=True,
+                    active=active,
+                    detail=detail,
+                    language="tr",
+                )
             detail = "Etkin · Kurulu." if active else "Kurulu."
             return VoiceModelEntry(
                 id=EMA_ENTRY_ID,
@@ -837,6 +862,7 @@ def summarize_health(entries: Sequence[VoiceModelEntry]) -> VoiceHealthSummary:
     """Envanter kayıtlarından özet sayılar ve toplam disk boyutu üretir."""
     ok_count = sum(1 for e in entries if e.status == "ok")
     missing_count = sum(1 for e in entries if e.status == "missing")
+    outdated_count = sum(1 for e in entries if e.status == "outdated")
     corrupt_count = sum(1 for e in entries if e.status == "corrupt")
     total_size = sum(e.size_bytes for e in entries)
     return VoiceHealthSummary(
@@ -845,6 +871,7 @@ def summarize_health(entries: Sequence[VoiceModelEntry]) -> VoiceHealthSummary:
         missing_count=missing_count,
         corrupt_count=corrupt_count,
         total_size_bytes=total_size,
+        outdated_count=outdated_count,
     )
 
 

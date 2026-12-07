@@ -55,6 +55,8 @@ PiperIdDownloadFn = Callable[[str, Path], VoiceModelEntry]
 def _status_badge(status: str) -> str:
     if status == "ok":
         return t("Hazır")
+    if status == "outdated":
+        return t("Güncelleme gerekli")
     if status == "corrupt":
         return t("Bozuk")
     return t("Eksik")
@@ -352,8 +354,20 @@ class VoiceModelManagerWidget(QFrame):
         self._all_entries = list(entries)
         self._entries = [e for e in self._all_entries if self._is_visible(e)]
         summary = summarize_health(self._all_entries)
-        self.summary_label.setText(
-            t(
+        if summary.outdated_count:
+            summary_text = t(
+                "{ok}/{total} hazır · Güncelleme: {outdated} · "
+                "Eksik: {missing} · Bozuk: {corrupt} · Disk: {size}"
+            ).format(
+                ok=summary.ok_count,
+                total=summary.total,
+                outdated=summary.outdated_count,
+                missing=summary.missing_count,
+                corrupt=summary.corrupt_count,
+                size=format_size_bytes(summary.total_size_bytes),
+            )
+        else:
+            summary_text = t(
                 "{ok}/{total} hazır · Eksik: {missing} · Bozuk: {corrupt} · Disk: {size}"
             ).format(
                 ok=summary.ok_count,
@@ -362,7 +376,7 @@ class VoiceModelManagerWidget(QFrame):
                 corrupt=summary.corrupt_count,
                 size=format_size_bytes(summary.total_size_bytes),
             )
-        )
+        self.summary_label.setText(summary_text)
 
         was_blocked = self.model_list.blockSignals(True)
         try:
@@ -380,7 +394,7 @@ class VoiceModelManagerWidget(QFrame):
                 text = f"{t(entry.label)} · {' · '.join(flags)}"
                 item = QListWidgetItem(text)
                 item.setData(Qt.ItemDataRole.UserRole, entry.id)
-                item.setToolTip(f"{_family_name(entry.family)} · {entry.detail}")
+                item.setToolTip(f"{_family_name(entry.family)} · {self._entry_detail_text(entry)}")
                 self.model_list.addItem(item)
                 if selected_id is not None and entry.id == selected_id:
                     restore_row = idx
@@ -421,6 +435,12 @@ class VoiceModelManagerWidget(QFrame):
                 return t("Etkin · Kurulu.") if entry.active else t("Kurulu.")
             if entry.status == "missing":
                 return t("Kurulu değil (~{mb} MB).").format(mb=EMA_APPROX_SIZE_MB)
+            if entry.status == "outdated":
+                return (
+                    t("Etkin · Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli.")
+                    if entry.active
+                    else t("Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli.")
+                )
         return entry.detail
 
     def _sync_buttons(self) -> None:
@@ -435,7 +455,12 @@ class VoiceModelManagerWidget(QFrame):
         self.cancel_button.setVisible(downloading)
         self.cancel_button.setEnabled(downloading and not self._cancel_event.is_set())
         is_ema = entry is not None and entry.family == "ema"
-        self.download_button.setText(t("Kur") if is_ema else t("İndir"))
+        if entry is not None and entry.family == "ema" and entry.status == "outdated":
+            self.download_button.setText(t("Güncelle"))
+        elif is_ema:
+            self.download_button.setText(t("Kur"))
+        else:
+            self.download_button.setText(t("İndir"))
         self.clean_button.setText(t("Kaldır") if is_ema else t("Temizle"))
         if entry is None:
             self.download_button.setEnabled(False)
@@ -506,15 +531,27 @@ class VoiceModelManagerWidget(QFrame):
         snapshot = list(self._all_entries)
 
         def _work() -> tuple[list[VoiceModelEntry], str]:
+            verified_by_id: dict[str, VoiceModelEntry] = {}
             for entry in snapshot:
                 if entry.status != "missing":
-                    self._verify_fn(entry.id, self._config_path)
-            entries = self._inventory_fn(self._config_path)
+                    verified_by_id[entry.id] = self._verify_fn(entry.id, self._config_path)
+            entries = [
+                verified_by_id.get(entry.id, entry)
+                for entry in self._inventory_fn(self._config_path)
+            ]
             summary = summarize_health(entries)
-            if summary.corrupt_count:
+            if summary.corrupt_count and summary.outdated_count:
+                msg = t(
+                    "Doğrulama tamamlandı: {corrupt} bozuk, {outdated} güncelleme gerekli."
+                ).format(corrupt=summary.corrupt_count, outdated=summary.outdated_count)
+            elif summary.corrupt_count:
                 msg = t(
                     "Doğrulama tamamlandı: {corrupt} bozuk model bulundu."
                 ).format(corrupt=summary.corrupt_count)
+            elif summary.outdated_count:
+                msg = t(
+                    "Doğrulama tamamlandı: {outdated} model için güncelleme gerekli."
+                ).format(outdated=summary.outdated_count)
             else:
                 msg = t("Tüm kurulu modeller doğrulandı.")
             return entries, msg
@@ -531,16 +568,22 @@ class VoiceModelManagerWidget(QFrame):
 
         def _work() -> tuple[list[VoiceModelEntry], str]:
             verified = self._verify_fn(target_id, self._config_path)
-            entries = self._inventory_fn(self._config_path)
-            msg = (
-                t("{label} doğrulandı ({detail}).").format(
+            entries = [
+                verified if item.id == verified.id else item
+                for item in self._inventory_fn(self._config_path)
+            ]
+            if verified.status == "ok":
+                msg = t("{label} doğrulandı ({detail}).").format(
                     label=t(verified.label), detail=verified.detail
                 )
-                if verified.status == "ok"
-                else t("{label} doğrulanamadı: {detail}").format(
+            elif verified.status == "outdated":
+                msg = t("{label} için güncelleme gerekli: {detail}").format(
+                    label=t(verified.label), detail=self._entry_detail_text(verified)
+                )
+            else:
+                msg = t("{label} doğrulanamadı: {detail}").format(
                     label=t(verified.label), detail=verified.detail
                 )
-            )
             return entries, msg
 
         return self._start_task("verify", t("Model doğrulanıyor…"), _work)

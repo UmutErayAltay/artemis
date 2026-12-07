@@ -13,13 +13,18 @@ import numpy as np
 import pytest
 
 import artemis.channels.voice.adapters as voice_adapters
-from artemis.channels.voice import ema_sidecar, ema_synthesizer
+from artemis.channels.voice import ema_addon, ema_pin, ema_sidecar, ema_synthesizer
 from artemis.channels.voice.adapters import (
     EMA_NOT_INSTALLED_MSG,
+    EMA_OUTDATED_MSG,
     EmaSynthesizer,
     is_ema_available,
 )
-from artemis.config.paths import ema_addon_dir, ema_sidecar_executable
+from artemis.config.paths import (
+    ema_addon_dir,
+    ema_addon_version_file,
+    ema_sidecar_executable,
+)
 from artemis.config.settings import VoiceConfig
 
 _FAKE_SIDECAR_SOURCE = """
@@ -94,6 +99,7 @@ def test_ema_addon_paths_windows_and_linux(tmp_path: Path) -> None:
     )
     assert win_dir == tmp_path / "LocalApp" / "Artemis" / "engines" / "ema"
     assert ema_sidecar_executable(win_dir, windows=True) == win_dir / "artemis-ema.exe"
+    assert ema_addon_version_file(win_dir, windows=True) == win_dir.parent / "ema.version"
 
     lin_dir = ema_addon_dir(
         env={"XDG_DATA_HOME": str(tmp_path / "xdg")},
@@ -102,6 +108,7 @@ def test_ema_addon_paths_windows_and_linux(tmp_path: Path) -> None:
     )
     assert lin_dir == tmp_path / "xdg" / "artemis" / "engines" / "ema"
     assert ema_sidecar_executable(lin_dir, windows=False) == lin_dir / "artemis-ema"
+    assert ema_addon_version_file(lin_dir, windows=False) == lin_dir.parent / "ema.version"
 
     fallback_lin = ema_addon_dir(env={}, home=tmp_path / "home", windows=False)
     assert fallback_lin == tmp_path / "home" / ".local" / "share" / "artemis" / "engines" / "ema"
@@ -359,3 +366,38 @@ async def test_sidecar_crash_reports_last_stderr_line(tmp_path: Path) -> None:
             )
     finally:
         await asyncio.wait_for(synth.close(), timeout=5.0)
+
+
+async def test_stream_refuses_to_start_outdated_addon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    addon_dir = tmp_path / "engines" / "ema"
+    exe = ema_sidecar_executable(addon_dir)
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_bytes(b"old-ema-binary")
+
+    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.9")
+    monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", "a" * 64)
+    real_import = ema_synthesizer.importlib.import_module
+    monkeypatch.setattr(
+        ema_synthesizer.importlib,
+        "import_module",
+        lambda name: (_ for _ in ()).throw(ImportError(name))
+        if name == "ema_lightning"
+        else real_import(name),
+    )
+
+    started = False
+
+    async def fail_spawn(*_args: object, **_kwargs: object) -> object:
+        nonlocal started
+        started = True
+        raise AssertionError("Eski sürüm EMA yürütücüsü başlatılmamalı.")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fail_spawn)
+
+    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=addon_dir)
+    with pytest.raises(RuntimeError) as error:
+        await _collect_chunks(synth, "Merhaba")
+    assert str(error.value) == EMA_OUTDATED_MSG
+    assert not started

@@ -17,6 +17,10 @@ EMA_EXE_SHA256: str | None = None
 EMA_TREE_SHA256: str | None = None
 
 EMA_TAMPERED_MSG = "EMA ses motoru dosyası doğrulanamadı; eklentiyi kaldırıp yeniden kurun."
+EMA_OUTDATED_MSG = (
+    "EMA ses motoru önceki bir Artemis sürümü için kurulmuş; "
+    "Ayarlar > Ses > Modeller ve ölçüm'den Güncelle ile yeniden kurun."
+)
 
 
 def sha256_file(path: Path) -> str:
