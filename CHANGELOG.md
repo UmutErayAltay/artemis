@@ -6,6 +6,8 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+- Düzeltme (Piper): kurulu uygulamada Piper ses sentezi `AttributeError` ile açılmıyordu; Piper'ın derlenmiş espeak köprüsü pakete eklenmiyordu. Köprü artık pakette ve sürüm derlemesi varlığını denetliyor.
+
 ## 0.2.10 (2026-12-07)
 
 - Tanılama: masaüstü uygulaması `<state_dir>/crash.log` dosyasına sınırlı (~256 KB) `faulthandler` yığın izi ve Qt uyarı/kritik/ölümcül iletilerini kaydediyor.

@@ -168,6 +168,12 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Paketli exe $module modulunu yukleyemedi (cikis $LASTEXITCODE)" }
           }
 
+      - name: Verify Piper espeak bridge is bundled
+        # 0.2.9/0.2.10: uzantı pakete girmediği için Piper sentezi açılmıyordu; testler kaynaktan koşar.
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/Artemis/_internal/piper/espeakbridge.pyd")) { throw "Paketli uygulamada piper/espeakbridge.pyd yok." }
+
       - name: Verify EMA digest embedded in app
         # K9-5: EMA ozeti indirilen release'ten degil uygulamanin kendisinden gelir.
         shell: pwsh
