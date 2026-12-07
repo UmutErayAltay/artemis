@@ -80,10 +80,16 @@ from artemis.channels.runtime import (
 from artemis.channels.telegram.api import TelegramClient, build_telegram_client
 from artemis.channels.voice.adapters import SoundDeviceMicrophone as SoundDeviceMicrophone
 from artemis.channels.voice.core import VoiceController
+from artemis.channels.voice.ema_pin import EMA_OUTDATED_MSG, EMA_TAMPERED_MSG
+from artemis.channels.voice.ema_synthesizer import EMA_NOT_INSTALLED_MSG
+from artemis.channels.voice.factory import (
+    VOICE_STAGE_MESSAGES,
+    build_voice_controller,
+    voice_stage_of,
+)
 from artemis.channels.voice.factory import (
     build_dictation_recognizer as build_dictation_recognizer,
 )
-from artemis.channels.voice.factory import build_voice_controller
 from artemis.channels.voice.metrics import EventCollector, collector_report, write_report
 from artemis.config.settings import DictationConfig
 from artemis.i18n import t
@@ -106,6 +112,45 @@ _BUSY_TEXT = "Şu an başka bir işlem sürüyor; komut çalıştırılmadı."
 SHUTDOWN_CLEANUP_SECONDS = 15.0
 SHUTDOWN_EXECUTOR_SECONDS = 5.0
 _VOICE_ERROR_TEXT = "Ses açılamadı; ses paketini, model dosyalarını ve mikrofonu kontrol edin."
+_VOICE_UNKNOWN_STAGE_MSG = "ses başlatılamadı"
+_KNOWN_VOICE_MESSAGES: frozenset[str] = frozenset(
+    {
+        EMA_NOT_INSTALLED_MSG,
+        EMA_OUTDATED_MSG,
+        EMA_TAMPERED_MSG,
+    }
+)
+
+
+def format_voice_error(
+    error: BaseException, *, phase: str = "start"
+) -> tuple[str, str, str, str]:
+    """Ses hatasından `(stage, error_type, ui_message, audit_message)` üretir.
+
+    Ham istisna metni (yol veya sır içerebilir) ne arayüze ne de denetime yazılır; yalnız
+    hata sınıfı adı, bilinen Artemis sabit iletileri ve başlangıçtaki `ValueError` ayar
+    iletisi gösterilir.
+    """
+    error_type = type(error).__name__
+    stage = voice_stage_of(error) or ("voice_session" if phase == "run" else "unknown")
+    raw_text = str(error).strip()
+    if raw_text in _KNOWN_VOICE_MESSAGES:
+        ui_msg = t("Ses açılamadı: {detail}").format(detail=raw_text[:300])
+        return stage, error_type, ui_msg, raw_text
+    if phase == "start" and isinstance(error, ValueError) and raw_text:
+        stage_reason = VOICE_STAGE_MESSAGES.get(stage, _VOICE_UNKNOWN_STAGE_MSG)
+        ui_msg = t("Ses açılamadı: {detail}").format(detail=raw_text[:300])
+        return stage, error_type, ui_msg, f"{stage_reason} ({error_type})"
+    if stage in VOICE_STAGE_MESSAGES:
+        reason_tr = VOICE_STAGE_MESSAGES[stage]
+        ui_msg = t("Ses açılamadı: {reason} ({error_type})").format(
+            reason=t(reason_tr), error_type=error_type
+        )
+        return stage, error_type, ui_msg, f"{reason_tr} ({error_type})"
+    ui_msg = t(
+        "Ses açılamadı ({error_type}); ses paketini, model dosyalarını ve mikrofonu kontrol edin."
+    ).format(error_type=error_type)
+    return stage, error_type, ui_msg, f"{_VOICE_UNKNOWN_STAGE_MSG} ({error_type})"
 
 
 def _tool_labels(runtime: Runtime) -> dict[str, tuple[str, str]]:
@@ -938,15 +983,19 @@ class DesktopBridge:
         if state != "off":
             self._emit_voice_state(state)
 
-    def _voice_failed(self, detail: str = "") -> None:
-        # Ayar hatası (ValueError) kendi Türkçe nedenini taşır ve kullanıcının düzeltebileceği
-        # şeyi söyler (ör. ücretli ses izni); aygıt/dosya hatasının ayrıntısı gösterilmez.
-        text = (
-            t("Ses açılamadı: {detail}").format(detail=detail[:300])
-            if detail
-            else t(_VOICE_ERROR_TEXT)
-        )
-        self._events.put(State("voice_error", text))
+    def _report_voice_failure(self, error: BaseException, *, phase: str) -> None:
+        stage, error_type, ui_message, audit_message = format_voice_error(error, phase=phase)
+        runtime = self._runtime
+        if runtime is not None:
+            with suppress(OSError):
+                runtime.audit.emit(
+                    "voice_start_failed",
+                    stage=stage,
+                    error_type=error_type,
+                    message=audit_message,
+                    phase=phase,
+                )
+        self._events.put(State("voice_error", ui_message))
 
     async def _start_voice_on_worker(self) -> None:
         runtime = self._runtime
@@ -961,17 +1010,14 @@ class DesktopBridge:
                 controller = await self._voice_factory(
                     runtime, self._run_voice_command, self._on_voice_state
                 )
-            except ValueError as error:
-                self._voice_failed(str(error))
-                return
-            except (OSError, RuntimeError, ImportError):
-                self._voice_failed()
+            except (ValueError, OSError, RuntimeError, ImportError) as error:
+                self._report_voice_failure(error, phase="start")
                 return
             except Exception as error:  # noqa: BLE001 - Ses başlatma işçi sınırı: beklenmeyen tür de kullanıcıya hata olarak görünür, arayüz sessizce "kapalı"ya düşmez.
                 logger.warning(
                     "Ses hazırlığı beklenmeyen hatayla bitti (%s).", type(error).__name__
                 )
-                self._voice_failed()
+                self._report_voice_failure(error, phase="start")
                 return
             # Ölçüm isteğe bağlıdır; factory imzası değişmesin diye toplayıcı sonradan bağlanır.
             collector = EventCollector() if runtime.settings.voice.telemetry_report else None
@@ -1012,11 +1058,11 @@ class DesktopBridge:
     ) -> None:
         try:
             await controller.run()
-        except (OSError, RuntimeError, ValueError, ImportError):
-            self._voice_failed()
+        except (OSError, RuntimeError, ValueError, ImportError) as error:
+            self._report_voice_failure(error, phase="run")
         except Exception as error:  # noqa: BLE001 - Ses görevi sınırı: beklenmeyen tür de kullanıcıya hata olarak görünür, arayüz sessizce "kapalı"ya düşmez.
             logger.warning("Ses oturumu beklenmeyen hatayla bitti (%s).", type(error).__name__)
-            self._voice_failed()
+            self._report_voice_failure(error, phase="run")
         finally:
             with self._lock:
                 self._voice_task = None
