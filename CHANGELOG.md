@@ -6,6 +6,8 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+## 0.2.12 (2026-12-07)
+
 - Düzeltme (yerel model / hafif kip): araç grubu eşleşmeyen düz sohbet iletilerinde (ör. "merhaba", "nasılsın") artık tüm araç tanımları değil yalnızca temel araç ve `need_more_tools` gönderiliyor; küçük bağlamlı yerel modeller düz sohbette bağlam taşmasıyla `HTTP 400` vermiyor.
 - Yerel model / bağlam bütçesi: bilinen `context_window` sınırı olan modellerde her çağrı öncesi istek boyutu ve çıktı payı denetleniyor; araç seti sığmazsa (`need_more_tools` genişletmesi dahil) son geçmiş ile öncelik sırasına göre daraltılıp `tool_budget_trim` kaydı yazılıyor, en küçük set bile sığmıyorsa sağlayıcı çağrılmadan açık Türkçe bağlam aşımı hatası veriliyor.
 - Düzeltme (bağlam aşımı hatası): Ollama/llama-server'ın bağlam aşımı `HTTP 400` yanıtları ham gövde sızdırılmadan açık Türkçe hata mesajıyla bildiriliyor ve bulut yedeğe düşmüyor.
