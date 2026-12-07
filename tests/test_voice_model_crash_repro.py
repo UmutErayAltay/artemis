@@ -203,7 +203,7 @@ def test_settings_panel_github_and_stt_threads_survive_destroy_without_close(
     def slow_sync(*_args: object) -> SyncReport:
         gh_started.set()
         release.wait(5)
-        return SyncReport(cloned=[], updated=[], skipped=[], errors=[])
+        return SyncReport()
 
     def slow_stt(_name: str) -> Path:
         stt_started.set()
@@ -387,3 +387,95 @@ def test_ema_size_cache_avoids_repeated_walk_and_honors_cancel(
 
     # Kesme isteği varsa hesaplama erken durur ve 0 döner.
     assert real_compute(ema_dir, cancelled=lambda: True) == 0
+
+
+def test_github_sync_and_cloud_fetch_run_twice_after_delete_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`start_unparented` bitince C++ QThread silinse bile GitHub eşitleme ve bulut STT 2. kez çalışır."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from artemis.channels.desktop import (
+        provider_section,
+        voice_model_manager as vmm_mod,
+    )
+    from artemis.channels.desktop.settings_panel import SettingsPanel
+    from artemis.channels.voice import stt_catalog
+    from artemis.tools.github_repos import SyncReport
+
+    app = QApplication.instance() or QApplication([])
+    entry = _missing_ema_entry()
+    monkeypatch.setattr(stt_catalog, "installed_path", lambda _n: None)
+    monkeypatch.setattr(vmm_mod, "inventory_voice_models", lambda _p: [entry])
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        yaml.safe_dump(
+            {
+                "workspace": str(tmp_path),
+                "endpoints": {
+                    "bulut": {
+                        "base_url": "https://api.example.com/v1",
+                        "api_key": False,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    gh_calls: list[str] = []
+    probe_calls: list[str] = []
+
+    def fake_sync(owner: str, *_args: object) -> SyncReport:
+        gh_calls.append(owner)
+        return SyncReport(cloned=["repo-a"])
+
+    def fake_probe(url: str, _key: str | None) -> tuple[str, list[str]]:
+        probe_calls.append(url)
+        return "Bağlantı tamam, 1 model bulundu.", ["whisper-1"]
+
+    monkeypatch.setattr(provider_section, "probe_models", fake_probe)
+
+    panel = SettingsPanel(cfg, github_sync=fake_sync)
+    try:
+        if panel.voice_model_manager._thread is not None:
+            assert panel.voice_model_manager._thread.wait(5000)
+        if panel.gpu_probe is not None:
+            assert panel.gpu_probe.wait(5000)
+        app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+        assert panel.gpu_probe is None
+
+        # 1) GitHubSync iki kez art arda; arada DeferredDelete C++ nesnesini gerçekten siler.
+        panel.github_owner.setText("octocat")
+        panel.repos_dir.setText(str(tmp_path / "repos"))
+        for expected in (1, 2):
+            panel.run_github_sync(auto=False)
+            assert panel.github is not None
+            assert panel.github.wait(3000)
+            app.processEvents()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            app.processEvents()
+            assert panel.github is None
+            assert len(gh_calls) == expected
+
+        # 2) Bulut STT model listesi getirme iki kez art arda; arada DeferredDelete çalışır.
+        idx = panel.cloud_server.findData("bulut")
+        assert idx > 0
+        panel.cloud_server.setCurrentIndex(idx)
+        for expected in (1, 2):
+            panel._fetch_cloud_models()
+            assert panel._cloud_fetch is not None
+            assert panel._cloud_fetch.wait(3000)
+            app.processEvents()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            app.processEvents()
+            assert panel._cloud_fetch is None
+            assert len(probe_calls) == expected
+    finally:
+        panel.finish_inventory()
+        panel.deleteLater()
+        app.processEvents()

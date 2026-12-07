@@ -16,7 +16,7 @@ from artemis.channels.desktop import provider_section, voice_preview
 from artemis.channels.desktop.provider_section import store_endpoint_key
 from artemis.channels.desktop.provider_workers import ConnectionTest
 from artemis.channels.desktop.settings_io import query_device_snapshot, refresh_device_combo
-from artemis.channels.desktop.thread_shutdown import start_unparented
+from artemis.channels.desktop.thread_shutdown import is_thread_running, start_unparented
 from artemis.channels.voice import stt_catalog
 from artemis.channels.voice.adapters import is_ema_available
 from artemis.config.settings import EndpointConfig, Settings, load_settings
@@ -98,13 +98,16 @@ def start_gpu_probe(panel: SettingsPanel) -> None:
     probe.done.connect(panel._gpu_probe_done)
     probe.scanned.connect(panel._stt_scan_done)
     probe.devices.connect(panel._device_scan_done)
+    probe.finished.connect(panel._gpu_probe_finished)
     panel.gpu_probe = probe
     # Panel kapanmadan silinirse çalışan sorgu süreci çökertmesin (thread_shutdown).
     start_unparented(probe)
 
 
 def gpu_probe_done(panel: SettingsPanel, gpu_mb: object) -> None:
-    panel.gpu_probe = None
+    sender = panel.sender()
+    if sender is None or sender is panel.gpu_probe:
+        panel.gpu_probe = None
     panel._gpu_mb = gpu_mb if isinstance(gpu_mb, int) else None
     recommended = stt_catalog.recommended(panel._gpu_mb)
     if recommended == panel._recommended_stt:
@@ -112,6 +115,12 @@ def gpu_probe_done(panel: SettingsPanel, gpu_mb: object) -> None:
     panel._recommended_stt = recommended
     selected = panel.stt_combo.currentData()
     populate_stt_choices(panel, selected if isinstance(selected, str) else None)
+
+
+def gpu_probe_finished(panel: SettingsPanel) -> None:
+    sender = panel.sender()
+    if sender is None or sender is panel.gpu_probe:
+        panel.gpu_probe = None
 
 
 def device_scan_done(panel: SettingsPanel, snapshot: object) -> None:
@@ -245,18 +254,26 @@ def save_cloud_key(panel: SettingsPanel) -> None:
 def fetch_cloud_models(panel: SettingsPanel) -> None:
     """Seçili sunucunun /models listesini arka planda getirir; bir seferde tek istek."""
     name, endpoint = cloud_endpoint(panel)
-    if endpoint is None or (panel._cloud_fetch is not None and panel._cloud_fetch.isRunning()):
+    if endpoint is None or is_thread_running(panel._cloud_fetch):
         return
     key = None
     if endpoint.api_key:
         key = panel.cloud_key.text().strip() or stored_endpoint_key(name)
     panel.cloud_stt_hint.setText(t("Model listesi alınıyor…"))
     panel._cloud_fetch_for = name
-    panel._cloud_fetch = ConnectionTest(
+    thread = ConnectionTest(
         endpoint.base_url, key, panel, provider_section.probe_models
     )
-    panel._cloud_fetch.done.connect(panel._cloud_models_done)
-    start_unparented(panel._cloud_fetch)
+    thread.done.connect(panel._cloud_models_done)
+    thread.finished.connect(panel._cloud_fetch_finished)
+    panel._cloud_fetch = thread
+    start_unparented(thread)
+
+
+def cloud_fetch_finished(panel: SettingsPanel) -> None:
+    sender = panel.sender()
+    if sender is None or sender is panel._cloud_fetch:
+        panel._cloud_fetch = None
 
 
 def cloud_models_done(panel: SettingsPanel, message: str, models: list[str]) -> None:
@@ -400,10 +417,7 @@ def stt_selection_changed(panel: SettingsPanel) -> None:
 
 def update_stt_download_button(panel: SettingsPanel) -> None:
     choice = selected_stt_choice(panel)
-    running = (
-        panel.stt_download_thread is not None
-        and panel.stt_download_thread.isRunning()
-    )
+    running = is_thread_running(panel.stt_download_thread)
     panel.stt_download.setEnabled(
         not panel._demo
         and choice is not None
@@ -424,7 +438,7 @@ def stt_model_path(panel: SettingsPanel) -> Path | None:
 
 
 def download_stt(panel: SettingsPanel) -> None:
-    if panel._demo or panel.stt_download_thread is not None:
+    if panel._demo or is_thread_running(panel.stt_download_thread):
         return
     choice = selected_stt_choice(panel)
     if choice is None:
@@ -462,7 +476,9 @@ def stt_download_failed(panel: SettingsPanel, error_type: str) -> None:
 
 
 def stt_download_finished(panel: SettingsPanel) -> None:
-    panel.stt_download_thread = None
+    sender = panel.sender()
+    if sender is None or sender is panel.stt_download_thread:
+        panel.stt_download_thread = None
     panel.stt_combo.setEnabled(not panel._demo)
     update_stt_download_button(panel)
 

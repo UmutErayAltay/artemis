@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from artemis.channels.desktop.form_kit import button_row
 from artemis.channels.desktop.thread_shutdown import (
     DETACHED,
+    is_thread_running,
     shutdown_thread,
     start_unparented,
 )
@@ -161,7 +162,7 @@ class UpdateSection(QWidget):
         layout.addWidget(self.url_label)
 
     def _on_check_clicked(self) -> None:
-        if self._thread is not None and self._thread.isRunning():
+        if is_thread_running(self._thread):
             return
         self.check_button.setEnabled(False)
         self.result_label.setText(t("Güncelleme denetleniyor…"))
@@ -205,8 +206,10 @@ class UpdateSection(QWidget):
         self.install_button.setEnabled(can_install)
 
     def _on_thread_finished(self) -> None:
+        sender = self.sender()
+        if sender is None or sender is self._thread:
+            self._thread = None
         self.check_button.setEnabled(True)
-        self._thread = None
 
     def _on_open_clicked(self) -> None:
         if self._release_url:
@@ -215,7 +218,7 @@ class UpdateSection(QWidget):
     def _on_install_clicked(self) -> None:
         if self._result is None:
             return
-        if self._download_thread is not None and self._download_thread.isRunning():
+        if is_thread_running(self._download_thread):
             return
         self.check_button.setEnabled(False)
         self.install_button.setEnabled(False)
@@ -260,9 +263,11 @@ class UpdateSection(QWidget):
         self.install_button.setEnabled(True)
 
     def _on_download_finished(self) -> None:
+        sender = self.sender()
+        if sender is None or sender is self._download_thread:
+            self._download_thread = None
         self.check_button.setEnabled(True)
         self.install_button.setEnabled(True)
-        self._download_thread = None
 
     def finish(self) -> None:
         if self._cancel_event is not None:

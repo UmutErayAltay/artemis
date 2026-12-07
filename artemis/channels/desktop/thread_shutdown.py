@@ -43,6 +43,16 @@ def shared_budget(total_ms: int | None = None) -> Iterator[None]:
         _budget_end = previous
 
 
+def is_thread_running(thread: QThread | None) -> bool:
+    """İş parçacığı canlı ve çalışıyorsa True; silinmiş C++ sarmalayıcısıysa False döner."""
+    if thread is None:
+        return False
+    try:
+        return thread.isRunning()
+    except RuntimeError:
+        return False
+
+
 def interrupt_threads(*threads: QThread | None) -> None:
     """Kapanıştan önce hepsine aynı anda kesme ister; böylece birlikte sonlanırlar."""
     for thread in threads:

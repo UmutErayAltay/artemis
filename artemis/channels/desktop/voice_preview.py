@@ -24,7 +24,11 @@ from PySide6.QtWidgets import (
 )
 
 from artemis.channels.desktop.form_kit import _HeightForWidthBox, field, meta_label
-from artemis.channels.desktop.thread_shutdown import DETACHED, start_unparented
+from artemis.channels.desktop.thread_shutdown import (
+    DETACHED,
+    is_thread_running,
+    start_unparented,
+)
 from artemis.channels.voice.adapters import (
     EdgeTTSynthesizer,
     EmaSynthesizer,
@@ -513,7 +517,7 @@ def sync_voice_output_controls(panel: SettingsPanel) -> None:
     panel.tts_edge_box.setVisible(backend == "edge")
     panel.tts_piper_box.setVisible(backend == "piper")
     panel.tts_cloud_consent.setVisible(backend in ("edge", "cloud"))
-    running = panel.tts_preview_thread is not None and panel.tts_preview_thread.isRunning()
+    running = is_thread_running(panel.tts_preview_thread)
     panel.tts_preview_button.setEnabled(not panel._demo)
     label = t("Önizlemeyi durdur") if running else t("Sesi Test Et / Önizle")
     panel.tts_preview_button.setText(label)
@@ -529,7 +533,7 @@ def toggle_voice_preview(
     if panel._demo:
         return
     running = panel.tts_preview_thread
-    if running is not None and running.isRunning():
+    if running is not None and is_thread_running(running):
         running.requestInterruption()
         panel.tts_preview_status.setText(t("Önizleme durduruluyor…"))
         return
