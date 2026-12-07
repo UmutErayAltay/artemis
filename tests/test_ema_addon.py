@@ -737,12 +737,14 @@ def test_widget_ema_size_hint_phases_and_double_click_guard(tmp_path: Path) -> N
             assert widget.status_label.text() == expected
 
         set_language("en")
+        widget.show_all_check.setChecked(True)
         widget.apply_entries(widget.entries())
         assert widget.select_entry(EMA_ENTRY_ID)
         assert "Download ~280 MB, ~680 MB on disk" in widget.detail_label.text()
         widget._on_task_phase(widget._generation, "verifying")
         assert widget.status_label.text() == "Verifying…"
         set_language("tr")
+        widget.show_all_check.setChecked(False)
 
         # İkinci tıklama çalışan kurulumu tekrar başlatmaz.
         started = threading.Event()
