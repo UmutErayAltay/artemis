@@ -13,7 +13,7 @@ tek bir **SafetyGate** güvenlik kapısını ve 23 eklentideki 73 aracı paylaş
 sonra istenen her yan etki, doğrulanmış tam argümanlarla ekranda açık onay ister; varsayılan yanıt **Hayır**'dır.
 
 > **Durum: Teknik önizleme.** Çekirdek mantık (güvenlik kapısı, araçlar, ajan döngüsü, arayüz, ses hattı)
-> Windows ve Ubuntu CI üzerinde 4.300+ otomatik test, katı `mypy`, ADR ile belgelenmiş tasarım ve 57 senaryoluk sahte
+> Windows ve Ubuntu CI üzerinde 4.400'den fazla otomatik test, katı `mypy`, ADR ile belgelenmiş tasarım ve 57 senaryoluk sahte
 > güvenlik kıyaslamasıyla doğrulanır. Fiziksel Windows cihazındaki canlı kabul durumu [docs/RELIABILITY_STATUS.md](docs/RELIABILITY_STATUS.md)
 > dosyasında izlenir. Hazır Windows kurucuları [Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasında
 > yayımlanır (Apache-2.0 çekirdek; paketlenen GPL-3.0 Piper bileşenleri [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) içindedir).

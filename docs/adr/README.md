@@ -76,7 +76,7 @@ Bu dizin Artemis'in mimari kararlarını numaralı kayıtlar olarak tutar; aşa�
 - [0072 — Oyun modu: tam ekranda büyük STT modelini bırakma](0072-oyun-modu.md)
 - [0073 — Bilgisayar kullanımında UI Automation gözlemi ve öğeye tıklama](0073-computer-use-uia-gozlem.md)
 - [0074 — OpenAI uyumlu bulut konuşma sesi](0074-bulut-konusma-sesi.md)
-- [0075 — Ürünleştirme planı ve kullanıcı başına ayar klasörü](0075-urunlestirme-plani.md)
+- [0075 — Ürünleştirme planı ve kullanıcı başına ayar klasörü](0075-urunlestirme-plani.md) *(EMA bölümü [ADR 0091](0091-ses-motoru-eklentisi-ema.md) ile geçersiz kılındı)*
 - [0076 — Konuşma hafızasının diskte şifrelenmesi (DPAPI)](0076-hafiza-sifreleme.md)
 - [0077 — `open_url` lekeli turda sorulur, otomatik onayda sorulmaz](0077-open-url-lekeli-turda-sorulur.md)
 - [0078 — Yıkıcı öğe kapısı ve sıkı istem kuralları](0078-yikici-oge-kapisi-ve-siki-kurallar.md)

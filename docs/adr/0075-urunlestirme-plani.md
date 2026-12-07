@@ -1,6 +1,6 @@
 # ADR 0075 — Ürünleştirme planı ve kullanıcı başına ayar klasörü
 
-**Durum:** Faz 2'deki "EMA kurucuya gömülmez" kararı ADR 0091 ile ayrıntılandırıldı (isteğe bağlı yan süreç eklentisi); EMA için bu ADR yerine 0091 geçerlidir.
+**Durum:** Kısmen geçersiz kılındı (Superseded by [ADR 0091](0091-ses-motoru-eklentisi-ema.md) — Faz 2 EMA bölümü). Faz 1 (kullanıcı başına ayar klasörü) geçerliliğini korur; Faz 2'deki "EMA kurucuya gömülmez" kararı [ADR 0091](0091-ses-motoru-eklentisi-ema.md) ile isteğe bağlı yan süreç eklentisi olarak değiştirildi (ayrıca Faz 4 → [ADR 0076](0076-hafiza-sifreleme.md), Faz 5 → [ADR 0081](0081-uygulama-ici-guncelleme.md), Windows dağıtım hattı → [ADR 0088](0088-ses-modeli-saglik-yoneticisi-ve-windows-dagitim-hatti.md)).
 
 **Bağlam:** Bugüne dek Artemis geliştirici deposundan çalıştırıldı; her CLI alt komutu
 `--config` varsayılanı olarak çalışma dizinine göreli `config/config.yaml` bekliyordu. `load_settings`
