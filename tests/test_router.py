@@ -736,3 +736,50 @@ async def test_context_overflow_400_classifies_clearly_and_never_falls_back(
     assert cloud.timeouts == []
     events = [json.loads(line)["event"] for line in settings.audit_path.read_text().splitlines()]
     assert "provider_fallback" not in events
+
+
+async def test_hard_model_tier_context_overflow_never_falls_back_to_primary(
+    tmp_path: Path,
+) -> None:
+    overflow = ContextWindowExceededError(
+        "İstek modelin bağlam penceresini aşıyor (14550 > 6144 token).",
+        requested_tokens=14550,
+        available_tokens=6144,
+    )
+    settings = Settings(
+        workspace=tmp_path / "desktop",
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        primary_model="cloud",
+        hard_model="hard",
+        models={
+            "cloud": ModelConfig(
+                provider="openrouter",
+                model="fixture-cloud",
+                input_per_million=Decimal("0"),
+                output_per_million=Decimal("0"),
+            ),
+            "hard": ModelConfig(
+                provider="ollama",
+                model="artemis-4b:latest",
+                input_per_million=Decimal("0"),
+                output_per_million=Decimal("0"),
+                context_window=6144,
+            ),
+        },
+    )
+    hard = Responses(overflow)
+    primary = Responses(Completion(content="ana modele düşmemeli"))
+    router = ProviderRouter(
+        settings,
+        AuditLog(settings.audit_path),
+        providers={"hard": hard, "cloud": primary},
+    )
+    with pytest.raises(ContextWindowExceededError):
+        await router.complete(
+            [Message(role="user", content="merhaba")], [], timeout=10, model="hard"
+        )
+    assert len(hard.timeouts) == 1
+    assert primary.timeouts == []
+    events = [json.loads(line)["event"] for line in settings.audit_path.read_text().splitlines()]
+    assert "model_tier_fallback" not in events
