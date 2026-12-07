@@ -225,7 +225,7 @@ def fit_tools_to_context(
             return True
         return False
 
-    def _try_add_group(names: frozenset[str]) -> None:
+    def _try_add_group(names: frozenset[str], *, allow_partial: bool = False) -> None:
         nonlocal used
         additions = [
             tool
@@ -239,12 +239,15 @@ def fit_tools_to_context(
             kept.extend(additions)
             kept_names.update(tool.name for tool in additions)
             used += cost
+            return
+        if allow_partial:
+            for tool in additions:
+                _try_add_tool(tool)
 
-    if routed:
-        routed_union: frozenset[str] = frozenset().union(*(TOOL_GROUPS[group] for group in routed))
-        _try_add_group(routed_union)
+    # Niyet eşleşen gruplar bütün olarak sığmazsa, ilgisiz gruplara geçmeden önce kendi
+    # sırasıyla tekil araçlar sığdığı kadar eklenir (ör. büyük geçmişte read_file korunur).
     for group in routed_groups:
-        _try_add_group(TOOL_GROUPS[group])
+        _try_add_group(TOOL_GROUPS[group], allow_partial=True)
 
     # TOOL_GROUPS dışındaki MCP/eklenti araçları yedek yerleşik gruplardan önce değerlendirilir;
     # aksi halde 6144 token gibi küçük pencerede yerleşik gruplar bütçeyi doldurup dış araçları
@@ -256,10 +259,9 @@ def fit_tools_to_context(
     for group in fallback_groups:
         _try_add_group(TOOL_GROUPS[group])
 
-    kept_ordered = [tool for tool in definitions if tool.name in kept_names]
     return BudgetFit(
-        tools=kept_ordered,
-        trimmed=len(kept_ordered) < len(definitions),
+        tools=kept,
+        trimmed=len(kept) < len(definitions),
         estimated_before=total_before,
         estimated_after=used,
         window=window,

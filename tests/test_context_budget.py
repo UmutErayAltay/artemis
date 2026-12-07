@@ -13,11 +13,13 @@ from pydantic import BaseModel, ConfigDict
 from artemis.brain.agent_loop import AgentLoop
 from artemis.brain.context_budget import (
     GROUP_PRIORITY,
+    estimate_messages_tokens,
     estimate_request_tokens,
+    estimate_tool_tokens,
     fit_tools_to_context,
     output_reserve,
 )
-from artemis.brain.conversation import ContextWindow
+from artemis.brain.conversation import CHARS_PER_TOKEN, ContextWindow
 from artemis.brain.errors import ContextWindowExceededError
 from artemis.brain.light_mode import ALWAYS_TOOLS, NEED_MORE_TOOLS, TOOL_GROUPS
 from artemis.brain.models import Completion, Message, ToolCall
@@ -306,3 +308,94 @@ def test_external_tools_prefer_name_and_description_match_when_budget_is_tight()
         padding_tools
     )
     assert fit.estimated_after + output_reserve(6144, 1024) <= 6144
+
+
+def test_routed_group_adds_tools_one_by_one_before_unrelated_groups() -> None:
+    all_defs = discover_tools().definitions()
+    files_defs = [tool for tool in all_defs if tool.name in TOOL_GROUPS["files"]]
+    read_idx = next(i for i, tool in enumerate(files_defs) if tool.name == "read_file")
+    prefix_defs = files_defs[: read_idx + 1]
+
+    minimal_cost = sum(
+        estimate_tool_tokens(tool) for tool in all_defs if tool.name in ALWAYS_TOOLS
+    )
+    prefix_cost = sum(estimate_tool_tokens(tool) for tool in prefix_defs)
+    files_total_cost = sum(estimate_tool_tokens(tool) for tool in files_defs)
+    # Bütçe, files grubunun tamamına yetmeyecek ama file_search..read_file önekine (ve eski
+    # hep-ya-da-hiç davranışında araya girebilen küçük ilgisiz gruplara) yetecek kadar dar.
+    tool_budget = minimal_cost + prefix_cost + 50
+    assert tool_budget < minimal_cost + files_total_cost
+
+    input_budget = 6144 - output_reserve(6144, 1024)
+    prompt = "notlar.txt dosyasını oku"
+    target_msg_tokens = input_budget - tool_budget
+    pad_chars = max(0, (target_msg_tokens - 8) * CHARS_PER_TOKEN - len(prompt))
+    messages = [
+        Message(role="user", content="a" * pad_chars),
+        Message(role="user", content=prompt),
+    ]
+    assert estimate_messages_tokens(messages) == target_msg_tokens
+
+    fit = fit_tools_to_context(
+        messages,
+        all_defs,
+        _local_6k(),
+        max_output_tokens=1024,
+        user_text=prompt,
+    )
+    kept_names = {tool.name for tool in fit.tools}
+    assert fit.trimmed is True
+    assert "read_file" in kept_names
+    assert not (TOOL_GROUPS["files"] <= kept_names)
+    # Grubun kendi sırası korunur ve ilgisiz hiçbir grup files araçlarının önüne geçmez.
+    kept_files = [tool.name for tool in fit.tools if tool.name in TOOL_GROUPS["files"]]
+    assert kept_files[: len(prefix_defs)] == [tool.name for tool in prefix_defs]
+    read_pos = [tool.name for tool in fit.tools].index("read_file")
+    before_read = {tool.name for tool in fit.tools[:read_pos]}
+    assert before_read <= TOOL_GROUPS["files"] | set(ALWAYS_TOOLS)
+    assert kept_names - TOOL_GROUPS["files"] - set(ALWAYS_TOOLS) == set()
+    assert fit.estimated_after + output_reserve(6144, 1024) <= 6144
+
+
+async def test_big_history_read_file_keeps_routed_tools_across_agent_loop_steps(
+    tmp_path: Path,
+) -> None:
+    big_past = [
+        Message(role="user", content="uzun sohbet geçmişi metni " * 410),
+        Message(role="assistant", content="Tamam."),
+    ]
+    window = ContextWindow(
+        messages=big_past, turns=1, shortened_outputs=0, dropped_turns=0, estimated_tokens=3600
+    )
+    loop, provider, _ = _make_loop(
+        tmp_path,
+        [
+            Completion(tool_calls=[ToolCall(id="c1", name=NEED_MORE_TOOLS, arguments={})]),
+            Completion(content="Tamam."),
+        ],
+        model=_local_6k(),
+    )
+    result = await loop.run("notlar.txt dosyasını oku", window)
+    assert result.stop_reason == "completed"
+    assert len(provider.requests) == 2
+
+    first_messages, first_tools = provider.requests[0]
+    first_names = {tool.name for tool in first_tools}
+    assert "read_file" in first_names
+    assert not ((TOOL_GROUPS["files"] - {"delete_file"}) <= first_names)
+    assert (
+        estimate_request_tokens(first_messages, first_tools) + output_reserve(6144, 1024)
+        <= 6144
+    )
+
+    second_messages, second_tools = provider.requests[1]
+    second_names = {tool.name for tool in second_tools}
+    assert "read_file" in second_names
+    assert not (TOOL_GROUPS["files"] <= second_names)
+    read_pos = [tool.name for tool in second_tools].index("read_file")
+    before_read = {tool.name for tool in second_tools[:read_pos]}
+    assert before_read <= TOOL_GROUPS["files"] | set(ALWAYS_TOOLS)
+    assert (
+        estimate_request_tokens(second_messages, second_tools) + output_reserve(6144, 1024)
+        <= 6144
+    )
