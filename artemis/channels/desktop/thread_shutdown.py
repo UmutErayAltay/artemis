@@ -63,8 +63,6 @@ def _drop_detached(ref: weakref.ref[QThread]) -> None:
     thread = ref()
     if thread is not None and thread in DETACHED:
         DETACHED.remove(thread)
-        with contextlib.suppress(RuntimeError):
-            thread.deleteLater()
 
 
 def shutdown_thread(
