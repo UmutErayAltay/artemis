@@ -61,8 +61,8 @@ def test_routing_narrows_and_adds_current_time() -> None:
 
 
 @pytest.mark.parametrize("text", ["merhaba nasılsın", "tell me a joke", "", "nasıl gidiyor"])
-def test_no_match_means_full_set(text: str) -> None:
-    assert route_tools(text) is None
+def test_no_match_means_minimal_set(text: str) -> None:
+    assert route_tools(text) == set(ALWAYS_TOOLS)
 
 
 def test_big_union_means_full_set() -> None:

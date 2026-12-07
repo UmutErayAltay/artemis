@@ -180,7 +180,7 @@ def route_groups(text: str) -> list[str]:
 
 
 def route_tools(text: str) -> set[str] | None:
-    """Daraltılmış araç adları; eşleşme yoksa ya da birleşim çok büyükse None (tam set).
+    """Daraltılmış araç adları; eşleşme yoksa `ALWAYS_TOOLS`, birleşim çok büyükse None (tam set).
 
     Yönlendirme yalnız daraltır; yanlış daraltma `need_more_tools` ile geri alınır."""
     return names_for_groups(route_groups(text), text)
@@ -192,7 +192,7 @@ def _wants_destructive(text: str) -> bool:
 
 def names_for_groups(groups: list[str], text: str) -> set[str] | None:
     if not groups:
-        return None
+        return set(ALWAYS_TOOLS)
     names: set[str] = set().union(*(TOOL_GROUPS[g] for g in groups))
     names |= ALWAYS_TOOLS
     if not _wants_destructive(text):
@@ -331,8 +331,8 @@ def light_head(light: LightState) -> str:
 
 
 def wants_apps(light: LightState) -> bool:
-    """Uygulama listesi: uygulama grubu seçildiyse ya da yönlendirme belirsizse (tam set)."""
-    return not light.groups or "apps_windows" in light.groups
+    """Uygulama listesi: uygulama grubu seçildiyse ya da tam set gidiyorsa."""
+    return light.names is None or "apps_windows" in light.groups
 
 
 def wants_skills(light: LightState) -> bool:

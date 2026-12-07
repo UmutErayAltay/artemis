@@ -117,12 +117,23 @@ async def test_out_of_set_call_is_rejected_before_the_gate(tmp_path: Path) -> No
     assert "light_mode_reject" in [e["event"] for e in audit_events(tmp_path)]
 
 
-async def test_no_match_sends_full_set_without_pseudo_tool(tmp_path: Path) -> None:
+async def test_no_match_sends_minimal_set_with_need_more_tools(tmp_path: Path) -> None:
+    from artemis.brain.light_mode import ALWAYS_TOOLS, NEED_MORE_TOOLS
+
     loop, provider, _ = make(tmp_path, [Completion(content="merhaba")])
-    await loop.run("merhaba nasılsın")
+    result = await loop.run("merhaba nasılsın")
+    assert result.text == "merhaba"
     names = {d.name for d in provider.requests[0][1]}
-    assert len(names) == len(discover_tools().definitions())
-    assert "need_more_tools" not in names
+    assert names == set(ALWAYS_TOOLS) | {NEED_MORE_TOOLS}
+
+    # Hafif kip kapalıyken eşleşmeyen düz sohbet yine tam araç setiyle gider.
+    off_loop, off_provider, _ = make(
+        tmp_path, [Completion(content="merhaba")], model=cloud_model()
+    )
+    await off_loop.run("merhaba nasılsın")
+    off_names = {d.name for d in off_provider.requests[0][1]}
+    assert len(off_names) == len(discover_tools().definitions())
+    assert NEED_MORE_TOOLS not in off_names
 
 
 @pytest.mark.parametrize(
@@ -143,21 +154,33 @@ async def test_light_prompt_is_short_and_apps_only_for_app_group(tmp_path: Path)
     from artemis.brain.agent_loop import SYSTEM_PROMPT
     from artemis.brain.light_mode import LIGHT_SYSTEM_PROMPT
 
-    loop, provider, _ = make(tmp_path, [Completion(content="a"), Completion(content="b"),
-                                        Completion(content="c")])
+    loop, provider, _ = make(
+        tmp_path,
+        [
+            Completion(content="a"),
+            Completion(content="b"),
+            Completion(content="c"),
+            Completion(content="d"),
+        ],
+    )
     await loop.run("notlar.txt dosyasını oku")
     await loop.run("Spotify'ı aç")
     await loop.run("merhaba nasılsın")
-    files, apps, nothing = (req[0][0].content for req in provider.requests)
+    await loop.run(
+        "dosyayı mail ile gönder, takvime ekle, kodu commit et, telegram'a bildir, sesi kıs"
+    )
+    files, apps, nothing, big_union = (req[0][0].content for req in provider.requests)
     assert files.startswith(LIGHT_SYSTEM_PROMPT) or LIGHT_SYSTEM_PROMPT in files
     assert "Kodlama işi için önce proje" not in files
     assert len(files) < len(SYSTEM_PROMPT) // 2
     assert "SIKI KURALLAR" not in files
     assert "İzinli uygulama takma adları" not in files
     assert "İzinli uygulama takma adları" in apps  # uygulama grubu seçildi
-    assert "İzinli uygulama takma adları" in nothing  # yönlendirme belirsiz: tam set
+    assert "İzinli uygulama takma adları" not in nothing  # düz sohbet: en küçük araç seti
+    assert "İzinli uygulama takma adları" in big_union  # büyük birleşim: tam set
     assert "need_more_tools çağır" in files  # daraltılmış turda yerleşik çağrı anlatılır
-    assert "need_more_tools" not in nothing
+    assert "need_more_tools çağır" in nothing
+    assert "need_more_tools" not in big_union
     # Zaman cümlesi korunur.
     assert "[tarih saat]" in files
 
@@ -389,7 +412,7 @@ def _counting_loop(
         x: str
 
     class Counting(BaseTool):
-        name = "count_probe"
+        name = "current_time"
         description = "Test aracı."
         args_model = Args
         risk = Risk.READ_ONLY
@@ -414,7 +437,7 @@ def _counting_loop(
 async def test_light_first_repeat_gets_hint_and_does_not_execute(tmp_path: Path) -> None:
     from artemis.brain.light_mode import REPEAT_HINT
 
-    same = [tool_call("count_probe", f"c{i}", x="1") for i in range(3)]
+    same = [tool_call("current_time", f"c{i}", x="1") for i in range(3)]
     loop, provider, runs = _counting_loop(
         tmp_path, [*same, Completion(content="bitti")], local_model()
     )
@@ -429,7 +452,7 @@ async def test_light_first_repeat_gets_hint_and_does_not_execute(tmp_path: Path)
 
 
 async def test_light_off_stops_at_first_repeat(tmp_path: Path) -> None:
-    same = [tool_call("count_probe", f"c{i}", x="1") for i in range(2)]
+    same = [tool_call("current_time", f"c{i}", x="1") for i in range(2)]
     loop, provider, runs = _counting_loop(tmp_path, [*same, Completion(content="b")], cloud_model())
     result = await loop.run("merhaba")
     assert len(runs) == 1 and result.stop_reason == "repeated_call"
