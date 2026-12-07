@@ -1,9 +1,9 @@
-"""Bilgisayar kullanımı doğrulaması için muhafazakâr, saf kural tabanlı veto.
+"""Bilgisayar kullanımı doğrulaması için dar kapsamlı, saf kural tabanlı veto.
 
 Ekran görüntüsü almaz, model çağırmaz ve modül içe aktarımında Windows bağımlılığı taşımaz.
-Yalnızca oturumda zaten gözlemlenen UIA onay kutusu/anahtar durumlarını kullanıcının
-hedefindeki açık niyetlerle karşılaştırır. Birleşik karar yalnız veto eder; kanıt eksik,
-belirsiz veya şüpheli ise görüş bildirmez (`None`).
+Yalnızca tekil, yalın `<hedef> <fiil>` kalıbına uyan hedefleri doğrulama anında gözlemlenen
+UIA onay kutusu/anahtar durumlarıyla karşılaştırır. Birleşik karar yalnız veto eder; kalıp
+dışı, eksik, belirsiz veya şüpheli her durumda görüş bildirmez (`None`).
 """
 
 from __future__ import annotations
@@ -15,97 +15,100 @@ from typing import Literal
 
 from artemis.computer.actions import mask_screen_secrets
 
-TogglePolarity = Literal["on", "off", "unchanged"]
+TogglePolarity = Literal["on", "off"]
 
 _KNOWN_TOGGLE_STATES: frozenset[str] = frozenset({"işaretli", "işaretsiz"})
 _FOLD_TRANS = str.maketrans({"ı": "i", "ö": "o", "ü": "u", "ş": "s", "ç": "c", "ğ": "g"})
 
-_WORD_RE = re.compile(r"[a-zçğıöşü0-9]+(?:-[a-zçğıöşü0-9]+)*")
-_CLAUSE_SPLIT_RE = re.compile(
-    r"[;\n!?,]+|\.(?=\s|$)|\s+(?:(?:daha\s+sonra|ard[ıi]ndan|sonra|ve|ama|ancak|fakat)\s+)+"
-)
-_REPEAT_WORD_RE = re.compile(r"\b(?:tekrar|yeniden)\b")
-
-# Folded ASCII üzerinde aç/kapa/dokunma fiilleri; negatif ekler (-ma/-me) dışlanır.
-_TOGGLE_VERB_RE = re.compile(
-    r"(?:"
+# Tüm hedefin sonundaki dar fiil listesi (ASCII katlanmış metin üzerinde).
+_TRAILING_VERB_RE = re.compile(
+    r"\s+(?:"
     r"(?P<off>"
-    r"\bdevre\s+disi\s+(?:birak(?:in|iniz|ip|arak)?|yap(?:in|iniz)?)\b"
-    r"|\bpasif(?:lestir(?:in|iniz)?|\s+(?:et|edin|yap|yapin))\b"
-    r"|\b(?:isaretini|isareti|secimini|secimi|tikini|tiki)\s+"
-    r"(?:kaldir(?:in|iniz|ip)?|temizle(?:yin|yiniz)?)\b"
-    r"|\bkapali\s+(?:yap(?:in|iniz)?|hale\s+getir(?:in|iniz)?)\b"
-    r"|\bisaretsiz\s+yap(?:in|iniz)?\b"
-    r"|\bkapat(?:in|iniz|ip|arak|ir\s+misin(?:iz)?|abilir\s+misin(?:iz)?)?\b"
-    r")|(?P<unchanged>"
-    r"\bdokunma(?:yin|yiniz|dan)?\b|\bdegistirme(?:yin|yiniz|den)?\b"
-    r"|\belleme(?:yin|yiniz|den)?\b|\boynama(?:yin|yiniz|dan)?\b"
-    r"|\b(?:oldugu\s+gibi|aynen)\s+(?:birak(?:in|iniz)?|kalsin)\b"
+    r"devre\s+disi\s+birak(?:in(?:iz)?)?"
+    r"|isaretini\s+kaldir(?:in(?:iz)?)?"
+    r"|kapat(?:in(?:iz)?)?"
     r")|(?P<on>"
-    r"\betkinlestir(?:in|iniz|ip|erek)?\b"
-    r"|\baktif(?:lestir(?:in|iniz)?|\s+(?:et|edin|yap|yapin))\b"
-    r"|\bisaretle(?:yin|yiniz|yip|yerek)?\b"
-    r"|\b(?:acik|secili|isaretli)\s+(?:yap(?:in|iniz)?|hale\s+getir(?:in|iniz)?)\b"
-    r"|\bac(?:in|iniz|ip|arak|ar\s+misin(?:iz)?|abilir\s+misin(?:iz)?)?\b"
-    r"|\bsec(?:in|iniz|ip|erek)?\b"
-    r"))"
+    r"etkinlestir(?:in(?:iz)?)?"
+    r"|isaretle(?:yin(?:iz)?)?"
+    r"|ac(?:in(?:iz)?)?"
+    r"))$"
 )
-_GENERIC_VERB_RE = re.compile(
-    r"^(?:ac|kapat|sec)(?:in|iniz|ip|arak|erek|(?:ar|ir|abilir)\s+misin(?:iz)?)?$"
-)
-_NON_TOGGLE_HEAD_PREFIXES = (
-    "dosya", "klasor", "sekme", "sayfa", "pencere", "uygulama", "program",
-    "bolum", "video", "baglanti", "link", "menu", "form", "belge", "tarayici", "site",
-)
-_LEADING_LOCATION_RE = re.compile(
-    r"^.*?\b(?:sekmesinde|sayfasinda|penceresinde|ekraninda|menusunde|ayarlarinda|"
-    r"kisminda|bolumunde|panelinde|bolmesinde|kutusunda|alaninda|sekmede|sayfada|"
-    r"pencerede|ekranda|menude|ayarlarda|panelde|altinda|icinde|uzerinde)\s+"
-)
-_LEADING_CONJ_RE = re.compile(
-    r"^(?:(?:ve|ama|ancak|fakat|yalniz|yalnizca|sadece|ayrica|sonra|ardindan|"
-    r"daha\s+sonra|lutfen|simdi|ise|de|da)\s+)+"
-)
-_TRAILING_CONJ_RE = re.compile(r"\b(?:ve|veya|ya\s+da|sonra|ama|ancak|fakat)$")
+_GENERIC_VERB_RE = re.compile(r"^(?:ac|kapat)(?:in(?:iz)?)?$")
 
-_GENERIC_STOPWORDS = frozenset({
-    "ayar", "ayari", "ayarlar", "ayarlari", "ayarlara", "ayarlarina",
-    "secenek", "secenegi", "secenekler", "secenekleri", "seceneklere",
-    "kutu", "kutusu", "kutusunu", "kutusuna", "kutusunun", "kutular", "kutulari", "kutulara",
-    "anahtar", "anahtari", "anahtarini", "anahtarina", "oge", "ogeler", "ogeleri", "ogelere",
-    "diger", "oteki", "baska", "kalan", "geri", "bu", "su", "o", "bunu", "sunu", "onu",
-    "buna", "suna", "ona", "bunlar", "sunlar", "onlar", "bunlari", "onlari", "bunlara",
-    "onlara", "hepsi", "hepsini", "hepsine", "tumu", "tumunu", "tumune", "butun", "her",
-    "sey", "seyi",
-})
-
-_DOUBLE_QUOTED_WRAP_RE = re.compile(r'["“”]([^"“”]+)["“”](?:\'?[a-zçğıöşü]+)?')
-_SINGLE_QUOTED_WRAP_RE = re.compile(r"(?<!\w)'([^']+)'(?:[a-zçğıöşü]+)?")
+_PLAIN_WORD_RE = re.compile(r"^[a-zçğıöşü0-9]+(?:-[a-zçğıöşü0-9]+)*$")
+_LAST_WORD_RE = re.compile(r"^[a-zçğıöşü0-9]+(?:-[a-zçğıöşü0-9]+)*(?:'[a-zçğıöşü]+)?$")
 _APOSTROPHE_SUFFIX_RE = re.compile(r"(?<=[a-zçğıöşü0-9]{2})'[a-zçğıöşü]+$")
 
-# Yalın kılıf sözcükleri ve düz Türkçe durum ekleri (ünsüz sertleşmesi/yumuşaması yok).
+_CONNECTOR_WORDS: frozenset[str] = frozenset({
+    "ve", "veya", "yahut", "yoksa",
+    "sonra", "ardindan", "once",
+    "ama", "fakat", "ancak", "lakin",
+    "eger", "ise", "tekrar", "yeniden", "yerine",
+})
+_NEGATION_WORDS: frozenset[str] = frozenset({"degil", "mi", "mu"})
+_CONDITIONAL_WORD_RE = re.compile(
+    r"^[a-z0-9-]{2,}(?:sa|se|san|sen|sak|sek|saniz|seniz|salar|seler)$"
+)
+_TARGET_VERB_RE = re.compile(
+    r"^(?:"
+    r"ac|acin|aciniz|acip|acarak|acma\w*|actig\w*|actik\w*"
+    r"|kapat\w*|etkinlestir\w*|isaretle\w*|kaldir\w*|birak\w*"
+    r"|degistir\w*|dokun\w*|elleme\w*|oyna(?:ma\w*|yip|yarak)"
+    r"|sec(?:in|iniz|ip|erek|me\w*)?"
+    r"|[a-z]{3,}(?:madan|meden|arak|erek|mak|mek|mayi|meyi|maya|meye)"
+    r"|alip|bakip|gecip|girip|gidip|yapip|verip|bulup|olup"
+    r"|[a-z]{4,}(?:ip|up)"
+    r"|al|bak|bekle|bul|dene|dedim|et|gec|gel|git|gir|kaydet|kontrol|oku|sil|tikla|uygula|yap|yaz"
+    r"|ayarla|bagla|durdur"
+    r")$"
+)
+
+_NON_TOGGLE_HEAD_PREFIXES: tuple[str, ...] = (
+    "dosya", "klasor", "sekme", "sayfa", "pencere", "uygulama", "program",
+    "bolum", "video", "baglanti", "link", "menu", "form", "belge", "tarayici", "site",
+    "uyari", "diyalog",
+)
+_GENERIC_STOPWORDS: frozenset[str] = frozenset({
+    "ayar", "ayari", "ayarlar", "ayarlari",
+    "secenek", "secenegi", "secenekler", "secenekleri",
+    "kutu", "kutusu", "kutusunu", "kutusunun", "kutular", "kutulari",
+    "anahtar", "anahtari", "anahtarini", "anahtarinin",
+    "oge", "ogeler", "ogeleri",
+    "diger", "oteki", "baska", "kalan", "geri",
+    "bu", "su", "o", "bunu", "sunu", "onu", "bunlar", "sunlar", "onlar", "bunlari", "onlari",
+    "hepsi", "hepsini", "tumu", "tumunu", "butun", "her", "sey", "seyi",
+})
+
+# Yalnızca hedef tarafında soyulan kılıf sözcükleri ve kısa düz Türkçe durum ekleri.
 _WRAPPER_SUFFIXES: tuple[str, ...] = (
-    " kutusunun", " kutusunu", " kutusuna", " kutusu",
-    " anahtarının", " anahtarını", " anahtarına", " anahtarı",
+    " kutusunun", " kutusunu", " kutusu",
+    " anahtarının", " anahtarını", " anahtarı",
 )
 _CASE_SUFFIXES: tuple[str, ...] = (
-    "leri", "ları", "lere", "lara", "nin", "nın", "nun", "nün",
-    "yi", "yı", "yu", "yü", "ye", "ya", "ni", "nı", "nu", "nü", "ne", "na",
-    "i", "ı", "u", "ü", "e", "a",
+    "leri", "ları", "nin", "nın", "nun", "nün",
+    "yi", "yı", "yu", "yü", "ni", "nı", "nu", "nü",
+    "i", "ı", "u", "ü",
 )
 
 
 @dataclass(frozen=True)
 class ToggleIntent:
-    """Kullanıcı hedefinden çıkarılan tek bir onay kutusu / anahtar niyeti."""
+    """Kullanıcı hedefinden çıkarılan tekil bir onay kutusu / anahtar niyeti."""
 
     target: str
     polarity: TogglePolarity
 
 
 def _tr_lower(text: str) -> str:
-    """Türkçe büyük/küçük harf dönüşümünü (`İ->i`, `I->ı`) kararlı biçimde uygular."""
-    return text.replace("İ", "i").replace("I", "ı").lower().replace("\u0307", "").replace("’", "'")
+    """Türkçe büyük/küçük harf dönüşümünü (`İ->i`, `I->ı`, NFD `I\\u0307->i`) kararlı uygular."""
+    return (
+        text.replace("I\u0307", "i")
+        .replace("İ", "i")
+        .replace("I", "ı")
+        .lower()
+        .replace("\u0307", "")
+        .replace("’", "'")
+    )
 
 
 def _fold_lower(lowered: str) -> str:
@@ -116,13 +119,18 @@ _WRAPPERS_FOLDED = tuple(_fold_lower(w) for w in _WRAPPER_SUFFIXES)
 _SUFFIXES_FOLDED = tuple(_fold_lower(s) for s in _CASE_SUFFIXES)
 
 
-def _normalize_name(text: str) -> str:
-    """Öğe adını Türkçe uyumlu küçültür ve sondaki kesme ekini (`Wi-Fi'yi` -> `wi-fi`) soyar."""
-    return _APOSTROPHE_SUFFIX_RE.sub("", " ".join(_tr_lower(text).split()))
+def _normalize_candidate(text: str) -> str:
+    """UIA aday adını Türkçe uyumlu küçültür; aday tarafından hiç ek soymaz."""
+    return " ".join(_tr_lower(text).split())
+
+
+def _normalize_target(text: str) -> str:
+    """Hedef adını Türkçe uyumlu küçültür ve sondaki kesme ekini (`Wi-Fi'yi` -> `wi-fi`) soyar."""
+    return _APOSTROPHE_SUFFIX_RE.sub("", _normalize_candidate(text))
 
 
 def _suffix_stripped(norm: str, *, folded: bool) -> set[str]:
-    """İfadeden tek bir kılıf sözcüğü veya düz durum eki soyulmuş adayları üretir."""
+    """Hedef ifadesinden tek bir kılıf sözcüğü veya düz durum eki soyulmuş adayları üretir."""
     wrappers = _WRAPPERS_FOLDED if folded else _WRAPPER_SUFFIXES
     suffixes = _SUFFIXES_FOLDED if folded else _CASE_SUFFIXES
     out = {
@@ -137,22 +145,70 @@ def _suffix_stripped(norm: str, *, folded: bool) -> set[str]:
     return out
 
 
-def _clean_toggle_target(raw_lowered: str, verb_folded: str) -> str | None:
-    """Fiilden önceki ham metinden öğe adını ayıklar; geçersiz/belirsizse `None` döner."""
-    unquoted = _SINGLE_QUOTED_WRAP_RE.sub(r"\1", _DOUBLE_QUOTED_WRAP_RE.sub(r"\1", raw_lowered))
-    segment = " ".join(unquoted.split())
-    if not segment:
-        return None
+def _has_forbidden_target_tokens(folded_words: Sequence[str]) -> bool:
+    """Hedef sözcüklerinde bağlaç, olumsuzluk, koşul eki veya fiil varsa True döner."""
+    for idx, word in enumerate(folded_words):
+        if word in _CONNECTOR_WORDS or word in _NEGATION_WORDS:
+            return True
+        if word == "ya" and idx + 1 < len(folded_words) and folded_words[idx + 1] == "da":
+            return True
+        plain = word.replace("'", "")
+        if _CONDITIONAL_WORD_RE.match(plain):
+            return True
+        stem = word.split("'", 1)[0]
+        if _TARGET_VERB_RE.match(word) or _TARGET_VERB_RE.match(stem):
+            return True
+    return False
+
+
+def parse_toggle_intents(goal: str) -> tuple[ToggleIntent, ...]:
+    """Yalnızca yalın `<hedef> <fiil>` kalıbına uyan tekil onay kutusu niyetini çıkarır.
+
+    Baştaki/sondaki "lütfen" ile sondaki tek `.`/`!` temizlendikten sonra tüm hedef tam
+    olarak 1-4 sözcüklük bir ad ve izinli bir aç/kapa fiilinden oluşmuyorsa `()` döner.
+    """
+    if not goal or "\n" in goal or "\r" in goal:
+        return ()
+    text = " ".join(_tr_lower(goal).split())
+    if not text:
+        return ()
+    if text[-1] in ".!":
+        text = text[:-1].strip()
+    if not text:
+        return ()
+
+    folded = _fold_lower(text)
+    if folded.startswith("lutfen "):
+        text = text[len("lutfen ") :].strip()
+        folded = _fold_lower(text)
+    if folded.endswith(" lutfen"):
+        text = text[: -len(" lutfen")].strip()
+        folded = _fold_lower(text)
+    if not text:
+        return ()
+
+    match = _TRAILING_VERB_RE.search(folded)
+    if match is None:
+        return ()
+
+    raw_target = text[: match.start()].strip()
+    words = raw_target.split()
+    if not 1 <= len(words) <= 4:
+        return ()
+    if any(not _PLAIN_WORD_RE.match(word) for word in words[:-1]):
+        return ()
+    last = words[-1]
+    if not _LAST_WORD_RE.match(last):
+        return ()
+    if "'" in last and len(last.split("'", 1)[0]) < 2:
+        return ()
+
+    folded_words = [_fold_lower(w) for w in words]
+    if _has_forbidden_target_tokens(folded_words):
+        return ()
+
+    segment = raw_target
     folded_seg = _fold_lower(segment)
-
-    for pattern in (_LEADING_LOCATION_RE, _LEADING_CONJ_RE):
-        match = pattern.match(folded_seg)
-        if match:
-            segment = segment[match.end() :].strip()
-            folded_seg = _fold_lower(segment)
-    if not segment or _TRAILING_CONJ_RE.search(folded_seg):
-        return None
-
     had_wrapper = False
     for wrapper in _WRAPPERS_FOLDED:
         if folded_seg.endswith(wrapper):
@@ -162,65 +218,22 @@ def _clean_toggle_target(raw_lowered: str, verb_folded: str) -> str | None:
 
     segment = _APOSTROPHE_SUFFIX_RE.sub("", segment).strip()
     if not segment:
-        return None
-    words_folded = _WORD_RE.findall(_fold_lower(segment))
-    if not words_folded or all(word in _GENERIC_STOPWORDS for word in words_folded):
-        return None
+        return ()
+
+    clean_folded_words = _fold_lower(segment).split()
+    if not clean_folded_words or all(w in _GENERIC_STOPWORDS for w in clean_folded_words):
+        return ()
+
+    verb_folded = " ".join(match.group(0).split())
     if (
         not had_wrapper
         and _GENERIC_VERB_RE.match(verb_folded)
-        and any(words_folded[-1].startswith(prefix) for prefix in _NON_TOGGLE_HEAD_PREFIXES)
+        and any(clean_folded_words[-1].startswith(p) for p in _NON_TOGGLE_HEAD_PREFIXES)
     ):
-        return None
-    return segment
-
-
-def parse_toggle_intents(goal: str) -> tuple[ToggleIntent, ...]:
-    """Kullanıcı hedefindeki açık onay kutusu/anahtar niyetlerini muhafazakâr biçimde çıkarır.
-
-    Hedefte "tekrar"/"yeniden" geçiyorsa, herhangi bir aç/kapa/dokunma fiili tekil bir hedef
-    üretemiyorsa veya aynı hedef birden fazla niyet alıyorsa hiç görüş bildirmez (`()`).
-    """
-    if not goal or not goal.strip():
-        return ()
-    lowered_goal = _tr_lower(goal)
-    folded_goal = _fold_lower(lowered_goal)
-    if _REPEAT_WORD_RE.search(folded_goal):
         return ()
 
-    total_verbs = sum(1 for _ in _TOGGLE_VERB_RE.finditer(folded_goal))
-    if total_verbs == 0:
-        return ()
-
-    intents: list[ToggleIntent] = []
-    for raw_clause in _CLAUSE_SPLIT_RE.split(lowered_goal):
-        clause = raw_clause.strip()
-        if not clause:
-            continue
-        cursor = 0
-        for match in _TOGGLE_VERB_RE.finditer(_fold_lower(clause)):
-            polarity: TogglePolarity = (
-                "off" if match.group("off") is not None
-                else "unchanged" if match.group("unchanged") is not None
-                else "on"
-            )
-            target = _clean_toggle_target(
-                clause[cursor : match.start()], " ".join(match.group(0).split())
-            )
-            cursor = match.end()
-            if target is None:
-                return ()
-            intents.append(ToggleIntent(target=target, polarity=polarity))
-
-    if len(intents) != total_verbs:
-        return ()
-    for idx, intent in enumerate(intents):
-        if any(
-            match_toggle_name(intent.target, [other.target]) is not None
-            for other in intents[idx + 1 :]
-        ):
-            return ()
-    return tuple(intents)
+    polarity: TogglePolarity = "off" if match.group("off") is not None else "on"
+    return (ToggleIntent(target=segment, polarity=polarity),)
 
 
 def _match_in_space(
@@ -230,9 +243,7 @@ def _match_in_space(
     hits = [
         original
         for original, cand_norm in candidates
-        if target_norm == cand_norm
-        or cand_norm in target_stripped
-        or target_norm in _suffix_stripped(cand_norm, folded=folded)
+        if target_norm == cand_norm or cand_norm in target_stripped
     ]
     return (hits[0], False) if len(hits) == 1 else (None, len(hits) > 1)
 
@@ -240,16 +251,17 @@ def _match_in_space(
 def match_toggle_name(target: str, toggle_names: Sequence[str]) -> str | None:
     """Hedef öğe adını UIA onay kutusu/anahtar adlarıyla belirsizliğe düşmeden eşleştirir.
 
-    Önce Türkçe harfleri koruyan (`İ->i`, `I->ı`) karşılaştırma denenir; eşleşme yoksa
-    ASCII katlamalı yedek aranır. Tam olarak bir öğe eşleşmezse `None` döner.
+    Ek soyma yalnızca hedef tarafında yapılır; UIA aday adından asla ek soyulmaz. Önce
+    Türkçe harfleri koruyan (`İ->i`, `I->ı`) karşılaştırma, eşleşme yoksa ASCII katlamalı
+    yedek denenir. Tam olarak bir öğe eşleşmezse `None` döner.
     """
     if not target or not toggle_names:
         return None
-    target_norm = _normalize_name(target)
+    target_norm = _normalize_target(target)
     if not target_norm:
         return None
 
-    lower_candidates = [(name, _normalize_name(name)) for name in toggle_names if name]
+    lower_candidates = [(name, _normalize_candidate(name)) for name in toggle_names if name]
     matched, ambiguous = _match_in_space(target_norm, lower_candidates, folded=False)
     if matched is not None or ambiguous:
         return matched
@@ -260,59 +272,34 @@ def match_toggle_name(target: str, toggle_names: Sequence[str]) -> str | None:
 
 def check_toggle_rules(
     goal: str,
-    toggles_first: Mapping[str, str],
-    toggles_last: Mapping[str, str],
+    toggles: Mapping[str, str],
 ) -> tuple[bool | None, str]:
-    """Hedefteki açık onay kutusu/anahtar niyetlerini UIA durumlarıyla karşılaştırır.
+    """Hedefteki tekil onay kutusu/anahtar niyetini doğrulama anındaki UIA durumuyla karşılaştırır.
 
-    Yalnızca son UIA durumu tam olarak `"işaretli"` veya `"işaretsiz"` ise veto eder;
-    `"belirsiz"`, `"ara"` veya bilinmeyen durumlarda görüş bildirmez (`None`).
+    Yalnızca doğrulama anında gözlemlenen öğelerdeki (`toggles`) tekil eşleşmeye bakar ve son
+    durum tam olarak `"işaretli"` veya `"işaretsiz"` ise veto eder; aksi durumda `None` döner.
     """
-    if not toggles_last:
+    if not toggles:
         return None, ""
     intents = parse_toggle_intents(goal)
-    if not intents:
+    if len(intents) != 1:
         return None, ""
 
-    toggle_names = list(dict.fromkeys([*toggles_first.keys(), *toggles_last.keys()]))
-    resolved: dict[str, TogglePolarity] = {}
-    for intent in intents:
-        matched = match_toggle_name(intent.target, toggle_names)
-        if matched is None:
-            continue
-        if matched in resolved:
-            return None, ""
-        resolved[matched] = intent.polarity
+    intent = intents[0]
+    matched = match_toggle_name(intent.target, list(toggles.keys()))
+    if matched is None:
+        return None, ""
 
-    contradictions: list[str] = []
-    confirmed = 0
-    for name, polarity in resolved.items():
-        last_state = toggles_last.get(name)
-        if last_state not in _KNOWN_TOGGLE_STATES:
-            continue
-        safe_name = mask_screen_secrets(name)
-        if polarity in ("on", "off"):
-            expected = "işaretli" if polarity == "on" else "işaretsiz"
-            label = "açık" if polarity == "on" else "kapalı"
-            if last_state != expected:
-                contradictions.append(
-                    f'çelişki: "{safe_name}" {label} ({expected}) olmalıydı ama '
-                    f'UIA durumu "{last_state}"'
-                )
-            else:
-                confirmed += 1
-        else:
-            first_state = toggles_first.get(name)
-            if first_state not in _KNOWN_TOGGLE_STATES:
-                continue
-            if first_state != last_state:
-                contradictions.append(
-                    f'çelişki: "{safe_name}" değişmemeliydi ama durumu değişti '
-                    f"({first_state} → {last_state})"
-                )
-            else:
-                confirmed += 1
+    state = toggles.get(matched)
+    if state not in _KNOWN_TOGGLE_STATES:
+        return None, ""
 
-    if contradictions:
-        return False, "; ".join(contradictions)
-    return (True, "onay kutusu durumu doğrulandı") if confirmed else (None, "")
+    expected = "işaretli" if intent.polarity == "on" else "işaretsiz"
+    if state != expected:
+        safe_name = mask_screen_secrets(matched)
+        label = "açık" if intent.polarity == "on" else "kapalı"
+        return (
+            False,
+            f'çelişki: "{safe_name}" {label} ({expected}) olmalıydı ama UIA durumu "{state}"',
+        )
+    return True, "onay kutusu durumu doğrulandı"

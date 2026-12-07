@@ -74,9 +74,9 @@ class VerifyMixin(ObservationMixin):
             toggle_ok: bool | None = None
             toggle_text = ""
         else:
-            toggle_ok, toggle_text = check_toggle_rules(
-                goal, self._toggles_first, self._toggles_last
-            )
+            # Yalnızca doğrulama anında gözlemlenen öğelerdeki onay kutularına bakılır;
+            # önceki pencerelerden kalan `_toggles_last` kayıtları veto üretmez.
+            toggle_ok, toggle_text = check_toggle_rules(goal, toggle_states(elements))
         vetoes = [
             text
             for ok, text in ((goal_ok, goal_text), (toggle_ok, toggle_text))
