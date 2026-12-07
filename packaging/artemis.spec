@@ -78,6 +78,10 @@ hiddenimports = collect_submodules("artemis")
 # Ayarlar > Model testi `-m bench.model_testi` ile alt süreçte koşar: modül ve senaryo dosyaları
 # pakete girer (ağır bench araçları — ses korpusu, değerlendirme — yine de çağrılmadıkça yüklenmez).
 hiddenimports += ["bench", "bench.model_testi", "bench.run", "bench.bilgisayar_testi"]
+# Piper 1.3+ fonemleri derlenmiş `piper.espeakbridge` uzantısıyla üretir ve onu fonksiyon içinde
+# içe aktarır; analiz bulamadığı için 0.2.9/0.2.10 paketinde Piper sentezi AttributeError ile
+# açılmıyordu (2026-12-07). `collect_all("piper")` eğitim kodunu da çektiği için yalnız uzantı eklenir.
+hiddenimports += ["piper.espeakbridge"]
 # Lisans ve üçüncü taraf bildirimleri kurucuya girer (GPL/LGPL/MPL şartı).
 datas += [(str(ROOT / name), ".") for name in ("LICENSE", "THIRD_PARTY_NOTICES.md")]
 datas += [(str(ROOT / "LICENSES"), "LICENSES")]

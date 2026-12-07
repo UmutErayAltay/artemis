@@ -184,9 +184,9 @@ araçlarını ekler; yerel ve geri alınabilir işlerden geri alınamayanlara (k
 başlatma) doğru risk sınıfı belirlenir. 7c, 6b MCP istemcisini kullanır; Playwright
 sunucusu yeni araç yazılmadan bağlanır ve URL doğrulaması her isteğe uygulanır.
 
-**Kapsam dışı (Faz 7 sonrası eklendi / açık kalan):** fare/klavye ve UIA ekran kontrolü
-([ADR 0039](adr/0039-computer-use.md)) ile Windows kurulum paketi ([ADR 0075](adr/0075-urunlestirme-plani.md), `v0.2.3`/`v0.2.4`)
-sonraki sürümlerde eklendi; gözetimsiz onay kanalı kapsam dışı kalır.
+**Faz 7 sonrası teslim edilenler ve kapsam dışı:**
+- **Sonraki sürümlerde eklendi:** fare/klavye bilgisayar kullanımı ([ADR 0039](adr/0039-computer-use.md), `v0.1.0`), UIA ekran kontrolü ([ADR 0073](adr/0073-computer-use-uia-gozlem.md), `v0.1.0`; [ADR 0078](adr/0078-yikici-oge-kapisi-ve-siki-kurallar.md), `v0.2.0`; UIA durum okuma `v0.2.9`) ve Windows kurulum paketi ([ADR 0075](adr/0075-urunlestirme-plani.md), `v0.2.3` PyInstaller/Inno Setup kurucu ve `v0.2.4` CI derleme + `SHA256SUMS.txt`; bkz. [CHANGELOG](../CHANGELOG.md)).
+- **Bilinçli olarak kapsam dışı:** gözetimsiz onay kanalı ([ADR 0027](adr/0027-proactive-events.md) gereği gözetimsiz turlarda onay açılmaz, yan etkili araçlar reddedilir).
 
 **Bitiş şartı**
 - Açılışta başlama yalnız kullanıcının açık eylemiyle (CLI veya tepsi menüsü) kurulur ve
