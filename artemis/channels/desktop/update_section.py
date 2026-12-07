@@ -23,7 +23,11 @@ from PySide6.QtWidgets import (
 )
 
 from artemis.channels.desktop.form_kit import button_row
-from artemis.channels.desktop.thread_shutdown import DETACHED, shutdown_thread
+from artemis.channels.desktop.thread_shutdown import (
+    DETACHED,
+    shutdown_thread,
+    start_unparented,
+)
 from artemis.i18n import t
 from artemis.update_check import (
     UpdateDownloadError,
@@ -168,10 +172,10 @@ class UpdateSection(QWidget):
         self.install_button.setEnabled(False)
         self._result = None
 
-        self._thread = UpdateCheckThread(self._check, self)
+        self._thread = UpdateCheckThread(self._check)
         self._thread.done.connect(self._on_done)
         self._thread.finished.connect(self._on_thread_finished)
-        self._thread.start()
+        start_unparented(self._thread)
 
     def _on_done(self, result: UpdateResult) -> None:
         self.check_button.setEnabled(True)
@@ -221,13 +225,13 @@ class UpdateSection(QWidget):
 
         self._cancel_event = threading.Event()
         self._download_thread = UpdateDownloadThread(
-            self._result, self._download, self._cancel_event, self
+            self._result, self._download, self._cancel_event
         )
         self._download_thread.progress.connect(self._on_download_progress)
         self._download_thread.done.connect(self._on_download_done)
         self._download_thread.failed.connect(self._on_download_failed)
         self._download_thread.finished.connect(self._on_download_finished)
-        self._download_thread.start()
+        start_unparented(self._download_thread)
 
     def _on_cancel_clicked(self) -> None:
         if self._cancel_event is not None:

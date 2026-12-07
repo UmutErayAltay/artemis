@@ -20,6 +20,7 @@ from artemis.channels.desktop.hotkey_manager import validate_hotkeys
 from artemis.channels.desktop.profile_bar import refresh_profile_button
 from artemis.channels.desktop.retranslate import retranslate_widgets
 from artemis.channels.desktop.settings_io import save_choices
+from artemis.channels.desktop.thread_shutdown import drain_threads
 from artemis.config.settings import load_settings
 from artemis.i18n import current_language, set_language, t
 
@@ -319,6 +320,7 @@ def finish_exit(window: DesktopWindow) -> None:
         history_menu.clear()
     window.settings_panel.finish_inventory()
     window.settings_panel.providers.shutdown()
+    drain_threads()
     if window._tray is not None:
         window._tray.hide()
     window.overlay.close()

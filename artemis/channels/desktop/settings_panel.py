@@ -107,6 +107,7 @@ from artemis.channels.desktop.thread_shutdown import (
     interrupt_threads,
     shared_budget,
     shutdown_thread,
+    start_unparented,
 )
 from artemis.channels.desktop.triggers_section import TriggersSection
 from artemis.channels.desktop.tts_cloud_box import TtsCloudBox
@@ -1103,7 +1104,7 @@ class SettingsPanel(QWidget):
         self.github_button.setEnabled(False)
         self.github_list.clear()
         self.github_status.setText(t("{owner} repoları eşitleniyor…").format(owner=owner))
-        thread.start()
+        start_unparented(thread)
 
     def _github_finished(self) -> None:
         self.github_button.setEnabled(not self._demo)
@@ -1148,12 +1149,17 @@ class SettingsPanel(QWidget):
     def _on_voice_models_changed(self, _entries: object = None) -> None:
         voice_settings_section.sync_voice_models_from_manager(self)
 
-    def finish_inventory(self) -> None:
-        # Önce hepsine kesme istenir, sonra tek toplam bütçeyle beklenir (kapanış GUI'yi dondurmaz).
+    def interrupt_background_threads(self) -> None:
+        """Pencere kapanışı başlarken tüm arka plan QThread'lere hemen kesme ister."""
+        self.voice_model_manager.request_cancel()
         interrupt_threads(
             self.github, self._cloud_fetch, self.stt_download_thread, self.gpu_probe,
-            self.tts_preview_thread,
+            self.tts_preview_thread, self.voice_model_manager._thread,
         )
+
+    def finish_inventory(self) -> None:
+        # Önce hepsine kesme istenir, sonra tek toplam bütçeyle beklenir (kapanış GUI'yi dondurmaz).
+        self.interrupt_background_threads()
         with shared_budget():
             if shutdown_thread(
                 self.github,

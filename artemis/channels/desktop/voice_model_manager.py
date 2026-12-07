@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import inspect
 import sys
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any, cast
 
 import httpx
 from PySide6.QtCore import QSize, Qt, QThread, Signal
@@ -443,8 +445,18 @@ class VoiceModelManagerWidget(QFrame):
                 )
         return entry.detail
 
+    def _is_thread_running(self) -> bool:
+        thread = self._thread
+        if thread is None:
+            return False
+        try:
+            return thread.isRunning()
+        except RuntimeError:
+            self._thread = None
+            return False
+
     def _sync_buttons(self) -> None:
-        busy = self._thread is not None and self._thread.isRunning()
+        busy = self._is_thread_running()
         entry = self.selected_entry()
         self.refresh_button.setEnabled(not busy)
         self.verify_all_button.setEnabled(not busy and bool(self._all_entries))
@@ -500,7 +512,7 @@ class VoiceModelManagerWidget(QFrame):
             | None
         ) = None,
     ) -> bool:
-        if self._thread is not None and self._thread.isRunning():
+        if self._is_thread_running():
             return False
         self._generation += 1
         gen = self._generation
@@ -517,11 +529,43 @@ class VoiceModelManagerWidget(QFrame):
         start_unparented(thread)
         return True
 
+    def _is_interrupted(self) -> bool:
+        if self._cancel_event.is_set():
+            return True
+        current = QThread.currentThread()
+        return current is not None and current.isInterruptionRequested()
+
+    def _run_inventory(self) -> list[VoiceModelEntry]:
+        fn = self._inventory_fn
+        params: Mapping[str, inspect.Parameter]
+        try:
+            params = inspect.signature(fn).parameters
+        except (TypeError, ValueError):
+            params = {}
+        if "cancelled" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        ):
+            invoker = cast(Any, fn)
+            return cast(
+                list[VoiceModelEntry],
+                invoker(self._config_path, cancelled=self._is_interrupted),
+            )
+        return fn(self._config_path)
+
+    def request_cancel(self) -> None:
+        """Çalışan arka plan tarama veya indirme işine kesme/iptal bildirir."""
+        self._cancel_event.set()
+        thread = self._thread
+        if thread is not None:
+            with contextlib.suppress(RuntimeError):
+                if thread.isRunning():
+                    thread.requestInterruption()
+
     def trigger_refresh(self, *, quiet: bool = False) -> bool:
         """`quiet`: açılış/yenileme yüklemesi; modeller değişmediği için sinyal yaymaz."""
 
         def _work() -> tuple[list[VoiceModelEntry], str]:
-            entries = self._inventory_fn(self._config_path)
+            entries = self._run_inventory()
             return entries, "" if quiet else t("Ses modeli listesi güncellendi.")
 
         op = "load" if quiet else "refresh"
@@ -613,9 +657,9 @@ class VoiceModelManagerWidget(QFrame):
                 target_id,
                 self._config_path,
                 progress=report,
-                cancelled=self._cancel_event.is_set,
+                cancelled=self._is_interrupted,
             )
-            entries = self._inventory_fn(self._config_path)
+            entries = self._run_inventory()
             msg = t("{label} indirildi ve hazır.").format(label=t(downloaded.label))
             return entries, msg
 

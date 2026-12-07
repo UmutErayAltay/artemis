@@ -67,14 +67,29 @@ class GpuProbe(QThread):
     def run(self) -> None:
         # faster_whisper içe aktarımı ve önbellek taraması da GUI'de değil burada yapılır.
         names = [c.name for c in stt_catalog.CATALOG]
-        self.scanned.emit(
-            self._guarded(
-                "tarama", lambda: {n: stt_catalog.installed_path(n) for n in names},
-                dict.fromkeys(names),
-            )
-        )
-        self.devices.emit(self._guarded("aygıt", query_device_snapshot, None))
-        self.done.emit(self._guarded("gpu", stt_catalog.gpu_memory_mb, None))
+        if self.isInterruptionRequested():
+            return
+
+        def _scan() -> dict[str, Path | None]:
+            out: dict[str, Path | None] = {}
+            for name in names:
+                if self.isInterruptionRequested():
+                    break
+                out[name] = stt_catalog.installed_path(name)
+            return out
+
+        scanned = self._guarded("tarama", _scan, dict.fromkeys(names))
+        if self.isInterruptionRequested():
+            return
+        self.scanned.emit(scanned)
+        devices = self._guarded("aygıt", query_device_snapshot, None)
+        if self.isInterruptionRequested():
+            return
+        self.devices.emit(devices)
+        gpu = self._guarded("gpu", stt_catalog.gpu_memory_mb, None)
+        if self.isInterruptionRequested():
+            return
+        self.done.emit(gpu)
 
 
 def start_gpu_probe(panel: SettingsPanel) -> None:
@@ -241,7 +256,7 @@ def fetch_cloud_models(panel: SettingsPanel) -> None:
         endpoint.base_url, key, panel, provider_section.probe_models
     )
     panel._cloud_fetch.done.connect(panel._cloud_models_done)
-    panel._cloud_fetch.start()
+    start_unparented(panel._cloud_fetch)
 
 
 def cloud_models_done(panel: SettingsPanel, message: str, models: list[str]) -> None:
@@ -420,18 +435,17 @@ def download_stt(panel: SettingsPanel) -> None:
         stt_selection_changed(panel)
         return
 
-    thread = SttDownload(choice.name, panel)
+    thread = SttDownload(choice.name)
     thread.done.connect(panel._stt_download_done)
     thread.failed.connect(panel._stt_download_failed)
     thread.finished.connect(panel._stt_download_finished)
-    thread.finished.connect(thread.deleteLater)
     panel.stt_download_thread = thread
     panel.stt_combo.setEnabled(False)
     panel.stt_download.setEnabled(False)
     panel.stt_status.setText(
         t("İndiriliyor… ({size})").format(size=stt_size_text(choice))
     )
-    thread.start()
+    start_unparented(thread)
 
 
 def stt_download_done(panel: SettingsPanel, _path: Path) -> None:

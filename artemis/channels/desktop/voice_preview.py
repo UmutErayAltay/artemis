@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from artemis.channels.desktop.form_kit import _HeightForWidthBox, field, meta_label
-from artemis.channels.desktop.thread_shutdown import DETACHED
+from artemis.channels.desktop.thread_shutdown import DETACHED, start_unparented
 from artemis.channels.voice.adapters import (
     EdgeTTSynthesizer,
     EmaSynthesizer,
@@ -541,16 +541,15 @@ def toggle_voice_preview(
         req,
         endpoint,
         audit_path,
-        panel,
+        None,
         synthesizer_factory=synthesizer_factory,
         sink_factory=sink_factory,
     )
     thread.done.connect(panel._voice_preview_done)
     thread.failed.connect(panel._voice_preview_failed)
     thread.finished.connect(panel._voice_preview_finished)
-    thread.finished.connect(thread.deleteLater)
     panel.tts_preview_thread = thread
     panel._tts_preview_reported = False
     panel.tts_preview_status.setText(t("Ses önizleniyor…"))
     sync_voice_output_controls(panel)
-    thread.start()
+    start_unparented(thread)

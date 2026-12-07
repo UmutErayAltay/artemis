@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -19,6 +20,7 @@ import httpx
 from artemis.channels.voice import ema_pin
 from artemis.config.paths import (
     ema_addon_dir,
+    ema_addon_size_file,
     ema_addon_version_file,
     ema_sidecar_executable,
 )
@@ -100,6 +102,121 @@ def _write_version_marker(addon_dir: Path, version: str) -> None:
     finally:
         with contextlib.suppress(OSError):
             temp.unlink(missing_ok=True)
+
+
+def compute_dir_size_bytes(
+    path: Path,
+    *,
+    cancelled: CancelFn | None = None,
+) -> int:
+    """Klasörün bayt boyutunu `os.scandir` ile hızlı ve kesilebilir biçimde hesaplar.
+
+    Neden: Windows'ta `Path.rglob` + `stat()` her dosya için ek sistem çağrısı yapar;
+    `os.scandir` `WIN32_FIND_DATA` içinden boyutu ek çağrısız okur ve kesme isteğinde hızla durur.
+    """
+    try:
+        if path.is_file():
+            return path.stat().st_size
+        if not path.is_dir():
+            return 0
+    except OSError:
+        return 0
+    total = 0
+    stack: list[Path] = [path]
+    seen = 0
+    while stack:
+        if cancelled is not None and cancelled():
+            return 0
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    seen += 1
+                    if seen % 64 == 0 and cancelled is not None and cancelled():
+                        return 0
+                    with contextlib.suppress(OSError):
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+        except OSError:
+            continue
+    return total
+
+
+def _ema_size_fingerprint(addon_dir: Path) -> tuple[int, int, int, str | None] | None:
+    """EMA kurulumunun hızlı parmak izi: `(dir_mtime_ns, exe_size, exe_mtime_ns, version)`."""
+    exe = ema_sidecar_executable(addon_dir)
+    try:
+        dir_st = addon_dir.stat()
+        exe_st = exe.stat()
+    except OSError:
+        return None
+    if exe_st.st_size <= 0:
+        return None
+    return (dir_st.st_mtime_ns, exe_st.st_size, exe_st.st_mtime_ns, installed_version(addon_dir))
+
+
+def read_cached_ema_size(addon_dir: Path | None = None) -> int | None:
+    """Önbellekteki EMA disk boyutunu döndürür; işaretçi/dosya değiştiyse `None` döner."""
+    target_dir = ema_addon_dir() if addon_dir is None else Path(addon_dir)
+    fingerprint = _ema_size_fingerprint(target_dir)
+    if fingerprint is None:
+        return None
+    cache_file = ema_addon_size_file(target_dir)
+    try:
+        with cache_file.open("rb") as handle:
+            raw = handle.read(512)
+        payload = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    size_bytes = payload.get("size_bytes")
+    if not isinstance(size_bytes, int) or isinstance(size_bytes, bool) or size_bytes <= 0:
+        return None
+    dir_mtime_ns, exe_size, exe_mtime_ns, version = fingerprint
+    if (
+        payload.get("dir_mtime_ns") == dir_mtime_ns
+        and payload.get("exe_size") == exe_size
+        and payload.get("exe_mtime_ns") == exe_mtime_ns
+        and payload.get("version") == version
+    ):
+        return size_bytes
+    return None
+
+
+def write_cached_ema_size(addon_dir: Path, size_bytes: int) -> None:
+    """EMA disk boyutu önbelleğini eklenti klasörü dışına atomik olarak yazar."""
+    if size_bytes <= 0:
+        return
+    fingerprint = _ema_size_fingerprint(addon_dir)
+    if fingerprint is None:
+        return
+    dir_mtime_ns, exe_size, exe_mtime_ns, version = fingerprint
+    cache_file = ema_addon_size_file(addon_dir)
+    payload = {
+        "size_bytes": int(size_bytes),
+        "dir_mtime_ns": dir_mtime_ns,
+        "exe_size": exe_size,
+        "exe_mtime_ns": exe_mtime_ns,
+        "version": version,
+    }
+    try:
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(
+            dir=cache_file.parent, prefix=f".{cache_file.name}.", suffix=".tmp"
+        )
+        os.close(fd)
+        temp = Path(temp_name)
+        try:
+            temp.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(temp, cache_file)
+        finally:
+            with contextlib.suppress(OSError):
+                temp.unlink(missing_ok=True)
+    except OSError:
+        return
 
 
 def ema_release_urls(version: str | None = None) -> tuple[str, str, str]:
@@ -470,6 +587,9 @@ def install_ema_addon(
         _swap_directory_atomic(staging_dir, target_dir)
         staging_dir = None
         _write_version_marker(target_dir, cleaned_version)
+        installed_size = compute_dir_size_bytes(target_dir)
+        if installed_size > 0:
+            write_cached_ema_size(target_dir, installed_size)
         return ema_sidecar_executable(target_dir, windows=windows)
     finally:
         with contextlib.suppress(OSError):
@@ -487,9 +607,12 @@ def remove_ema_addon(addon_dir: Path | None = None) -> bool:
     if resolved == resolved.parent:
         raise ValueError("Kök klasör silinemez.")
     marker = ema_addon_version_file(target_dir)
+    size_cache = ema_addon_size_file(target_dir)
     if not target_dir.exists():
         with contextlib.suppress(OSError):
             marker.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            size_cache.unlink(missing_ok=True)
         return False
     # Önce tek adımda kenara al: yan süreç exe'yi kilitliyse Windows yeniden adlandırmayı
     # reddeder ve hiçbir dosya silinmez (yarım kaldırma yok, K9-3).
@@ -504,4 +627,6 @@ def remove_ema_addon(addon_dir: Path | None = None) -> bool:
     shutil.rmtree(trash_dir, ignore_errors=True)
     with contextlib.suppress(OSError):
         marker.unlink(missing_ok=True)
+    with contextlib.suppress(OSError):
+        size_cache.unlink(missing_ok=True)
     return True
