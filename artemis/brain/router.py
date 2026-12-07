@@ -10,6 +10,7 @@ from decimal import Decimal
 from artemis.brain.budget import BudgetLedger
 from artemis.brain.errors import (
     BudgetExceeded,
+    ContextWindowExceededError,
     MediaRejectedError,
     ProviderError,
     RateLimitedError,
@@ -440,6 +441,8 @@ class ProviderRouter:
             except (BudgetExceeded, ProviderError) as error:
                 if guard is not None and guard.emitted:
                     raise  # yarım akış üstüne ikinci bir yanıt üretilmez (ADR 0043)
+                if isinstance(error, ContextWindowExceededError):
+                    raise
                 if (
                     self._local(model)
                     and not self._local(self.settings.primary_model)

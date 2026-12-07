@@ -183,7 +183,7 @@ async def test_provider_timeout_falls_back_with_remaining_turn_budget(
                 model="fixture-cloud",
                 input_per_million=Decimal("1"),
                 output_per_million=Decimal("2"),
-                context_window=1024,
+                context_window=4096,
             ),
             "local": ModelConfig(
                 provider="ollama",
@@ -222,10 +222,10 @@ async def test_provider_timeout_falls_back_with_remaining_turn_budget(
     assert result.text == "Yerel yedek yanıtı."
     assert cloud_cancelled.is_set()
     assert len(local_timeouts) == 1 and 0 < local_timeouts[0] < settings.max_seconds
-    assert router.ledger.totals() == (Decimal("0"), Decimal("0.001224"))
+    assert router.ledger.totals() == (Decimal("0"), Decimal("0.004296"))
     audit_text = settings.audit_path.read_text(encoding="utf-8")
     assert '"event": "provider_fallback"' in audit_text
-    assert '"retained_reservation_usd": "0.001224"' in audit_text
+    assert '"retained_reservation_usd": "0.004296"' in audit_text
 
 
 async def test_file_taint_survives_provider_boundary_and_requires_approval(tmp_path: Path) -> None:

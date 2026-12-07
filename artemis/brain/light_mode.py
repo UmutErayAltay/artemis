@@ -161,6 +161,10 @@ _DESTRUCTIVE_INTENT = re.compile(
 MAX_NARROWED_TOOLS = 16
 ALWAYS_TOOLS = frozenset({"current_time"})
 NEED_MORE_TOOLS = "need_more_tools"
+# Hiçbir grup eşleşmediğinde yıkıcı niyet taşıyan ("eski logları temizle", "şunu sil") istekler
+# için varsayılan grup: `delete_file` ve dosya inceleme araçlarını `MAX_NARROWED_TOOLS` altında
+# sunar; başka bir alansa model `need_more_tools` ile genişletebilir.
+_DESTRUCTIVE_FALLBACK_GROUPS: tuple[str, ...] = ("files",)
 
 
 def _texts(text: str) -> tuple[str, str]:
@@ -174,13 +178,17 @@ def _texts(text: str) -> tuple[str, str]:
 def route_groups(text: str) -> list[str]:
     """Kullanıcı metnine uyan araç grupları (kural, ek model çağrısı yok)."""
     variants = _texts(text)
-    return [
+    groups = [
         name for name, rx in _COMPILED.items() if any(rx.search(v) for v in variants)
     ]
+    if not groups and _wants_destructive(text):
+        return list(_DESTRUCTIVE_FALLBACK_GROUPS)
+    return groups
 
 
 def route_tools(text: str) -> set[str] | None:
-    """Daraltılmış araç adları; eşleşme yoksa ya da birleşim çok büyükse None (tam set).
+    """Daraltılmış araç adları; eşleşme yoksa `ALWAYS_TOOLS` (yıkıcı niyette dosya grubu),
+    birleşim çok büyükse None (tam set).
 
     Yönlendirme yalnız daraltır; yanlış daraltma `need_more_tools` ile geri alınır."""
     return names_for_groups(route_groups(text), text)
@@ -192,7 +200,9 @@ def _wants_destructive(text: str) -> bool:
 
 def names_for_groups(groups: list[str], text: str) -> set[str] | None:
     if not groups:
-        return None
+        if not _wants_destructive(text):
+            return set(ALWAYS_TOOLS)
+        groups = list(_DESTRUCTIVE_FALLBACK_GROUPS)
     names: set[str] = set().union(*(TOOL_GROUPS[g] for g in groups))
     names |= ALWAYS_TOOLS
     if not _wants_destructive(text):
@@ -331,8 +341,8 @@ def light_head(light: LightState) -> str:
 
 
 def wants_apps(light: LightState) -> bool:
-    """Uygulama listesi: uygulama grubu seçildiyse ya da yönlendirme belirsizse (tam set)."""
-    return not light.groups or "apps_windows" in light.groups
+    """Uygulama listesi: uygulama grubu seçildiyse ya da tam set gidiyorsa."""
+    return light.names is None or "apps_windows" in light.groups
 
 
 def wants_skills(light: LightState) -> bool:

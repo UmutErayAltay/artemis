@@ -27,7 +27,7 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
 def _model(price: str = "0") -> ModelConfig:
     return ModelConfig(
         provider="openrouter", model=f"fixture-{uuid4().hex[:6]}",
-        input_per_million=Decimal(price), output_per_million=Decimal(price), context_window=1024,
+        input_per_million=Decimal(price), output_per_million=Decimal(price), context_window=4096,
     )
 
 

@@ -12,6 +12,7 @@ import pytest
 
 from artemis.brain.errors import (
     BudgetExceeded,
+    ContextWindowExceededError,
     MediaRejectedError,
     ProviderError,
     RateLimitedError,
@@ -20,7 +21,7 @@ from artemis.brain.errors import (
 from artemis.brain.models import Completion, Message, Usage
 from artemis.brain.providers import _check_status, _post_lines, build_provider
 from artemis.brain.router import ProviderRouter
-from artemis.config.settings import ModelConfig, Settings
+from artemis.config.settings import EndpointConfig, ModelConfig, Settings
 from artemis.safety.audit import AuditLog
 from artemis.tools.base import ToolDefinition
 
@@ -539,9 +540,246 @@ def test_ollama_500_image_rejection_is_media_rejection() -> None:
     assert _classify_media_rejection(httpx.Response(500, json={"error": "out of memory"})) is None
     echoed = httpx.Response(500, json={"error": "crash", "request": "image_url input_audio"})
     assert _classify_media_rejection(echoed) is None  # yansıyan istek gövdesi eşleşmez
-    audio = httpx.Response(500, json={"error": "audio input is not supported"})
-    assert _classify_media_rejection(audio) is None  # 500 ses düşürmesi tetiklemez
+    audio = httpx.Response(500, json={"error": "audio input is not supported - hint: ..."})
+    assert _classify_media_rejection(audio) == "audio"
+    audio_nested = httpx.Response(
+        500, json={"error": {"message": "audio input is not supported - hint: ..."}}
+    )
+    assert _classify_media_rejection(audio_nested) == "audio"
+    non_prefix = httpx.Response(500, json={"error": "crash: audio input is not supported"})
+    assert _classify_media_rejection(non_prefix) is None  # yalnız önek eşleşir
     from artemis.brain.providers import _check_status
 
-    with pytest.raises(MediaRejectedError):  # 500 genel sunucu hatası sanılmamalı
+    with pytest.raises(MediaRejectedError) as img_exc:  # 500 genel sunucu hatası sanılmamalı
         _check_status(httpx.Response(500, json=body))
+    assert img_exc.value.media_kind == "image"
+    with pytest.raises(MediaRejectedError) as aud_exc:
+        _check_status(audio_nested)
+    assert aud_exc.value.media_kind == "audio"
+
+
+async def test_ollama_500_audio_rejection_strips_audio_and_retries_same_model(
+    tmp_path: Path,
+) -> None:
+    ollama_500 = httpx.Response(
+        500, json={"error": {"message": "audio input is not supported - hint: ..."}}
+    )
+    with pytest.raises(MediaRejectedError) as exc_info:
+        _check_status(ollama_500)
+    assert exc_info.value.media_kind == "audio"
+
+    settings = Settings(
+        workspace=tmp_path / "desktop",
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        primary_model="local",
+        fallback_model="cloud",
+        endpoints={
+            "ollama": EndpointConfig(base_url="http://127.0.0.1:11434/v1", api_key=False),
+        },
+        models={
+            "local": ModelConfig(
+                provider="openai_compatible",
+                endpoint="ollama",
+                model="artemis-4b:latest",
+                input_per_million=Decimal("0"),
+                output_per_million=Decimal("0"),
+                context_window=6144,
+            ),
+            "cloud": ModelConfig(
+                provider="openrouter",
+                model="fixture-cloud",
+                input_per_million=Decimal("0"),
+                output_per_million=Decimal("0"),
+            ),
+        },
+    )
+    local = _CaptureMediaProvider(exc_info.value, Completion(content="yerel yanıt"))
+    cloud = _CaptureMediaProvider(Completion(content="buluta düşmemeli"))
+    router = ProviderRouter(
+        settings,
+        AuditLog(settings.audit_path),
+        providers={"local": local, "cloud": cloud},
+    )
+    msg = Message(role="user", content="merhaba", audio_wav=b"RIFF-sahte")
+    comp = await router.complete([msg], [], timeout=10)
+    assert comp.content == "yerel yanıt"
+    assert len(local.seen_messages) == 2
+    assert local.seen_messages[0][0].audio_wav is not None
+    assert local.seen_messages[1][0].audio_wav is None
+    assert cloud.seen_messages == []
+    events = [json.loads(line)["event"] for line in settings.audit_path.read_text().splitlines()]
+    assert "audio_input_fallback" in events
+    assert "provider_fallback" not in events
+
+
+@pytest.mark.parametrize(
+    ("message", "expected_kind"),
+    [
+        ("No endpoints found that support input audio", "audio"),
+        ("NO ENDPOINTS FOUND THAT SUPPORT INPUT AUDIO.", "audio"),
+        ("No endpoints found that support audio input", "audio"),
+        ("No endpoints found that support image input", "image"),
+        ("No endpoints found that support input image", "image"),
+        ("no endpoints found that support IMAGE INPUT", "image"),
+    ],
+)
+def test_openrouter_404_media_rejection_classifies_kind(
+    message: str, expected_kind: str
+) -> None:
+    response = httpx.Response(404, json={"error": {"message": message, "code": 404}})
+    with pytest.raises(MediaRejectedError) as exc_info:
+        _check_status(response)
+    assert exc_info.value.media_kind == expected_kind
+    assert "No endpoints found" not in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(404, json={"error": {"message": "No endpoints found for yok/model"}}),
+        httpx.Response(404, json={"error": {"message": "Not Found"}}),
+        httpx.Response(404, text="No endpoints found that support input audio"),
+        httpx.Response(
+            404,
+            json={
+                "error": {"message": "Not Found"},
+                "request": "No endpoints found that support input audio",
+            },
+        ),
+    ],
+)
+def test_other_404_keeps_model_not_found_message(response: httpx.Response) -> None:
+    with pytest.raises(ProviderError, match="adresi veya model bulunamadı") as exc_info:
+        _check_status(response)
+    assert not isinstance(exc_info.value, MediaRejectedError)
+
+
+async def test_context_overflow_400_classifies_clearly_and_never_falls_back(
+    tmp_path: Path,
+) -> None:
+    response = httpx.Response(
+        400,
+        json={
+            "error": {
+                "message": (
+                    "gizli-ic-metin request (14550 tokens) exceeds the available "
+                    "context size (6144 tokens)"
+                ),
+                "type": "exceed_context_size_error",
+            }
+        },
+    )
+    with pytest.raises(ContextWindowExceededError) as exc_info:
+        _check_status(response)
+    err = exc_info.value
+    assert not isinstance(err, RetryableProviderError)
+    assert not isinstance(err, MediaRejectedError)
+    assert err.requested_tokens == 14550
+    assert err.available_tokens == 6144
+    assert "14550 > 6144" in str(err)
+    assert "bağlam penceresini aşıyor" in str(err)
+    assert "gizli-ic-metin" not in str(err)
+
+    # Sayısız varyant da aynı sınıfa düşer ve ham gövdeyi yansıtmaz.
+    no_nums = httpx.Response(
+        400, json={"error": "secret-xyz exceeds the available context size"}
+    )
+    with pytest.raises(ContextWindowExceededError) as no_nums_exc:
+        _check_status(no_nums)
+    assert no_nums_exc.value.requested_tokens is None
+    assert "secret-xyz" not in str(no_nums_exc.value)
+
+    # Yalnız ayrıştırılmış error/error.message alanına bakılır; dış alanlar eşleşmez.
+    unparsed = httpx.Response(
+        400,
+        json={
+            "error": {"message": "invalid parameter"},
+            "raw": "request (14550 tokens) exceeds the available context size (6144 tokens)",
+        },
+    )
+    with pytest.raises(ProviderError) as other_exc:
+        _check_status(unparsed)
+    assert not isinstance(other_exc.value, ContextWindowExceededError)
+
+    # Router bu hatada bulut/yedek modele düşmez.
+    settings = Settings(
+        workspace=tmp_path / "desktop",
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        primary_model="local",
+        fallback_model="cloud",
+        models={
+            "local": ModelConfig(
+                provider="ollama",
+                model="artemis-4b:latest",
+                input_per_million=Decimal("0"),
+                output_per_million=Decimal("0"),
+                context_window=6144,
+            ),
+            "cloud": ModelConfig(
+                provider="openrouter",
+                model="fixture-cloud",
+                input_per_million=Decimal("0"),
+                output_per_million=Decimal("0"),
+            ),
+        },
+    )
+    cloud = Responses(Completion(content="buluta düşmemeli"))
+    router = ProviderRouter(
+        settings,
+        AuditLog(settings.audit_path),
+        providers={"local": Responses(err), "cloud": cloud},
+    )
+    with pytest.raises(ContextWindowExceededError):
+        await router.complete([Message(role="user", content="merhaba")], [], timeout=10)
+    assert cloud.timeouts == []
+    events = [json.loads(line)["event"] for line in settings.audit_path.read_text().splitlines()]
+    assert "provider_fallback" not in events
+
+
+async def test_hard_model_tier_context_overflow_never_falls_back_to_primary(
+    tmp_path: Path,
+) -> None:
+    overflow = ContextWindowExceededError(
+        "İstek modelin bağlam penceresini aşıyor (14550 > 6144 token).",
+        requested_tokens=14550,
+        available_tokens=6144,
+    )
+    settings = Settings(
+        workspace=tmp_path / "desktop",
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        primary_model="cloud",
+        hard_model="hard",
+        models={
+            "cloud": ModelConfig(
+                provider="openrouter",
+                model="fixture-cloud",
+                input_per_million=Decimal("0"),
+                output_per_million=Decimal("0"),
+            ),
+            "hard": ModelConfig(
+                provider="ollama",
+                model="artemis-4b:latest",
+                input_per_million=Decimal("0"),
+                output_per_million=Decimal("0"),
+                context_window=6144,
+            ),
+        },
+    )
+    hard = Responses(overflow)
+    primary = Responses(Completion(content="ana modele düşmemeli"))
+    router = ProviderRouter(
+        settings,
+        AuditLog(settings.audit_path),
+        providers={"hard": hard, "cloud": primary},
+    )
+    with pytest.raises(ContextWindowExceededError):
+        await router.complete(
+            [Message(role="user", content="merhaba")], [], timeout=10, model="hard"
+        )
+    assert len(hard.timeouts) == 1
+    assert primary.timeouts == []
+    events = [json.loads(line)["event"] for line in settings.audit_path.read_text().splitlines()]
+    assert "model_tier_fallback" not in events

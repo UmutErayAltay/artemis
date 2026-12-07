@@ -6,6 +6,11 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+- Düzeltme (yerel model / hafif kip): araç grubu eşleşmeyen düz sohbet iletilerinde (ör. "merhaba", "nasılsın") artık tüm araç tanımları değil yalnızca temel araç ve `need_more_tools` gönderiliyor; küçük bağlamlı yerel modeller düz sohbette bağlam taşmasıyla `HTTP 400` vermiyor.
+- Yerel model / bağlam bütçesi: bilinen `context_window` sınırı olan modellerde her çağrı öncesi istek boyutu ve çıktı payı denetleniyor; araç seti sığmazsa (`need_more_tools` genişletmesi dahil) son geçmiş ile öncelik sırasına göre daraltılıp `tool_budget_trim` kaydı yazılıyor, en küçük set bile sığmıyorsa sağlayıcı çağrılmadan açık Türkçe bağlam aşımı hatası veriliyor.
+- Düzeltme (bağlam aşımı hatası): Ollama/llama-server'ın bağlam aşımı `HTTP 400` yanıtları ham gövde sızdırılmadan açık Türkçe hata mesajıyla bildiriliyor ve bulut yedeğe düşmüyor.
+- Düzeltme (sesli girdi): doğrudan sesli girdi açıkken Ollama'nın `HTTP 500` ses reddi ve OpenRouter'ın `HTTP 404` ses/görüntü uç reddi artık medya reddi olarak tanınıyor; medya eki çıkarılıp aynı modelle yeniden deneniyor (gereksiz bulut geçişi ve yanlış "model bulunamadı" hatası giderildi).
+
 ## 0.2.11 (2026-12-07)
 
 - Bilgisayar kullanımı: doğrulama modeli yanlışlıkla "evet" dediğinde yalın tekil aç/kapa hedefleri için doğrulama anındaki UIA onay kutusu/anahtar durumuna göre dar kapsamlı, deterministik bir kural vetosu uygulanıyor; çok adımlı veya şüpheli hedeflerde görüş bildirilmiyor, çelişki somut gerekçeyle tek düzeltme turuna iletiliyor (`ADR 0039` ek karar 2026-12-07).

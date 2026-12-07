@@ -151,6 +151,8 @@ def create_demo_parts(
                 model="offline-demo",
                 input_per_million=Decimal(0),
                 output_per_million=Decimal(0),
+                # Bellek içi sahte sağlayıcı: hafif kip (araç daraltma) demo araçlarını gizlerdi.
+                light_mode=False,
             )
         },
         allow_paid=False,

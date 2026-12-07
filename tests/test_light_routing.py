@@ -61,8 +61,8 @@ def test_routing_narrows_and_adds_current_time() -> None:
 
 
 @pytest.mark.parametrize("text", ["merhaba nasılsın", "tell me a joke", "", "nasıl gidiyor"])
-def test_no_match_means_full_set(text: str) -> None:
-    assert route_tools(text) is None
+def test_no_match_means_minimal_set(text: str) -> None:
+    assert route_tools(text) == set(ALWAYS_TOOLS)
 
 
 def test_big_union_means_full_set() -> None:
@@ -85,6 +85,15 @@ def test_no_destructive_tool_without_intent(text: str) -> None:
 def test_destructive_tool_offered_with_intent(text: str) -> None:
     names = route_tools(text)
     assert names is None or "delete_file" in names  # None: tam set
+
+
+@pytest.mark.parametrize("text", ["eski logları temizle", "çöpü boşalt", "şunu sil"])
+def test_unmatched_destructive_intent_routes_to_files_under_cap(text: str) -> None:
+    assert route_groups(text) == ["files"]
+    names = route_tools(text)
+    assert names is not None
+    assert len(names) <= MAX_NARROWED_TOOLS
+    assert {"delete_file", "list_files"} | ALWAYS_TOOLS <= names
 
 
 # (araç, niyetli metin, niyetsiz metin): ikisi de aynı gruba yönlenir.
