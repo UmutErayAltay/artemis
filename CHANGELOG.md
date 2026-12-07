@@ -6,6 +6,8 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+## 0.2.10 (2026-12-07)
+
 - Tanılama: masaüstü uygulaması `<state_dir>/crash.log` dosyasına sınırlı (~256 KB) `faulthandler` yığın izi ve Qt uyarı/kritik/ölümcül iletilerini kaydediyor.
 - Kararlılık (0xc0000409): pencere veya uygulama kapanırken çalışan arka plan `QThread`'ler (özellikle ses modeli taraması) `aboutToQuit` ve LIFO `atexit` kancalarıyla güvenle kesilip bekleniyor; EMA eklenti disk boyutu `ema.size` önbelleğinde tutularak her yenilemede ağaç yürüyüşü kaldırıldı.
 - Ses: başlatma ve oturum hataları başarısız olan aşamayı ve hata türünü (ör. konuşma tanıma modeli, mikrofon, EMA/Piper/Edge/bulut TTS) kullanıcıya Türkçe gösteriyor ve `voice_start_failed` denetim olayına ham istisna metni sızdırmadan yazıyor.
