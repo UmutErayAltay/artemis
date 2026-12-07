@@ -264,13 +264,15 @@ def test_settings_panel_github_and_stt_threads_survive_destroy_without_close(
 
 def test_atexit_drains_detached_cooperative_thread_without_abort(tmp_path: Path) -> None:
     """Süreç çıkarken ayrılmış ama kesintiye uyan QThread 0xc0000409 ile çökmez."""
+    repo_root = Path(__file__).resolve().parent.parent
     script = tmp_path / "exit_drain_probe.py"
     script.write_text(
         "import os, time\n"
         "os.environ['QT_QPA_PLATFORM'] = 'offscreen'\n"
+        "# QApplication'dan önce içe aktar: LIFO atexit yeniden kaydını da sınar.\n"
+        "from artemis.channels.desktop import thread_shutdown as ts\n"
         "from PySide6.QtCore import QThread\n"
         "from PySide6.QtWidgets import QApplication\n"
-        "from artemis.channels.desktop import thread_shutdown as ts\n"
         "app = QApplication([])\n"
         "class Coop(QThread):\n"
         "    def run(self):\n"
@@ -280,13 +282,21 @@ def test_atexit_drains_detached_cooperative_thread_without_abort(tmp_path: Path)
         "            time.sleep(0.01)\n"
         "t = Coop()\n"
         "ts.start_unparented(t)\n"
+        "t2 = Coop()\n"
+        "t2.start()\n"
+        "time.sleep(0.02)\n"
+        "ts.shutdown_thread(t2, wait_ms=0)\n"
         "time.sleep(0.03)\n",
         encoding="utf-8",
     )
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    py_path = f"{repo_root}{os.pathsep}{existing_pp}" if existing_pp else str(repo_root)
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": py_path}
     proc = subprocess.run(
         [sys.executable, str(script)],
         capture_output=True,
         text=True,
+        env=env,
         timeout=20,
     )
     assert proc.returncode == 0, f"returncode={proc.returncode}, stderr={proc.stderr}"
