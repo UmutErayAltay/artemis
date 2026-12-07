@@ -6,6 +6,12 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+- Tanılama: masaüstü uygulaması `<state_dir>/crash.log` dosyasına sınırlı (~256 KB) `faulthandler` yığın izi ve Qt uyarı/kritik/ölümcül iletilerini kaydediyor.
+- Kararlılık (0xc0000409): pencere veya uygulama kapanırken çalışan arka plan `QThread`'ler (özellikle ses modeli taraması) `aboutToQuit` ve LIFO `atexit` kancalarıyla güvenle kesilip bekleniyor; EMA eklenti disk boyutu `ema.size` önbelleğinde tutularak her yenilemede ağaç yürüyüşü kaldırıldı.
+- Ses: başlatma ve oturum hataları başarısız olan aşamayı ve hata türünü (ör. konuşma tanıma modeli, mikrofon, EMA/Piper/Edge/bulut TTS) kullanıcıya Türkçe gösteriyor ve `voice_start_failed` denetim olayına ham istisna metni sızdırmadan yazıyor.
+- Ses (EMA kurulumu): kurulum sırasında *İndiriliyor (%…)*, *Açılıyor…*, *Doğrulanıyor…*, *Kuruluyor…* aşamaları gösteriliyor; eşzamanlı kurulum özel kilitle engelleniyor, önceki yarıda kalan geçici EMA dosyaları kurulum başında temizleniyor ve kurulum öncesi/sonrası indirme ile disk boyutu açıkça bildiriliyor.
+- Telegram: "Artemis Telegram kanalı açık" bildirimi artık her ayar kaydında değil, süreç başına yalnızca bir kez gönderiliyor.
+
 ## 0.2.9 (2026-12-07)
 
 - Düzeltme (EMA eklentisi): Artemis yeni bir sürüme güncellendiğinde önceki sürüm için kurulu EMA ses motoru artık yanlışlıkla "doğrulanamadı / bozuk" olarak değil, "Güncelleme gerekli" olarak bildiriliyor; doğrulanmayan eski yürütülebilir dosya çalıştırılmıyor ve *Ayarlar > Ses > Modeller ve ölçüm* altından **Güncelle** düğmesiyle tek tıkla yenilenebiliyor (`ADR 0091`).
