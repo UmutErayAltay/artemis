@@ -104,7 +104,8 @@ def test_install_rejects_hash_mismatch_and_deletes_temp(tmp_path: Path) -> None:
         )
 
     assert not addon_dir.exists()
-    leftovers = list((tmp_path / "engines").iterdir())
+    # Kilit dosyası bilerek kalır (süreçler arası kilit yarışını önler).
+    leftovers = [p for p in (tmp_path / "engines").iterdir() if p.name != ".ema.install.lock"]
     assert leftovers == []
 
 
@@ -182,7 +183,7 @@ def test_install_rejects_oversized_download(
             url_fetcher=fake_fetch,
         )
     assert not addon_dir.exists()
-    assert list((tmp_path / "engines").iterdir()) == []
+    assert [p for p in (tmp_path / "engines").iterdir() if p.name != ".ema.install.lock"] == []
 
 
 @pytest.mark.parametrize("prefix", ["", "artemis-ema/"])
