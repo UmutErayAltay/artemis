@@ -623,11 +623,15 @@ class VoiceModelManagerWidget(QFrame):
         def _work() -> tuple[list[VoiceModelEntry], str]:
             verified_by_id: dict[str, VoiceModelEntry] = {}
             for entry in snapshot:
+                if self._is_interrupted():
+                    break
                 if entry.status != "missing":
                     verified_by_id[entry.id] = self._verify_fn(entry.id, self._config_path)
+            if self._is_interrupted():
+                return list(snapshot), ""
             entries = [
                 verified_by_id.get(entry.id, entry)
-                for entry in self._inventory_fn(self._config_path)
+                for entry in self._run_inventory()
             ]
             summary = summarize_health(entries)
             if summary.corrupt_count and summary.outdated_count:

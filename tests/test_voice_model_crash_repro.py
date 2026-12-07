@@ -592,3 +592,80 @@ def test_pet_creator_and_telegram_jobs_routed_through_thread_shutdown(
         pet_panel.shutdown()
         pet_panel.deleteLater()
         app.processEvents()
+
+
+def test_trigger_verify_all_checks_interruption_and_uses_run_inventory(tmp_path: Path) -> None:
+    """`trigger_verify_all` modeller arasında kesme isteğini kontrol eder ve `_run_inventory` kullanır."""
+    from dataclasses import replace
+
+    from PySide6.QtWidgets import QApplication
+
+    from artemis.channels.desktop.voice_model_manager import VoiceModelManagerWidget
+
+    app = QApplication.instance() or QApplication([])
+    cfg = _write_config(tmp_path)
+    base = _missing_ema_entry()
+    e1 = replace(base, id="whisper:small", family="whisper", name="small", status="ok")
+    e2 = replace(base, id="piper:tr", family="piper", name="tr", status="ok")
+    e3 = replace(base, id="ema:addon", status="ok")
+
+    inv_received_cancel: list[bool] = []
+
+    def inv_fn(_cfg: Path, *, cancelled=None):
+        inv_received_cancel.append(callable(cancelled))
+        return [e1, e2, e3]
+
+    # 1) Normal yol: _run_inventory() üzerinden cancelled geri çağrısı geçirilir.
+    verified_ok: list[str] = []
+    widget = VoiceModelManagerWidget(
+        cfg,
+        inventory_fn=inv_fn,
+        verify_fn=lambda eid, _cfg: (verified_ok.append(eid) or e1),
+    )
+    try:
+        assert widget._thread is None or widget._thread.wait(3000)
+        app.processEvents()
+        inv_received_cancel.clear()
+        assert widget.trigger_verify_all()
+        assert widget._thread is not None and widget._thread.wait(3000)
+        app.processEvents()
+        assert verified_ok == ["whisper:small", "piper:tr", "ema:addon"]
+        assert inv_received_cancel == [True]
+    finally:
+        widget.finish()
+        widget.deleteLater()
+        app.processEvents()
+
+    # 2) Kesme yolu: ilk model sırasında kesme istenince kalan modeller doğrulanmaz.
+    first_entered = threading.Event()
+    proceed = threading.Event()
+    verified_cut: list[str] = []
+
+    def slow_verify(eid: str, _cfg: Path):
+        verified_cut.append(eid)
+        if eid == "whisper:small":
+            first_entered.set()
+            proceed.wait(5)
+        return e1
+
+    widget2 = VoiceModelManagerWidget(
+        cfg,
+        inventory_fn=inv_fn,
+        verify_fn=slow_verify,
+    )
+    try:
+        assert widget2._thread is None or widget2._thread.wait(3000)
+        app.processEvents()
+        inv_received_cancel.clear()
+        assert widget2.trigger_verify_all()
+        assert first_entered.wait(3)
+        widget2.request_cancel()
+        proceed.set()
+        assert widget2._thread is not None and widget2._thread.wait(3000)
+        app.processEvents()
+        assert verified_cut == ["whisper:small"]
+        assert inv_received_cancel == []
+    finally:
+        widget2.finish()
+        widget2.deleteLater()
+        app.processEvents()
