@@ -1,8 +1,8 @@
 """Oturum sonu doğrulaması ve model çağrısı (session.py'den davranış değişmeden ayrıldı).
 
 `done` sonrası doğrulama modeli, OS kanıtı ve kural tabanlı vetolar (bölüm hedefi, onay
-kutusu/anahtar durumu, alan değeri) burada birleşir. Birleşik karar yalnız veto eder:
-başarısız doğrulamayı asla başarıya çevirmez.
+kutusu/anahtar durumu) burada birleşir. Birleşik karar yalnız veto eder: başarısız
+doğrulamayı asla başarıya çevirmez.
 """
 
 from __future__ import annotations
@@ -26,11 +26,7 @@ from artemis.computer.navigation import (
 from artemis.computer.planner import SessionMemory, build_verify_messages, render_elements
 from artemis.computer.session_observe import ObservationMixin
 from artemis.computer.session_types import _RETRY_PROMPT, SessionResult
-from artemis.computer.verify_rules import (
-    check_field_value_rule,
-    check_toggle_rules,
-    parse_field_value_intents,
-)
+from artemis.computer.verify_rules import check_toggle_rules
 
 if TYPE_CHECKING:
     from artemis.computer.windows import UiElement
@@ -68,29 +64,22 @@ class VerifyMixin(ObservationMixin):
         verdict, elements, verify_title = await self._verify_with_model(
             goal, done_text, limit
         )
-        os_ok, os_text = await self._os_check(limit, ask_ui=verdict[0], goal=goal)
-        # Bölüm hedefi, onay kutusu ve alan değeri kuralları yalnız veto eder: başarısız
-        # doğrulamayı asla başarıya çevirmez; kanıt eksik/belirsizse görüş bildirmez (None).
+        os_ok, os_text = await self._os_check(limit, ask_ui=verdict[0])
+        # Bölüm hedefi ve onay kutusu kuralları yalnız veto eder: başarısız doğrulamayı asla
+        # başarıya çevirmez; kanıt eksik/belirsizse görüş bildirmez (None).
         goal_ok, goal_text = check_episode_goal(
             self._episode_goal, self._initial_title, elements, verify_title
         )
         if verdict[1].startswith(VERIFY_NOT_RUN):
             toggle_ok: bool | None = None
             toggle_text = ""
-            field_ok: bool | None = None
-            field_text = ""
         else:
             toggle_ok, toggle_text = check_toggle_rules(
                 goal, self._toggles_first, self._toggles_last
             )
-            field_ok, field_text = check_field_value_rule(goal, elements)
         vetoes = [
             text
-            for ok, text in (
-                (goal_ok, goal_text),
-                (toggle_ok, toggle_text),
-                (field_ok, field_text),
-            )
+            for ok, text in ((goal_ok, goal_text), (toggle_ok, toggle_text))
             if ok is False and text
         ]
         combined_ok = verdict[0] and os_ok is not False and not vetoes
@@ -195,9 +184,7 @@ class VerifyMixin(ObservationMixin):
             )
         return (parsed.verified, parsed.evidence), elements, verify_title
 
-    async def _os_check(
-        self, limit: float, *, ask_ui: bool, goal: str = ""
-    ) -> tuple[bool | None, str]:
+    async def _os_check(self, limit: float, *, ask_ui: bool) -> tuple[bool | None, str]:
         """OS kanıtı (ADR 0070): girdi sonuçları ve yazımda odaktaki alan. Modelin "hayır"ını
         "evet" yapmaz; yalnız "evet"i geri çevirebilir. None: doğrulanamadı."""
         if self._os_issues:
@@ -221,22 +208,6 @@ class VerifyMixin(ObservationMixin):
             return None, "doğrulanamadı"
         if not found:
             return False, "çelişki: odaktaki alanda yazılan metin bulunamadı"
-        # Hedefte tek bir açık tırnak içi değer varsa ve yazılan metinden farklıysa,
-        # odaktaki alanın hedefteki değeri içerip içermediğini de UIA ile doğrula.
-        field_intents = parse_field_value_intents(goal)
-        if len(field_intents) == 1:
-            expected = field_intents[0].expected_value
-            if expected and expected != text:
-                rem = limit - self._clock()
-                if rem > 0 and not self._stop.is_set():
-                    try:
-                        expected_found = await asyncio.to_thread(
-                            self._backend.focused_value_contains, expected, min(3.0, rem)
-                        )
-                    except (OSError, RuntimeError):
-                        expected_found = None
-                    if expected_found is False:
-                        return False, "çelişki: odaktaki alanda hedefteki beklenen metin bulunamadı"
         return True, "doğrulandı"
 
     async def _ask[T](

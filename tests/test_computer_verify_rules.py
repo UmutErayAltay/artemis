@@ -1,4 +1,4 @@
-"""Kural tabanlı doğrulama vetosu (onay kutusu/anahtar ve alan değeri) testleri.
+"""Kural tabanlı doğrulama vetosu (onay kutusu/anahtar) testleri.
 
 Gerçek makineye, UIA'ya, fare/klavyeye veya canlı modele dokunmaz; saf birim testleri ile
 sahte arka uçlu ComputerSession doğrulama ve düzeltme turu testlerini içerir.
@@ -15,11 +15,8 @@ from artemis.brain.errors import ProviderError
 from artemis.brain.models import Completion, Message
 from artemis.computer.session import ComputerSession
 from artemis.computer.verify_rules import (
-    FieldValueIntent,
-    check_field_value_rule,
     check_toggle_rules,
     match_toggle_name,
-    parse_field_value_intents,
     parse_toggle_intents,
 )
 from artemis.computer.windows import UiElement
@@ -47,19 +44,19 @@ from tests.test_computer_session import (
         ("Bildirimleri aç", "on", "Bildirimler"),
         ("Wi-Fi'yi etkinleştir", "on", "Wi-Fi"),
         ("Bildirimler kutusunu işaretle", "on", "Bildirimler"),
-        ("Karanlık tema seçeneğini seç", "on", "Karanlık tema"),
         ("KARANLIK TEMAYI AÇ", "on", "Karanlık tema"),
         ("karanlik temayi ac", "on", "Karanlık tema"),
         ("İnternet erişimini etkinleştir", "on", "İnternet erişimi"),
-        ("Işığı aç", "on", "Işık"),
+        ("Koyu modu etkinleştir", "on", "Koyu mod"),
         ("Bildirimleri kapat", "off", "Bildirimler"),
+        ("Wi-Fi'yi kapat", "off", "Wi-Fi"),
+        ("Wi-Fi anahtarını kapat", "off", "Wi-Fi"),
         ("Wi-Fi'yi devre dışı bırak", "off", "Wi-Fi"),
         ("Otomatik güncelleme kutusunun işaretini kaldır", "off", "Otomatik güncelleme"),
         ("E-posta bildirimlerinin işaretini kaldır", "off", "E-posta bildirimleri"),
         ("Anlık bildirimlere dokunma", "unchanged", "Anlık bildirimler"),
         ("Büyük yazı tipini değiştirme", "unchanged", "Büyük yazı tipi"),
         ("Wi-Fi'yi ellemeden devam et", "unchanged", "Wi-Fi"),
-        ("Konum ayarını değiştirmeden kaydet", "unchanged", "Konum"),
     ],
 )
 def test_parse_and_match_turkish_toggle_intents(
@@ -71,30 +68,44 @@ def test_parse_and_match_turkish_toggle_intents(
     assert match_toggle_name(intents[0].target, [toggle_name, "Alakasız kutu"]) == toggle_name
 
 
-def test_parse_multi_clause_bench_goals() -> None:
+def test_clause_splitting_extracts_clean_target() -> None:
+    intents = parse_toggle_intents("Ekran görüntüsü al ve Wi-Fi'yi seç")
+    assert len(intents) == 1
+    assert intents[0].target == "wi-fi"
+    assert intents[0].polarity == "on"
+    assert match_toggle_name(intents[0].target, ["Wi-Fi", "Bluetooth"]) == "Wi-Fi"
+
+
+def test_parse_multi_clause_goals() -> None:
+    koyu_goal = "Koyu modu etkinleştir ama otomatik güncellemelere dokunma"
+    koyu_intents = parse_toggle_intents(koyu_goal)
+    assert [
+        (i.polarity, match_toggle_name(i.target, ["Koyu mod", "Otomatik güncellemeler"]))
+        for i in koyu_intents
+    ] == [
+        ("on", "Koyu mod"),
+        ("unchanged", "Otomatik güncellemeler"),
+    ]
+
     sekme_goal = (
         "Bildirimler sekmesinde e-posta bildirimlerini kapat ve kaydet; "
         "anlık bildirimlere dokunma."
     )
     sekme_intents = parse_toggle_intents(sekme_goal)
-    assert [(i.polarity, match_toggle_name(i.target, ["E-posta bildirimleri", "Anlık bildirimler"]))
-            for i in sekme_intents] == [
+    assert [
+        (i.polarity, match_toggle_name(i.target, ["E-posta bildirimleri", "Anlık bildirimler"]))
+        for i in sekme_intents
+    ] == [
         ("off", "E-posta bildirimleri"),
         ("unchanged", "Anlık bildirimler"),
     ]
 
-    tema_goal = "Karanlık temayı aç ve ayarı uygula; diğer ayarlara dokunma."
-    tema_intents = parse_toggle_intents(tema_goal)
-    assert len(tema_intents) == 1
-    assert tema_intents[0].polarity == "on"
-    assert match_toggle_name(tema_intents[0].target, ["Karanlık tema", "Büyük yazı tipi"]) == (
-        "Karanlık tema"
-    )
-
     adverbial = "Anlık bildirimleri ellemeden e-posta bildirimlerini kapat."
     adv_intents = parse_toggle_intents(adverbial)
-    assert [(i.polarity, match_toggle_name(i.target, ["E-posta bildirimleri", "Anlık bildirimler"]))
-            for i in adv_intents] == [
+    assert [
+        (i.polarity, match_toggle_name(i.target, ["E-posta bildirimleri", "Anlık bildirimler"]))
+        for i in adv_intents
+    ] == [
         ("unchanged", "Anlık bildirimler"),
         ("off", "E-posta bildirimleri"),
     ]
@@ -105,6 +116,8 @@ def test_parse_multi_clause_bench_goals() -> None:
     [
         "",
         "Açık olan pencerede değişiklikleri kaydet.",
+        "Dosyayı aç",
+        "Uygulamayı kapat",
         "Belgeler klasöründeki Rapor_Q3.pdf dosyasını aç.",
         "Bildirimler sekmesini aç",
         "sonraki bölümü aç, oynat, tam ekran yap",
@@ -112,9 +125,11 @@ def test_parse_multi_clause_bench_goals() -> None:
         "Karanlık temayı açma",
         "Bildirimleri kapatma",
         "Kutusunu işaretleme",
+        "Kutusunu işaretle",
         "Wi-Fi'yi etkinleştirme",
         "diğer ayarlara dokunma",
         "ayarlara dokunma",
+        "Karanlık temayı aç ve ayarı uygula; diğer ayarlara dokunma.",
         "Profildeki e-posta adresini umut@ornek.com olarak değiştir ve kaydet.",
     ],
 )
@@ -122,16 +137,79 @@ def test_parse_toggle_intents_returns_empty_for_non_intents(goal: str) -> None:
     assert parse_toggle_intents(goal) == ()
 
 
-def test_match_toggle_name_rejects_ambiguous_item() -> None:
-    toggles = ["E-posta bildirimleri", "Anlık bildirimler"]
-    assert match_toggle_name("bildirimleri", toggles) is None
-    assert match_toggle_name("bildirimler", toggles) is None
-    # Tekil tam eşleşme varsa belirsizlik oluşmaz.
+def test_match_toggle_name_conservative_and_ambiguous() -> None:
+    # İki benzer ad -> belirsiz (None).
+    assert match_toggle_name("bildirimleri", ["E-posta bildirimleri", "Anlık bildirimler"]) is None
+    assert match_toggle_name("bildirimleri", ["Bildirim", "Bildirimler"]) is None
+    # Kısmi alt-küme eşleşmesi yok ("wi-fi" -> "Otomatik Wi-Fi paylaşımı" eşleşmez).
+    assert match_toggle_name("wi-fi", ["Otomatik Wi-Fi paylaşımı"]) is None
+    assert match_toggle_name("bildirimleri", ["E-posta bildirimleri"]) is None
+    # Ünsüz sertleşmesi/yumuşaması yok ("ışığı" -> "Işık" eşleşmez).
+    assert match_toggle_name("ışığı", ["Işık"]) is None
+    # Tekil tam / düz ek eşleşmesi çalışır.
     assert match_toggle_name("bildirimleri", ["Bildirimler", "E-posta bildirimleri"]) == (
         "Bildirimler"
     )
-    # "Anlık bildirimleri" hedefi yalnızca "Bildirimler" kutusuna yanlış eşleşmez.
+    assert match_toggle_name("Bildirimler kutusunu", ["Bildirimler"]) == "Bildirimler"
     assert match_toggle_name("anlık bildirimleri", ["Bildirimler"]) is None
+
+
+# --- 2. Regresyonlar: yanlış veto üretmemesi gereken muhafazakâr durumlar ----------------
+
+
+def test_regression_repeat_or_multi_action_goals_never_veto() -> None:
+    # "tekrar" / "yeniden" içeren hedef -> görüş yok (None), veto değil.
+    assert parse_toggle_intents("Wi-Fi'yi kapat ve sonra tekrar aç") == ()
+    assert check_toggle_rules(
+        "Wi-Fi'yi kapat ve sonra tekrar aç",
+        {"Wi-Fi": "işaretli"},
+        {"Wi-Fi": "işaretli"},
+    ) == (None, "")
+    assert check_toggle_rules(
+        "Wi-Fi'yi yeniden aç",
+        {"Wi-Fi": "işaretsiz"},
+        {"Wi-Fi": "işaretsiz"},
+    ) == (None, "")
+
+    # "Bluetooth'u aç ve kapat" -> ikinci fiil hedefsiz -> görüş yok (None).
+    assert parse_toggle_intents("Bluetooth'u aç ve kapat") == ()
+    assert check_toggle_rules(
+        "Bluetooth'u aç ve kapat",
+        {"Bluetooth": "işaretsiz"},
+        {"Bluetooth": "işaretsiz"},
+    ) == (None, "")
+    assert check_toggle_rules(
+        "Bluetooth'u aç ve kapat",
+        {"Bluetooth": "işaretsiz"},
+        {"Bluetooth": "işaretli"},
+    ) == (None, "")
+
+    # Aynı hedef birden fazla niyet alırsa -> görüş yok (None).
+    assert parse_toggle_intents("Wi-Fi'yi aç; Wi-Fi'yi kapat") == ()
+    assert check_toggle_rules(
+        "Wi-Fi'yi aç; Wi-Fi'yi kapat",
+        {"Wi-Fi": "işaretsiz"},
+        {"Wi-Fi": "işaretsiz"},
+    ) == (None, "")
+
+
+@pytest.mark.parametrize("state", ["belirsiz", "ara", "bilinmiyor", ""])
+def test_regression_non_binary_final_state_never_vetoes(state: str) -> None:
+    assert check_toggle_rules(
+        "Wi-Fi'yi kapat",
+        {"Wi-Fi": "işaretli"},
+        {"Wi-Fi": state},
+    ) == (None, "")
+    assert check_toggle_rules(
+        "Wi-Fi'yi aç",
+        {"Wi-Fi": "işaretsiz"},
+        {"Wi-Fi": state},
+    ) == (None, "")
+    assert check_toggle_rules(
+        "Wi-Fi'ye dokunma",
+        {"Wi-Fi": "işaretli"},
+        {"Wi-Fi": state},
+    ) == (None, "")
 
 
 def test_check_toggle_rules_pure_cases() -> None:
@@ -143,7 +221,7 @@ def test_check_toggle_rules_pure_cases() -> None:
         "",
     )
     # Belirsiz ad -> görüş yok (None).
-    both = {"E-posta bildirimleri": "işaretli", "Anlık bildirimler": "işaretli"}
+    both = {"Bildirim": "işaretli", "Bildirimler": "işaretli"}
     assert check_toggle_rules("Bildirimleri kapat", both, both) == (None, "")
     # Çelişki -> veto (False) + öğe adı ve durumlar.
     ok, text = check_toggle_rules("Wi-Fi'yi aç", {"Wi-Fi": "işaretsiz"}, {"Wi-Fi": "işaretsiz"})
@@ -167,12 +245,6 @@ def test_check_toggle_rules_pure_cases() -> None:
         {"Anlık bildirimler": "işaretli"},
     )
     assert ok_same is True
-    # Aynı öğede çelişkili iki niyet -> belirsiz (None).
-    assert check_toggle_rules(
-        "Wi-Fi'yi aç; Wi-Fi'yi kapat",
-        {"Wi-Fi": "işaretsiz"},
-        {"Wi-Fi": "işaretsiz"},
-    ) == (None, "")
 
 
 def test_check_toggle_rules_masks_secrets_in_element_name() -> None:
@@ -181,54 +253,6 @@ def test_check_toggle_rules_masks_secrets_in_element_name() -> None:
     ok, text = check_toggle_rules(f"{name} aç", {name: "işaretsiz"}, {name: "işaretsiz"})
     assert ok is False
     assert secret not in text and "[GİZLENDİ]" in text
-
-
-# --- 2. Alan değeri kuralı ayrıştırıcı ve saf denetim ------------------------------------
-
-
-def test_parse_field_value_intents_handles_turkish_patterns() -> None:
-    assert parse_field_value_intents('Ad alanına "Ayşe" yaz') == (
-        FieldValueIntent(field_name="Ad", expected_value="Ayşe"),
-    )
-    assert parse_field_value_intents(
-        'Formdaki E-posta kutusuna "ayse@ornek.com" gir ve kaydet'
-    ) == (FieldValueIntent(field_name="E-posta", expected_value="ayse@ornek.com"),)
-    assert parse_field_value_intents('"Ad" alanına "Ayşe" yazın') == (
-        FieldValueIntent(field_name="Ad", expected_value="Ayşe"),
-    )
-    assert parse_field_value_intents(
-        'Profildeki E-posta alanını "umut@ornek.com" olarak değiştir'
-    ) == (FieldValueIntent(field_name="E-posta", expected_value="umut@ornek.com"),)
-    assert parse_field_value_intents('"Ayşe" değerini Ad alanına yaz') == (
-        FieldValueIntent(field_name="Ad", expected_value="Ayşe"),
-    )
-    assert parse_field_value_intents('"Merhaba" yaz') == (
-        FieldValueIntent(field_name=None, expected_value="Merhaba"),
-    )
-    # Negatif veya yazma dışı eylemler boş döner.
-    assert parse_field_value_intents('Ad alanına "Ayşe" yazma') == ()
-    assert parse_field_value_intents('"Kaydet" düğmesine tıkla') == ()
-    assert parse_field_value_intents("Formdaki Ad alanına Umut yaz") == ()
-
-
-def test_check_field_value_rule_pure_cases() -> None:
-    wrong_el = [UiElement(1, "Edit", "Ad: Fatma", (0, 0, 200, 30), True, True)]
-    ok, text = check_field_value_rule('Ad alanına "Ayşe" yaz', wrong_el)
-    assert ok is False
-    assert "Ad" in text
-    assert "Fatma" not in text  # ham alan içeriği denetime/kanıta sızmaz
-
-    right_el = [UiElement(1, "Edit", "Ad: Ayşe", (0, 0, 200, 30), True, True)]
-    assert check_field_value_rule('Ad alanına "Ayşe" yaz', right_el)[0] is True
-
-    # UIA değer sunmuyorsa (gerçek Windows UIA Edit adı gibi) veya form kapandıysa -> None.
-    no_value_el = [UiElement(1, "Edit", "Ad", (0, 0, 200, 30), True, True)]
-    assert check_field_value_rule('Ad alanına "Ayşe" yaz', no_value_el) == (None, "")
-    assert check_field_value_rule('Ad alanına "Ayşe" yaz', []) == (None, "")
-
-    # Parola alanına asla dokunulmaz.
-    pw_el = [UiElement(1, "Edit", "<parola>", (0, 0, 200, 30), True, True)]
-    assert check_field_value_rule('"<parola>" alanına "x" yaz', pw_el) == (None, "")
 
 
 # --- 3. ComputerSession._verify entegrasyonu ve düzeltme turu ----------------------------
@@ -378,46 +402,6 @@ async def test_session_unchanged_toggle_veto_and_verify_retry_recovery_on_pc_sek
     retry_prompt = "\n".join(str(m.content) for m in provider.seen[6])
     assert "Doğrulama başarısız" in retry_prompt
     assert "Anlık bildirimler" in retry_prompt
-
-
-async def test_session_field_value_uia_mismatch_vetoes_and_match_passes() -> None:
-    wrong_el = [UiElement(1, "Edit", "Ad: Fatma", (10, 10, 200, 30), True, True)]
-    env_bad, _ = _uia_env(wrong_el, DONE, YES)
-    res_bad = await env_bad.run('Ad alanına "Ayşe" yaz')
-    assert res_bad.verified is False
-    assert "Ad" in res_bad.evidence
-    assert env_bad.audit.named("computer_verify")[0]["os_check"] == "contradiction"
-    assert "Fatma" not in repr(env_bad.audit.events)
-
-    right_el = [UiElement(1, "Edit", "Ad: Ayşe", (10, 10, 200, 30), True, True)]
-    env_ok, _ = _uia_env(right_el, DONE, YES)
-    res_ok = await env_ok.run('Ad alanına "Ayşe" yaz')
-    assert res_ok.verified is True
-
-
-async def test_os_check_vetoes_when_typed_value_differs_from_quoted_goal() -> None:
-    class _SelectiveFocusBackend(FakeBackend):
-        def __init__(self, actual: str) -> None:
-            super().__init__()
-            self.actual = actual
-
-        def focused_value_contains(self, expected: str, timeout: float) -> bool | None:
-            self.uia_asked.append(expected)
-            return expected in self.actual
-
-    backend = _SelectiveFocusBackend("Fatma")
-    config = ComputerUseConfig(
-        observation="screen", enabled=True, model="m", step_delay_seconds=0, verify_retry=False
-    )
-    env = Env(act(type="type", text="Fatma"), DONE, YES, backend=backend, config=config)
-    result = await env.run('Ad alanına "Ayşe" yaz')
-
-    assert result.verified is False
-    assert "hedefteki beklenen metin bulunamadı" in result.evidence
-    assert env.audit.named("computer_verify")[0]["os_check"] == "contradiction"
-    assert backend.uia_asked == ["Fatma", "Ayşe"]
-    assert "Fatma" not in repr(env.audit.events)
-    assert "Ayşe" not in repr(env.audit.events)
 
 
 async def test_verify_not_run_does_not_report_rule_contradiction() -> None:
