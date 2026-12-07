@@ -21,6 +21,11 @@ from PySide6.QtWidgets import QCheckBox, QLabel, QLineEdit, QPushButton, QVBoxLa
 from artemis.channels.desktop.form_kit import button_row, field, group, meta_label
 from artemis.channels.desktop.settings_io import _write_validated
 from artemis.channels.desktop.telegram_service import channel_blocker
+from artemis.channels.desktop.thread_shutdown import (
+    shared_budget,
+    shutdown_thread,
+    start_unparented,
+)
 from artemis.channels.telegram.api import (
     TOKEN_TARGET,
     TelegramClient,
@@ -128,7 +133,9 @@ class TelegramJob(QThread):
 
     note = Signal(str)
 
-    def __init__(self, job: Callable[[TelegramJob], object], parent: QWidget) -> None:
+    def __init__(
+        self, job: Callable[[TelegramJob], object], parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
         self._job = job
         self.result: object = None
@@ -271,7 +278,12 @@ class TelegramSection(QWidget):
 
     def _busy(self) -> bool:
         # isFinished(): bitiş sinyali işlenirken isRunning() hâlâ true olabilir.
-        return self._job is not None and not self._job.isFinished()
+        if self._job is None:
+            return False
+        try:
+            return not self._job.isFinished()
+        except RuntimeError:
+            return False
 
     def refresh(self) -> None:
         loaded = self._config()
@@ -321,12 +333,16 @@ class TelegramSection(QWidget):
         thread.finished.connect(self._job_finished)
         self._job = thread
         self._on_done = done
-        thread.start()
+        start_unparented(thread)
         self.refresh()
 
     def _job_finished(self) -> None:
+        sender = self.sender()
+        if sender is not None and self._job is not None and sender is not self._job:
+            return
         done, job = self._on_done, self._job
         self._on_done = None
+        self._job = None
         if done is not None and job is not None:
             done(job.result)
         self.refresh()
@@ -537,7 +553,15 @@ class TelegramSection(QWidget):
         self.changed.emit()
 
     def finish(self) -> None:
-        """Panel kapanırken eşleştirme/istek iş parçacığı bitmeden yıkılmasın."""
-        if self._job is not None and self._job.isRunning():
-            self._job.requestInterruption()
-            self._job.wait(15000)  # en çok bir kısa sorgu (2 sn) + istek zaman aşımı
+        """Panel kapanırken eşleştirme/istek iş parçacığını bütçe içinde durdurur veya ayırır."""
+        job = self._job
+        if job is None:
+            return
+        with shared_budget():
+            if shutdown_thread(
+                job,
+                ("note", self.message.setText),
+                ("finished", self._job_finished),
+            ):
+                self._job = None
+                self._on_done = None

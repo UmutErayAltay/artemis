@@ -177,3 +177,13 @@ def no_real_toast(request, monkeypatch):
     defaults = toast.show_toast.__kwdefaults__
     assert defaults is not None
     monkeypatch.setitem(defaults, "platform", "test")
+
+
+@pytest.fixture(autouse=True)
+def reset_telegram_startup_notice():
+    # Süreç-içi açılış bildirimi kaydı aynı (chat_id, api_base) kullanan testler arasında sızmasın.
+    from artemis.channels.telegram.channel import reset_startup_notice_state
+
+    reset_startup_notice_state()
+    yield
+    reset_startup_notice_state()

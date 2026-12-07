@@ -17,8 +17,12 @@ from pydantic import ValidationError
 
 from artemis.channels.voice import denoise, ema_pin, silero, stt_catalog
 from artemis.channels.voice.ema_addon import (
-    EMA_APPROX_SIZE_MB,
+    EMA_APPROX_DISK_MB,
+    EMA_APPROX_DOWNLOAD_MB,
     addon_matches_running_version,
+    compute_dir_size_bytes,
+    read_cached_ema_size,
+    write_cached_ema_size,
 )
 from artemis.channels.voice.piper_voices import (
     _PIPER_VOICE_RE as _PIPER_VOICE_RE,
@@ -108,20 +112,10 @@ def _sha256_file(path: Path) -> str:
     return hasher.hexdigest()
 
 
-def _dir_size_bytes(path: Path) -> int:
-    if path.is_file():
-        with contextlib.suppress(OSError):
-            return path.stat().st_size
-        return 0
-    if not path.is_dir():
-        return 0
-    total = 0
-    with contextlib.suppress(OSError):
-        for child in path.rglob("*"):
-            if child.is_file():
-                with contextlib.suppress(OSError):
-                    total += child.stat().st_size
-    return total
+def _dir_size_bytes(
+    path: Path, *, cancelled: Callable[[], bool] | None = None
+) -> int:
+    return compute_dir_size_bytes(path, cancelled=cancelled)
 
 
 def _safe_load_settings(config_path: Path, settings: Settings | None) -> Settings:
@@ -234,18 +228,21 @@ def _whisper_entries(
     whisper_installed: WhisperInstalledFn,
     hf_cache_roots: Sequence[Path],
     whisper_sha256: WhisperShaMap | None,
+    cancelled: Callable[[], bool] | None = None,
 ) -> list[VoiceModelEntry]:
     entries: list[VoiceModelEntry] = []
     active_stt = stt_catalog.choice_for_path(settings.voice.stt_model)
     active_game = stt_catalog.choice_for_path(settings.voice.game_mode_stt_model)
 
     for choice in stt_catalog.CATALOG:
+        if cancelled is not None and cancelled():
+            return entries
         installed = whisper_installed(choice.name)
         is_active = choice.name in (active_stt, active_game)
         expected_sha = whisper_sha256.get(choice.name) if whisper_sha256 else None
         if installed is not None:
             status, integrity, detail = _check_whisper_dir(installed, expected_sha)
-            size_bytes = _dir_size_bytes(installed)
+            size_bytes = _dir_size_bytes(installed, cancelled=cancelled)
             cache_root = _find_whisper_cache_root(installed, choice.name, hf_cache_roots)
             can_clean = cache_root is not None
             if is_active:
@@ -271,7 +268,7 @@ def _whisper_entries(
 
         broken = _broken_hf_cache_path(choice.name, hf_cache_roots)
         if broken is not None:
-            size_bytes = _dir_size_bytes(broken)
+            size_bytes = _dir_size_bytes(broken, cancelled=cancelled)
             entries.append(
                 VoiceModelEntry(
                     id=f"whisper:{choice.name}",
@@ -323,7 +320,7 @@ def _whisper_entries(
         seen_custom.add(resolved)
         if custom_path.is_dir():
             status, integrity, detail = _check_whisper_dir(custom_path)
-            size_bytes = _dir_size_bytes(custom_path)
+            size_bytes = _dir_size_bytes(custom_path, cancelled=cancelled)
             detail = f"Özel yol (silinmez) · {detail}"
         else:
             status = "missing"
@@ -726,7 +723,12 @@ def _dfn3_entry(settings: Settings, dfn3_dir: Path | None) -> VoiceModelEntry:
     )
 
 
-def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
+def _ema_entry(
+    settings: Settings,
+    ema_dir: Path | None,
+    *,
+    cancelled: Callable[[], bool] | None = None,
+) -> VoiceModelEntry:
     resolved_dir = ema_addon_dir() if ema_dir is None else Path(ema_dir)
     exe = ema_sidecar_executable(resolved_dir)
     active = settings.voice.tts_backend == "ema"
@@ -737,7 +739,13 @@ def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
         except OSError:
             exe_size = 0
         if exe_size > 0:
-            size_bytes = _dir_size_bytes(resolved_dir)
+            cached = read_cached_ema_size(resolved_dir)
+            if cached is not None:
+                size_bytes = cached
+            else:
+                size_bytes = _dir_size_bytes(resolved_dir, cancelled=cancelled)
+                if size_bytes > 0 and not (cancelled is not None and cancelled()):
+                    write_cached_ema_size(resolved_dir, size_bytes)
             # Envanter hafif kalır: ~300 MB eklenti ağacı burada özetlenmez;
             # gömülü özet varsa yalnız ağaç dışı sürüm işaretçisi denetlenir.
             pinned = bool(ema_pin.EMA_EXE_SHA256 or ema_pin.EMA_TREE_SHA256)
@@ -761,7 +769,11 @@ def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
                     detail=detail,
                     language="tr",
                 )
-            detail = "Etkin · Kurulu." if active else "Kurulu."
+            if size_bytes > 0:
+                size_text = format_size_bytes(size_bytes)
+                detail = f"Etkin · Kurulu ({size_text})." if active else f"Kurulu ({size_text})."
+            else:
+                detail = "Etkin · Kurulu." if active else "Kurulu."
             return VoiceModelEntry(
                 id=EMA_ENTRY_ID,
                 family="ema",
@@ -790,7 +802,7 @@ def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
             name="ema",
             label=EMA_ENTRY_LABEL,
             path=resolved_dir,
-            size_bytes=_dir_size_bytes(resolved_dir),
+            size_bytes=_dir_size_bytes(resolved_dir, cancelled=cancelled),
             status="corrupt",
             integrity="corrupt",
             bundled=False,
@@ -814,7 +826,10 @@ def _ema_entry(settings: Settings, ema_dir: Path | None) -> VoiceModelEntry:
         can_download=True,
         can_clean=False,
         active=active,
-        detail=f"Kurulu değil (~{EMA_APPROX_SIZE_MB} MB).",
+        detail=(
+            f"Kurulu değil (İndirme ~{EMA_APPROX_DOWNLOAD_MB} MB, "
+            f"diskte ~{EMA_APPROX_DISK_MB} MB)."
+        ),
         language="tr",
     )
 
@@ -831,14 +846,23 @@ def inventory_voice_models(
     dfn3_dir: Path | None = None,
     ema_dir: Path | None = None,
     hf_cache_roots: Sequence[Path] | None = None,
+    cancelled: Callable[[], bool] | None = None,
 ) -> list[VoiceModelEntry]:
     """Beş ses modeli ailesinin (Whisper, Piper, Silero VAD, DFN3, EMA) envanterini çıkarır."""
     loaded = _safe_load_settings(config_path, settings)
     cache_roots = tuple(hf_cache_roots) if hf_cache_roots is not None else _default_hf_cache_roots()
     entries: list[VoiceModelEntry] = []
+    if cancelled is not None and cancelled():
+        return entries
     entries.append(_silero_entry(loaded, silero_dir))
+    if cancelled is not None and cancelled():
+        return entries
     entries.append(_dfn3_entry(loaded, dfn3_dir))
-    entries.append(_ema_entry(loaded, ema_dir))
+    if cancelled is not None and cancelled():
+        return entries
+    entries.append(_ema_entry(loaded, ema_dir, cancelled=cancelled))
+    if cancelled is not None and cancelled():
+        return entries
     entries.extend(
         _piper_entries(
             config_path,
@@ -847,12 +871,15 @@ def inventory_voice_models(
             piper_pins=piper_pins,
         )
     )
+    if cancelled is not None and cancelled():
+        return entries
     entries.extend(
         _whisper_entries(
             loaded,
             whisper_installed=whisper_installed,
             hf_cache_roots=cache_roots,
             whisper_sha256=whisper_sha256,
+            cancelled=cancelled,
         )
     )
     return entries

@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import AsyncExitStack, contextmanager, suppress
 from typing import Protocol
 
 from artemis.brain.agent_loop import RunResult
@@ -72,6 +72,52 @@ from artemis.config.work_profile import (
 from artemis.tools.app_resolver import AliasStoreError, alias_store
 
 logger = logging.getLogger(__name__)
+
+VOICE_STAGE_ATTR = "_artemis_voice_stage"
+
+# Her ses başlatma/oturum aşaması için güvenli, sabit Türkçe hata nedenleri (ham istisna yok).
+VOICE_STAGE_MESSAGES: dict[str, str] = {
+    "denoiser": "gürültü engelleme başlatılamadı",
+    "microphone": "mikrofon açılamadı",
+    "sink": "hoparlör çıkışı açılamadı",
+    "stt_cloud": "bulut konuşma tanıma hazırlanamadı",
+    "stt_whisper": "konuşma tanıma modeli yüklenemedi",
+    "tts_ema": "EMA ses sentezi başlatılamadı",
+    "tts_piper": "Piper ses sentezi başlatılamadı",
+    "tts_edge": "Edge ses sentezi başlatılamadı",
+    "tts_cloud": "bulut ses sentezi başlatılamadı",
+    "live_transcript": "canlı yazı modeli yüklenemedi",
+    "wake": "uyandırma algılayıcı hazırlanamadı",
+    "vad": "ses algılayıcı (VAD) başlatılamadı",
+    "turn_detector": "konuşma sonu algılayıcı başlatılamadı",
+    "voice_session": "ses oturumu durdu",
+}
+
+
+def tag_voice_stage(error: BaseException, stage: str) -> BaseException:
+    """İstisnaya ilk başarısız ses aşaması kodunu ekler (üst katman üzerine yazmaz)."""
+    if not getattr(error, VOICE_STAGE_ATTR, None):
+        with suppress(AttributeError, TypeError):
+            setattr(error, VOICE_STAGE_ATTR, stage)
+    return error
+
+
+def voice_stage_of(error: BaseException) -> str | None:
+    """İstisnaya eklenmiş ses aşaması kodunu döndürür (yoksa None)."""
+    stage = getattr(error, VOICE_STAGE_ATTR, None)
+    return stage if isinstance(stage, str) and stage else None
+
+
+@contextmanager
+def _voice_stage(stage: str) -> Iterator[None]:
+    """Bu bloktan çıkan istisnayı ilgili ses aşamasıyla etiketler."""
+    try:
+        yield
+    except asyncio.CancelledError:
+        raise
+    except Exception as error:
+        tag_voice_stage(error, stage)
+        raise
 
 
 def alias_hotword_config(settings: Settings) -> VoiceConfig:
@@ -218,42 +264,45 @@ def _setup_game_mode(
             on_state("game:unavailable")
             return whisper, cloud_recognizer, None
         endpoint_id = settings.voice.stt_cloud_endpoint
-        active_cloud = cloud_recognizer or OpenAICompatibleTranscriber(
-            local_voice, endpoint_id, settings.endpoints[endpoint_id], runtime.audit,
-        )
+        with _voice_stage("stt_cloud"):
+            active_cloud = cloud_recognizer or OpenAICompatibleTranscriber(
+                local_voice, endpoint_id, settings.endpoints[endpoint_id], runtime.audit,
+            )
         cloud_name = settings.voice.stt_cloud_model.strip() or endpoint_id
         should_use_cloud: Callable[[], bool] | None = None
-        wake_cfg = VoiceConfig.model_validate({
-            **local_voice.model_dump(),
-            "stt_model": light_path,
-            "stt_device": "cpu",
-            "stt_compute_type": "int8",
-            "stt_hotwords": (local_voice.wake_word,),
-        })
-        light_rec: SwappableRecognizer = FasterWhisperRecognizer(wake_cfg)
-        wake_name = resolve_model_label(light_path, "small")
-        light_label = f"{wake_name} (CPU) + Bulut ({cloud_name})"
-        game = GameModeRecognizer(
-            whisper, light_rec, detector, on_state,
-            primary_label=primary_label, light_label=light_label,
-        )
-        if settings.voice.stt_mode != "hybrid":
-            should_use_cloud = lambda: (  # noqa: E731
-                game.in_game and not is_local_only_profile(_live_profile(runtime))
+        with _voice_stage("stt_whisper"):
+            wake_cfg = VoiceConfig.model_validate({
+                **local_voice.model_dump(),
+                "stt_model": light_path,
+                "stt_device": "cpu",
+                "stt_compute_type": "int8",
+                "stt_hotwords": (local_voice.wake_word,),
+            })
+            light_rec: SwappableRecognizer = FasterWhisperRecognizer(wake_cfg)
+            wake_name = resolve_model_label(light_path, "small")
+            light_label = f"{wake_name} (CPU) + Bulut ({cloud_name})"
+            game = GameModeRecognizer(
+                whisper, light_rec, detector, on_state,
+                primary_label=primary_label, light_label=light_label,
             )
-        game.start()
+            if settings.voice.stt_mode != "hybrid":
+                should_use_cloud = lambda: (  # noqa: E731
+                    game.in_game and not is_local_only_profile(_live_profile(runtime))
+                )
+            game.start()
         cleanup.callback(game.close)
         return game, active_cloud, should_use_cloud
     if light_path is None:
         # Hafif model yoksa büyük model GPU'da kalır; durum görünür olur.
         on_state("game:unavailable")
         return whisper, cloud_recognizer, None
-    light = FasterWhisperRecognizer(local_voice.model_copy(update={"stt_model": light_path}))
-    game = GameModeRecognizer(
-        whisper, light, detector, on_state,
-        primary_label=primary_label, light_label=resolve_model_label(light_path, "small"),
-    )
-    game.start()
+    with _voice_stage("stt_whisper"):
+        light = FasterWhisperRecognizer(local_voice.model_copy(update={"stt_model": light_path}))
+        game = GameModeRecognizer(
+            whisper, light, detector, on_state,
+            primary_label=primary_label, light_label=resolve_model_label(light_path, "small"),
+        )
+        game.start()
     # Kurulum yarıda kalırsa izleyici iş parçacığı da durur.
     cleanup.callback(game.close)
     return game, cloud_recognizer, None
@@ -288,47 +337,49 @@ def _wrap_audio_io(
     on_state: StateCallback,
     cleanup: AsyncExitStack,
 ) -> tuple[Microphone, AudioSink]:
-    if microphone is None:
-        microphone = SoundDeviceMicrophone(
-            voice,
-            device=voice.input_device,
-            capture_rate=MODEL_SR if denoiser is not None else None,
-        )
-    cleanup.push_async_callback(_close_optional, microphone)
-    echo_reference: EchoReference | None = None
-    if voice.echo_cancellation:
-        reference = EchoReference(MODEL_SR if denoiser is not None else voice.sample_rate)
-        echo_reference = reference
+    with _voice_stage("microphone"):
+        if microphone is None:
+            microphone = SoundDeviceMicrophone(
+                voice,
+                device=voice.input_device,
+                capture_rate=MODEL_SR if denoiser is not None else None,
+            )
+        cleanup.push_async_callback(_close_optional, microphone)
+        echo_reference: EchoReference | None = None
+        if voice.echo_cancellation:
+            reference = EchoReference(MODEL_SR if denoiser is not None else voice.sample_rate)
+            echo_reference = reference
 
-        def make_canceller(rate: int) -> EchoCanceller:
-            reference.retarget(rate)
-            return EchoCanceller(rate, reference, delay_ms=voice.echo_delay_ms)
+            def make_canceller(rate: int) -> EchoCanceller:
+                reference.retarget(rate)
+                return EchoCanceller(rate, reference, delay_ms=voice.echo_delay_ms)
 
-        echo_off_reported = False
+            echo_off_reported = False
 
-        def report_echo_state(state: str) -> None:
-            # Mikrofon sarmalayıcısı ve hoparlör beslemesi aynı arızayı ayrı ayrı görebilir
-            # (ör. livekit yok); kullanıcıya tek bildirim yeter.
-            nonlocal echo_off_reported
-            if state == "echo:off":
-                if echo_off_reported:
-                    return
-                echo_off_reported = True
-            on_state(state)
+            def report_echo_state(state: str) -> None:
+                # Mikrofon sarmalayıcısı ve hoparlör beslemesi aynı arızayı ayrı ayrı görebilir
+                # (ör. livekit yok); kullanıcıya tek bildirim yeter.
+                nonlocal echo_off_reported
+                if state == "echo:off":
+                    if echo_off_reported:
+                        return
+                    echo_off_reported = True
+                on_state(state)
 
-        microphone = EchoCancelledMicrophone(microphone, make_canceller, report_echo_state)
-    if denoiser is not None:
-        microphone = DenoisedMicrophone(
-            microphone, denoiser, on_state, raw_for_stt=not voice.noise_suppression_stt
-        )
-    if sink is None and echo_reference is None:
-        sink = SoundDeviceSink()
-    elif sink is None:
-        sink = SoundDeviceSink(
-            echo_reference=echo_reference,
-            on_echo_failure=lambda: report_echo_state("echo:off"),
-        )
-    cleanup.push_async_callback(_close_optional, sink)
+            microphone = EchoCancelledMicrophone(microphone, make_canceller, report_echo_state)
+        if denoiser is not None:
+            microphone = DenoisedMicrophone(
+                microphone, denoiser, on_state, raw_for_stt=not voice.noise_suppression_stt
+            )
+    with _voice_stage("sink"):
+        if sink is None and echo_reference is None:
+            sink = SoundDeviceSink()
+        elif sink is None:
+            sink = SoundDeviceSink(
+                echo_reference=echo_reference,
+                on_echo_failure=lambda: report_echo_state("echo:off"),
+            )
+        cleanup.push_async_callback(_close_optional, sink)
     return microphone, sink
 
 
@@ -339,12 +390,14 @@ async def _build_synthesizer(
     synthesizer: SpeechSynthesizer
     local_tts: PiperSynthesizer | None = None
     if settings.voice.tts_backend == "edge":
-        edge_tts = EdgeTTSynthesizer(settings.voice, runtime.audit)
+        with _voice_stage("tts_edge"):
+            edge_tts = EdgeTTSynthesizer(settings.voice, runtime.audit)
         cleanup.push_async_callback(_close_optional, edge_tts)
         # Gizli yanıtların buluta gitmemesi için piper_model varken yerel sentez hazırlanır.
         if settings.voice.piper_model:
-            local_tts = PiperSynthesizer(settings.voice)
-            await _prepare(local_tts)
+            with _voice_stage("tts_piper"):
+                local_tts = PiperSynthesizer(settings.voice)
+                await _prepare(local_tts)
             cleanup.push_async_callback(_close_optional, local_tts)
         # Yedek yalnız Piper modeli varken kurulur: `tts_local_fallback` varsayılan açıktır ve
         # model yokken Piper kurucusu çalışabilecek Edge sesini de kapatırdı.
@@ -353,44 +406,50 @@ async def _build_synthesizer(
         else:
             synthesizer = edge_tts
     elif settings.voice.tts_backend == "ema":
-        primary_tts = EmaSynthesizer(settings.voice)
+        with _voice_stage("tts_ema"):
+            primary_tts = EmaSynthesizer(settings.voice)
         has_piper_fallback = bool(settings.voice.tts_local_fallback and settings.voice.piper_model)
         try:
-            await _prepare(primary_tts)
+            with _voice_stage("tts_ema"):
+                await _prepare(primary_tts)
         except RuntimeError as error:
             # EMA kaldırıldı/bozuk: yedek Piper varsa ses tamamen kapanmaz (K9-7).
             if not has_piper_fallback:
                 raise
             logger.warning("EMA ses motoru hazırlanamadı, Piper'a geçiliyor: %s", error)
-            local_tts = PiperSynthesizer(settings.voice)
-            await _prepare(local_tts)
+            with _voice_stage("tts_piper"):
+                local_tts = PiperSynthesizer(settings.voice)
+                await _prepare(local_tts)
             cleanup.push_async_callback(_close_optional, local_tts)
             return local_tts, local_tts
         cleanup.push_async_callback(_close_optional, primary_tts)
         if has_piper_fallback:
-            local_tts = PiperSynthesizer(settings.voice)
-            await _prepare(local_tts)
+            with _voice_stage("tts_piper"):
+                local_tts = PiperSynthesizer(settings.voice)
+                await _prepare(local_tts)
             cleanup.push_async_callback(_close_optional, local_tts)
             synthesizer = FallbackSynthesizer(primary_tts, local_tts)
         else:
             synthesizer = primary_tts
     elif settings.voice.tts_backend == "cloud":
-        endpoint_id = settings.voice.tts_cloud_endpoint
-        saved = cloud_tts_model(settings)
-        cloud_tts = CloudSpeechSynthesizer(
-            settings.voice,
-            endpoint_id,
-            settings.endpoints[endpoint_id],
-            runtime.audit,
-            paid=None if saved is None else (
-                saved.input_per_million > 0 or saved.output_per_million > 0
-            ),
-        )
+        with _voice_stage("tts_cloud"):
+            endpoint_id = settings.voice.tts_cloud_endpoint
+            saved = cloud_tts_model(settings)
+            cloud_tts = CloudSpeechSynthesizer(
+                settings.voice,
+                endpoint_id,
+                settings.endpoints[endpoint_id],
+                runtime.audit,
+                paid=None if saved is None else (
+                    saved.input_per_million > 0 or saved.output_per_million > 0
+                ),
+            )
         cleanup.push_async_callback(_close_optional, cloud_tts)
         # Gizli yanıtların buluta gitmemesi için piper_model varken yerel sentez hazırlanır.
         if settings.voice.piper_model:
-            local_tts = PiperSynthesizer(settings.voice)
-            await _prepare(local_tts)
+            with _voice_stage("tts_piper"):
+                local_tts = PiperSynthesizer(settings.voice)
+                await _prepare(local_tts)
             cleanup.push_async_callback(_close_optional, local_tts)
         # Ücretsiz model süresi dolduğunda veya kota sınırında yerel Piper'a düşülür.
         if settings.voice.tts_local_fallback and local_tts is not None:
@@ -400,8 +459,9 @@ async def _build_synthesizer(
         else:
             synthesizer = cloud_tts
     else:
-        local_tts = PiperSynthesizer(settings.voice)
-        await _prepare(local_tts)
+        with _voice_stage("tts_piper"):
+            local_tts = PiperSynthesizer(settings.voice)
+            await _prepare(local_tts)
         cleanup.push_async_callback(_close_optional, local_tts)
         synthesizer = local_tts
     return synthesizer, local_tts
@@ -445,7 +505,8 @@ async def build_voice_controller(
     burada bağlanmaz; onay yalnız ``create_runtime``'a verilen ekran onayıdır.
     """
     settings = runtime.settings
-    denoiser = await _build_denoiser(settings.voice, on_state)
+    with _voice_stage("denoiser"):
+        denoiser = await _build_denoiser(settings.voice, on_state)
     # Gürültü engelleme açıksa mikrofon yerel 48 kHz yakalanır (modelin doğal hızı, >8 kHz bilgi
     # korunur); açılamazsa adaptör uyarıyla 16 kHz'e döner. Aşağı akış hep 16 kHz görür.
     async with AsyncExitStack() as cleanup:
@@ -454,28 +515,36 @@ async def build_voice_controller(
         )
         cloud_recognizer: OpenAICompatibleTranscriber | None = None
         if settings.voice.stt_mode == "hybrid":
-            endpoint_id = settings.voice.stt_cloud_endpoint
-            cloud_recognizer = OpenAICompatibleTranscriber(
-                alias_hotword_config(settings), endpoint_id,
-                settings.endpoints[endpoint_id], runtime.audit,
-            )
-        local_voice = alias_hotword_config(settings)
-        if cloud_recognizer is not None:
-            # Hybrid'de yerel tanıyıcı yalnız uyandırmaya karar verir; tam hotword listesi
-            # "Artemis tarayıcı" gibi kuyruk halüsinasyonu üretiyordu (ADR 0079 eki).
-            local_voice = VoiceConfig.model_validate(
-                {**local_voice.model_dump(), "stt_hotwords": (local_voice.wake_word,)}
-            )
-        whisper = FasterWhisperRecognizer(local_voice)
-        await _prepare(whisper)
+            with _voice_stage("stt_cloud"):
+                endpoint_id = settings.voice.stt_cloud_endpoint
+                cloud_recognizer = OpenAICompatibleTranscriber(
+                    alias_hotword_config(settings), endpoint_id,
+                    settings.endpoints[endpoint_id], runtime.audit,
+                )
+        with _voice_stage("stt_whisper"):
+            local_voice = alias_hotword_config(settings)
+            if cloud_recognizer is not None:
+                # Hybrid'de yerel tanıyıcı yalnız uyandırmaya karar verir; tam hotword listesi
+                # "Artemis tarayıcı" gibi kuyruk halüsinasyonu üretiyordu (ADR 0079 eki).
+                local_voice = VoiceConfig.model_validate(
+                    {**local_voice.model_dump(), "stt_hotwords": (local_voice.wake_word,)}
+                )
+            whisper = FasterWhisperRecognizer(local_voice)
+            await _prepare(whisper)
         recognizer, cloud_recognizer, should_use_cloud = _setup_game_mode(
             runtime, whisper, local_voice, cloud_recognizer, on_state, cleanup,
         )
         synthesizer, local_tts = await _build_synthesizer(runtime, cleanup)
-        live = await _build_live_transcriber(settings.voice, on_state)
-        wake_spotter = await build_wake_spotter(settings.voice, on_state)
+        with _voice_stage("live_transcript"):
+            live = await _build_live_transcriber(settings.voice, on_state)
+        with _voice_stage("wake"):
+            wake_spotter = await build_wake_spotter(settings.voice, on_state)
         if wake_spotter is not None:
             cleanup.callback(wake_spotter.close)
+        with _voice_stage("vad"):
+            vad = build_vad(settings.voice, on_state)
+        with _voice_stage("turn_detector"):
+            turn_detector = build_turn_detector(settings.voice, on_state)
         def capture_screen() -> bytes | None:
             live_settings = _live_settings(runtime)
             if not is_voice_screen_context_allowed(live_settings):
@@ -489,7 +558,7 @@ async def build_voice_controller(
             runtime.runner,
             settings.voice,
             microphone,
-            build_vad(settings.voice, on_state),
+            vad,
             recognizer,
             synthesizer,
             sink,
@@ -503,7 +572,7 @@ async def build_voice_controller(
             cloud_recognizer=cloud_recognizer,
             live_transcriber=live,
             on_live_text=lambda text: on_state("live:" + text[:200]),
-            turn_detector=build_turn_detector(settings.voice, on_state),
+            turn_detector=turn_detector,
             wake_spotter=wake_spotter,
             should_use_cloud=should_use_cloud,
             local_synthesizer=local_tts,

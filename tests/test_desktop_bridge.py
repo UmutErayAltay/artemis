@@ -29,6 +29,7 @@ from artemis.channels.desktop.bridge import (
     VoiceCommand,
 )
 from artemis.channels.runtime import AuditObserver, Runtime, create_runtime
+from artemis.channels.voice.contracts import VoiceConfigError
 from artemis.channels.voice.telemetry import VoiceTimingEvent
 from artemis.config.settings import ModelConfig, Settings, VoiceConfig
 from artemis.safety.audit import AuditLog
@@ -698,7 +699,7 @@ def test_voice_command_while_typed_request_is_busy_and_skips_runner(tmp_path):
 
 def test_voice_factory_config_error_shows_its_reason(tmp_path):
     async def paid_blocked(_runtime: Any, _run: Any, _on_state: Any) -> None:
-        raise ValueError("Ücretli ses modeli için tts_cloud_allow_paid açık olmalı")
+        raise VoiceConfigError("Ücretli ses modeli için tts_cloud_allow_paid açık olmalı")
 
     bridge = _fixture(tmp_path, [], voice_factory=paid_blocked)
     try:

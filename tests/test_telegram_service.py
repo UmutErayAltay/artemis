@@ -440,3 +440,59 @@ def test_app_sync_starts_stops_and_respects_demo_and_exit(harness: Harness) -> N
     finally:
         service.stop()
     assert service_threads() == []
+
+
+def test_startup_notice_sent_only_once_across_restarts(harness: Harness) -> None:
+    """Ayar kaydı/yeniden kurulumda Telegram açılış bildirimi süreç başına yalnız bir kez gider."""
+    path = write_config(harness)
+    statuses: list[str] = []
+    service = TelegramService(
+        statuses.append,
+        runtime_factory=runtime_factory(scripted(answer("x")), registry_with()),
+    )
+    try:
+        for run_index in range(3):
+            statuses.clear()
+            assert service.start(path) is True
+            assert wait_until(lambda: STATUS_RUNNING in statuses), (run_index, statuses)
+            service.stop()
+            assert not service.is_running
+    finally:
+        service.stop()
+    notices = [
+        body for body in sent_bodies(harness.fake) if "Komut yazabilirsiniz" in body.get("text", "")
+    ]
+    assert len(notices) == 1
+
+
+def test_startup_notice_retries_if_first_attempt_fails(harness: Harness) -> None:
+    """İlk açılışta bildirim gönderilemezse sonraki başarılı açılışta bir kez gönderilir."""
+    path = write_config(harness)
+    statuses: list[str] = []
+    service = TelegramService(
+        statuses.append,
+        runtime_factory=runtime_factory(scripted(answer("x")), registry_with()),
+    )
+    try:
+        harness.fake.fail("sendMessage", status=500, once=True)
+        assert service.start(path) is True
+        assert wait_until(lambda: not service.is_running)
+
+        statuses.clear()
+        assert service.start(path) is True
+        assert wait_until(lambda: STATUS_RUNNING in statuses), statuses
+        service.stop()
+
+        statuses.clear()
+        assert service.start(path) is True
+        assert wait_until(lambda: STATUS_RUNNING in statuses), statuses
+        service.stop()
+    finally:
+        service.stop()
+    # İlk deneme HTTP 500 ile düştü, ikincisi başarılı oldu, üçüncüde tekrar gönderilmedi.
+    notices = [
+        body for body in sent_bodies(harness.fake) if "Komut yazabilirsiniz" in body.get("text", "")
+    ]
+    assert len(notices) == 2
+    out_events = [e for e in harness.audit_events() if e.get("event") == "telegram_out"]
+    assert [e.get("ok") for e in out_events] == [False, True]

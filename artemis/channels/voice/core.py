@@ -259,6 +259,12 @@ class VoiceController(LiveStepsMixin):
                         self._active.cancel()
                         self._barge_cancelled = True
                     break
+                except Exception as error:
+                    stage_attr = "_artemis_voice_stage"
+                    if not getattr(error, stage_attr, None):
+                        with suppress(AttributeError, TypeError):
+                            setattr(error, stage_attr, "microphone")
+                    raise
                 drops = int(getattr(self.microphone, "dropped_frames", 0))
                 if drops > self._seen_drops:
                     self.on_transcript(

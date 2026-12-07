@@ -105,8 +105,10 @@ from artemis.channels.desktop.themes import DEFAULT_THEME, THEMES
 from artemis.channels.desktop.thread_shutdown import (
     DETACHED,
     interrupt_threads,
+    is_thread_running,
     shared_budget,
     shutdown_thread,
+    start_unparented,
 )
 from artemis.channels.desktop.triggers_section import TriggersSection
 from artemis.channels.desktop.tts_cloud_box import TtsCloudBox
@@ -789,6 +791,9 @@ class SettingsPanel(QWidget):
     def _cloud_models_done(self, message: str, models: list[str]) -> None:
         voice_settings_section.cloud_models_done(self, message, models)
 
+    def _cloud_fetch_finished(self) -> None:
+        voice_settings_section.cloud_fetch_finished(self)
+
     def _load_cloud_servers(self) -> None:
         voice_settings_section.load_cloud_servers(self)
 
@@ -826,6 +831,9 @@ class SettingsPanel(QWidget):
 
     def _gpu_probe_done(self, gpu_mb: object) -> None:
         voice_settings_section.gpu_probe_done(self, gpu_mb)
+
+    def _gpu_probe_finished(self) -> None:
+        voice_settings_section.gpu_probe_finished(self)
 
     def _device_scan_done(self, snapshot: object) -> None:
         voice_settings_section.device_scan_done(self, snapshot)
@@ -1088,7 +1096,7 @@ class SettingsPanel(QWidget):
             self.run_github_sync(auto=True)
 
     def run_github_sync(self, *, auto: bool) -> None:
-        if self.github is not None and self.github.isRunning():
+        if is_thread_running(self.github):
             return
         owner = self.github_owner.text().strip()
         folder = self.repos_dir.text().strip()
@@ -1103,9 +1111,12 @@ class SettingsPanel(QWidget):
         self.github_button.setEnabled(False)
         self.github_list.clear()
         self.github_status.setText(t("{owner} repoları eşitleniyor…").format(owner=owner))
-        thread.start()
+        start_unparented(thread)
 
     def _github_finished(self) -> None:
+        sender = self.sender()
+        if sender is None or sender is self.github:
+            self.github = None
         self.github_button.setEnabled(not self._demo)
 
     def _github_failed(self, message: str) -> None:
@@ -1148,12 +1159,17 @@ class SettingsPanel(QWidget):
     def _on_voice_models_changed(self, _entries: object = None) -> None:
         voice_settings_section.sync_voice_models_from_manager(self)
 
-    def finish_inventory(self) -> None:
-        # Önce hepsine kesme istenir, sonra tek toplam bütçeyle beklenir (kapanış GUI'yi dondurmaz).
+    def interrupt_background_threads(self) -> None:
+        """Pencere kapanışı başlarken tüm arka plan QThread'lere hemen kesme ister."""
+        self.voice_model_manager.request_cancel()
         interrupt_threads(
             self.github, self._cloud_fetch, self.stt_download_thread, self.gpu_probe,
-            self.tts_preview_thread,
+            self.tts_preview_thread, self.voice_model_manager._thread, self.telegram._job,
         )
+
+    def finish_inventory(self) -> None:
+        # Önce hepsine kesme istenir, sonra tek toplam bütçeyle beklenir (kapanış GUI'yi dondurmaz).
+        self.interrupt_background_threads()
         with shared_budget():
             if shutdown_thread(
                 self.github,
@@ -1163,7 +1179,11 @@ class SettingsPanel(QWidget):
             ):
                 self.github = None
             # Model listesi isteği (en çok 5 sn zaman aşımı) çalışırken panel yıkılmasın.
-            if shutdown_thread(self._cloud_fetch, ("done", self._cloud_models_done)):
+            if shutdown_thread(
+                self._cloud_fetch,
+                ("done", self._cloud_models_done),
+                ("finished", self._cloud_fetch_finished),
+            ):
                 self._cloud_fetch = None
             if shutdown_thread(
                 self.stt_download_thread,
@@ -1173,8 +1193,11 @@ class SettingsPanel(QWidget):
             ):
                 self.stt_download_thread = None
             if shutdown_thread(
-                self.gpu_probe, ("done", self._gpu_probe_done), ("scanned", self._stt_scan_done),
+                self.gpu_probe,
+                ("done", self._gpu_probe_done),
+                ("scanned", self._stt_scan_done),
                 ("devices", self._device_scan_done),
+                ("finished", self._gpu_probe_finished),
             ):
                 self.gpu_probe = None
             if shutdown_thread(

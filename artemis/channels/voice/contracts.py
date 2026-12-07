@@ -15,6 +15,10 @@ from artemis.config.settings import VoiceConfig
 logger = logging.getLogger("artemis.channels.voice.core")
 
 
+class VoiceConfigError(ValueError):
+    """Artemis'in kendi ses ayar doğrulamasından çıkan, kullanıcıya doğrudan gösterilecek hata."""
+
+
 @dataclass(frozen=True)
 class AudioFrame:
     pcm: bytes = field(repr=False)

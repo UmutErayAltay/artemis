@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from artemis.channels.autostart import Autostart
-from artemis.channels.desktop import gui_gc, hotkey_manager, pet_sprite, themes
+from artemis.channels.desktop import gui_gc, hotkey_manager, pet_sprite, themes, thread_shutdown
 from artemis.channels.desktop.approval_dialog import ApprovalDialog
 from artemis.channels.desktop.automation_panel import AutomationPanel
 from artemis.channels.desktop.bridge import (
@@ -62,6 +62,7 @@ from artemis.channels.desktop.chat_widgets import (
     welcome_suggestions,
 )
 from artemis.channels.desktop.connect_wizard import maybe_connect
+from artemis.channels.desktop.crash_log import install_crash_diagnostics
 from artemis.channels.desktop.data_panel import DataPanel
 from artemis.channels.desktop.dictation_history import (
     DictationHistory,
@@ -1104,6 +1105,7 @@ class DesktopWindow(QMainWindow):
         self._exiting = True
         if self._approval_dialog is not None:
             self._approval_dialog.reject()
+        self.settings_panel.interrupt_background_threads()
         self.bridge.shutdown()
         self._set_status(t("Temizleniyor…"), "running")
         self._set_controls()
@@ -1138,6 +1140,7 @@ def build_window(
     current = app if app is not None else QApplication.instance()
     if isinstance(current, QApplication):
         gui_gc.install(current)  # betikler/testler run_desktop'suz de buradan geçer
+        thread_shutdown.install_exit_hooks(current)
     return DesktopWindow(config_path, demo=demo, voice=voice, app=app)
 
 
@@ -1153,6 +1156,13 @@ def _instance_key(config_path: Path) -> Path:
         return config_path.resolve()
 
 
+def _crash_log_dir(config_path: Path) -> Path:
+    try:
+        return load_settings(config_path).state_dir
+    except (OSError, ValueError, ValidationError, yaml.YAMLError):
+        return config_path.resolve().parent / "state"
+
+
 def app_icon() -> QIcon:
     """Paketle gelen çok boyutlu simge; tepsi ve tüm pencereler aynı dosyayı kullanır."""
     return QIcon(str(Path(__file__).with_name("artemis.ico")))
@@ -1161,10 +1171,13 @@ def app_icon() -> QIcon:
 def run_desktop(
     config_path: Path, *, demo: bool = False, voice: bool = False, background: bool = False
 ) -> int:
+    if not demo:
+        install_crash_diagnostics(_crash_log_dir(config_path))
     set_app_user_model_id()
     current = QApplication.instance()
     app = current if isinstance(current, QApplication) else QApplication([])
     gui_gc.install(app)
+    thread_shutdown.install_exit_hooks(app)
     server: InstanceServer | None = None
     if not demo:
         # ADR 0030: aynı durum dizininde ikinci örnek açılmaz; var olanın paneli öne gelir.
