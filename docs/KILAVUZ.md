@@ -157,9 +157,9 @@ uygulamayı kapatır. Tepsi yoksa pencere kapanışı temiz çıkış başlatır
 içindedir: başlıktaki **Ses** düğmesi mikrofonu açar, `--ses` ile panel ses açık
 başlar (aşağıdaki ses modu bölümü).
 **Ayarlar** sekmesinde model, mikrofon ve izinli uygulama listesi bulunur. Uygulama
-eklemek için `.exe` dosyasını seçip **Uygula**'ya basın. Model başlığında gerçek
+eklemek için `.exe` dosyasını seçip **Kaydet**'e basın. Model başlığında gerçek
 model adı gösterilir. Mikrofonun farklı sürücü kopyaları tek seçenek altında
-toplanır; sanal girişler ayrıca açılabilir. Uygula yeni sohbet başlatır.
+toplanır; sanal girişler ayrıca açılabilir. Kaydet yeni sohbet başlatır.
 Not Defteri'ne metin yazma, çalışma klasöründe metin dosyası oluşturup Not Defteri
 ile açma yoluyla yapılır. Açma başarısı görünür pencereyle doğrulanır.
 Uygulama seçmek istemiyorsanız **Bütün kurulu uygulamalara erişim** seçeneği

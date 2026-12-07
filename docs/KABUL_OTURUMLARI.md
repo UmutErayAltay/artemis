@@ -41,7 +41,7 @@ Oturum boyutları (tahmini süre, kaynakta yoktur):
 - Sonuçları kaynak dosyalara bu listedeki satır numaralarıyla senkronlayacağım; bu dosya kaynakları değiştirmez.
 - `(betik + tık)`: betik ya da kaynakta belgelenmiş arka uç kanıtı zaten var; sen yalnız son tıklamayı ve görünen sonucu yaparsın.
 - `(yalnız betik)`: tıklama gerekmez, komut koşulur.
-- Etiket farkları: ayar sayfasındaki düğme artık **Kaydet** (`artemis/channels/desktop/settings_pages.py:129`); metinde "Uygula" geçen maddeleri "Kaydet" diye oku. Beceri panelinde "Klasörü aç" yerine **Klasörü göster** var (`artemis/channels/desktop/skills_section.py:96`).
+- Güncel arayüz etiketleri: ayar sayfasındaki düğme **Kaydet** (`artemis/channels/desktop/settings_pages.py:105`), beceri panelindeki düğme **Klasörü göster** (`artemis/channels/desktop/skills_section.py:97`); Veri panelindeki saklama süresi düğmesi **Uygula** olarak kalır (`artemis/channels/desktop/data_panel.py:143`).
 - Güvenlik (kaynaklı kurallar): kapatma ve uyku denemesinden önce açık işleri kaydet (`W:11-13`, `F:11-12`, `W:72`). Onay pencerelerine sen tıklarsın. Sır ekrana, dosyaya ya da rapora yazılmaz. Ücretli model yalnız açık izinle çağrılır (`W:11-13`). Gönderilen Telegram ya da yazım girdisi geri alınamaz; zararsız hedef kullan (`W:189-190`).
 
 ---
@@ -96,7 +96,7 @@ Oturum boyutları (tahmini süre, kaynakta yoktur):
 ## Oturum 2 · Telegram (13 satır, ~45 dk)
 
 Önkoşul:
-- Ayarlar > Telegram'da `accept_voice`, `accept_photo`, `accept_files` kutuları açık; uygula/kaydet sonrası Telegram kanalı yeniden başlatıldı (`Y:156`).
+- Ayarlar > Telegram'da `accept_voice`, `accept_photo`, `accept_files` kutuları açık; Kaydet sonrası Telegram kanalı yeniden başlatıldı (`Y:156`).
 - Ses için yerel Whisper ya da bulut STT hazır (`Y:156`).
 - `perception.allow_cloud_screen` durumu bilinmeli (`Y:164`).
 - Telegram'dan özel, iletilmemiş sohbetle yaz.
@@ -185,12 +185,12 @@ Oturum boyutları (tahmini süre, kaynakta yoktur):
 - [ ] Artemis kapalıyken zamanlı saat geçer, sonra açılır → grace süresi içindeyse bildirim gelir, dışındaysa gelmez ve rutin çalışmaz. `Y:69` — 2026-11-20 betik (offscreen, sahte saat/bildirim): süre içi/dışı geçti; 'Artemis kapalıyken' kısmı enjekte saatle benzetildi. Kutu, gerçek ekran/insan adımı tamamlanana dek açık.
 
 ### Beceri paneli (Y:93–100)
-- [x] "Klasörü göster" (kaynakta "Klasörü aç") → `state_dir\beceriler\` açılır; içinde `ornek-gunluk-ozet.md` var. `Y:94` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`).
+- [x] "Klasörü göster" → `state_dir\beceriler\` açılır; içinde `ornek-gunluk-ozet.md` var. `Y:94` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`).
 - [x] Not Defteri ile `haftalik-rapor.md` yaz (UTF-8; `name:` ve `description:` başlığı) → "Yenile": panelde görünür. `Y:95` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`). (dosya Not Defteri yerine betikle UTF-8 yazıldı)
-- [x] Kutuyu kapatıp Uygula (kaydet) → sohbette `skill_read` yok; "haftalık rapor" isteği beceri kullanmaz. `Y:100` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`). (sohbet tarafı sahte sağlayıcıyla)
+- [x] Kutuyu kapatıp Kaydet → sohbette `skill_read` yok; "haftalık rapor" isteği beceri kullanmaz. `Y:100` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`). (sohbet tarafı sahte sağlayıcıyla)
 
 ### Tetikleyici paneli (Y:106–115)
-- [x] "Tetikleyici ekle": klasör seç (İndirilenler), ad otomatik gelir, PDF, Ekle → liste güncellenir; kutu kapalıysa açıldığı yazar; zamanlı işler kapalıysa "Zamanlı işleri aç" düğmesi kutuyu işaretler ve Uygula'ya kadar dosyaya yazılmaz. `Y:106` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`).
+- [x] "Tetikleyici ekle": klasör seç (İndirilenler), ad otomatik gelir, PDF, Ekle → liste güncellenir; kutu kapalıysa açıldığı yazar; zamanlı işler kapalıysa "Zamanlı işleri aç" düğmesi kutuyu işaretler ve Kaydet'e kadar dosyaya yazılmaz. `Y:106` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`).
 - [ ] "Düzenle" ile bildirim metni değişir; "Sil" (onay sorar) tetikleyiciyi kaldırır; olmayan klasör, aynı ad ve 10'dan fazla tetikleyici düz Türkçe hatayla reddedilir. `Y:107` — 2026-11-20 betik (offscreen): düzenleme, hatalar ve 10 sınırı geçti; "Sil" onayı insan adımı. Gerçek ekranda da geçti; "Sil" onayı açık.
 - [ ] Tarayıcıdan PDF indir → bir dakika içinde (poll_seconds) tek bildirim "Tetikleyici · indirilenler / Yeni dosya geldi: ..."; panelde "Yaz" düğmesi var. `Y:109` — 2026-11-20 betik (offscreen, sahte saat/bildirim): tek bildirim ve 'Yaz' çubuğu geçti; tarayıcı indirmesi yerine dosya bırakıldı. Kutu, gerçek ekran/insan adımı tamamlanana dek açık.
 - [ ] "Yaz"a bas → istem sohbet kutusuna dolar, GÖNDERİLMEZ; Enter'a basana dek hiçbir şey çalışmaz. `Y:110` — 2026-11-20 betik (offscreen, sahte saat/bildirim): istem kutuya doldu, gönderilmedi (istek sayısı 0). Kutu, gerçek ekran/insan adımı tamamlanana dek açık.
@@ -214,7 +214,7 @@ Oturum boyutları (tahmini süre, kaynakta yoktur):
 - [ ] Geçmiş silme sonrası sohbet ekranı da temizlenir. `R:72` — 2026-11-20 betik: onay penceresi açıldı (varsayılan Hayır); silmeyi onaylamak insan adımı.
 - [x] Kilitli depoda ilgili düğmelerin pasifliği doğru. `R:73` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`).
 - [x] Bağlama sihirbazı kullanıcının temasıyla açılır (açık/koyu; tema önceden sınanmadı). `R:26` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`).
-- [x] Panelde ayar değiştir → Uygula (kaynakta bu etiket; bugün Kaydet) → değişiklik gerçekten etkin (2026-10-23, PR #2). `W:118` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`).
+- [x] Panelde ayar değiştir → Kaydet → değişiklik gerçekten etkin (2026-10-23, PR #2). `W:118` — 2026-11-20 betik (`scripts/kabul_masaustu.py --offscreen`): geçti; gerçek ekranda da geçti (2026-11-20, `scripts/kabul_masaustu.py`).
 - [ ] Kod ajanı kilidi (betik + tık): proje işi çalışırken Görev Yöneticisi'nden Artemis'i öldür, yeniden aç → iş "kesildi", depo kilitli; Projeler → "Kilidi bırak" onay sorar, kilidi kaldırır, yeni iş başlar; ajan süreci kalmaz. (Betik geçti: `R:57`.) `W:176`
 
 ### Bildirim ve kapanış (F6/F7)
@@ -335,8 +335,8 @@ Kaynak: Karne 9 (2026-12-02). Bu maddeler otomatik testte geçti, gerçek Window
 ### Düzeltilmesi gereken ifadeler (madde kalır)
 
 - `W:120` "end_silence 1000 ms (aed2e92)" beklentisi eskiydi; `WINDOWS_CHECKLIST.md` güncel varsayılan olan `voice.end_silence_ms = 600` ms (`artemis/config/settings.py:115`, `config/config.example.yaml:73`) ile güncellendi. `W:119` maddesi elle deneme için kalır.
-- "Uygula" etiketi: ayar sayfasında düğme **Kaydet** (`artemis/channels/desktop/settings_pages.py:129`, commit `66be752`). "Uygula" hâlâ bazı panellerde var (`artemis/channels/desktop/data_panel.py:143`). `Y:40, 41, 81, 85, 100, 106, 118, 136, 152` ve `W:118, 161` satırları bu etiketi kullanır; maddeler kalır.
-- `Y:94` "Klasörü aç": beceri panelinde buton **Klasörü göster** (`artemis/channels/desktop/skills_section.py:96`). Madde kalır.
+- "Uygula" etiketi: ayar sayfasında düğme **Kaydet** (`artemis/channels/desktop/settings_pages.py:105`, commit `66be752`); `WINDOWS_CHECKLIST.md`, `YENI_OZELLIKLER_KABUL.md` ve `KILAVUZ.md` güncellendi. "Uygula" etiketi yalnız Veri panelindeki saklama süresi düğmesinde sürer (`artemis/channels/desktop/data_panel.py:143`).
+- `Y:94` "Klasörü aç": beceri panelinde düğme **Klasörü göster** (`artemis/channels/desktop/skills_section.py:97`); `YENI_OZELLIKLER_KABUL.md` güncellendi.
 - `F:92` (#2) "Read-Host" notu eski: 2026-10-19'da kaldırıldı. Madde (kaçan hatırlatma) kalır.
 
 ### Kısmen geçti, kutu hâlâ açık (betik geçti, arayüz kalan)

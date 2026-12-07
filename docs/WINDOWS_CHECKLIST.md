@@ -118,7 +118,7 @@ koşmak içindir; araçlar main'de.
 
 ## B. Önceki oturumlardan kalanlar
 
-- [x] Panelde ayar değiştir → "Uygula" → değişiklik gerçekten etkin (2026-10-23, PR #2). *(2026-11-20 geçti: `scripts/kabul_masaustu.py`, offscreen ve gerçek ekran; bkz. [KABUL_OTURUMLARI.md](KABUL_OTURUMLARI.md))*
+- [x] Panelde ayar değiştir → "Kaydet" → değişiklik gerçekten etkin (2026-10-23, PR #2). *(2026-11-20 geçti: `scripts/kabul_masaustu.py`, offscreen ve gerçek ekran; bkz. [KABUL_OTURUMLARI.md](KABUL_OTURUMLARI.md))*
 - [ ] Gerçek mikrofonla ses aç/kapa, Ctrl+Space, "Dinliyorum" çıtırtısı ve
   `voice.end_silence_ms` (kod varsayılanı 600 ms, aralık 100–3000 ms: `artemis/config/settings.py:115`,
   `config/config.example.yaml:73`; kullanım `artemis/channels/voice/contracts.py:102`) elle denenmedi.
@@ -162,7 +162,7 @@ bekliyor. Etkili adımlarda (mesaj, kapatma) yalnız zararsız hedef kullanın.
   kapat"), onaylamadan masaüstünden tepsi → Çık. Uygulama ~5 sn içinde kapanıyor; Telegram'daki
   onay mesajı "Kanal kapanıyor, reddedildi" oluyor; işlem yapılmıyor. *(2026-11-04 geçti, Umut,
   `52d793b`, audit `edbc01`: onay reddedildi, `stop=cancelled`; bkz. [RELIABILITY_STATUS.md](RELIABILITY_STATUS.md))*
-- [x] **Telegram politika eşitlemesi:** Ayarlar'da tüm uygulama erişimini kapat → Uygula.
+- [x] **Telegram politika eşitlemesi:** Ayarlar'da tüm uygulama erişimini kapat → Kaydet.
   Telegram'dan izin listesinde olmayan bir uygulamayı açtır → reddediliyor. *(2026-11-04 geçti,
   Umut, `52d793b`, audit `ee6a1f`: araç çağrılmadı; bkz. [RELIABILITY_STATUS.md](RELIABILITY_STATUS.md))*
 - [x] **Telegram durum satırı:** Telegram'dan "kilitle" ya da bilgisayar kullanımı görevi →
