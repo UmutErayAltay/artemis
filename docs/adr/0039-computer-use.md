@@ -207,23 +207,24 @@ yalnızca modele metin olarak gidiyordu. Yeni ekran görüntüsü veya model ça
 gözlemlenen UIA onay kutusu/anahtar olgularına dayanan muhafazakâr, deterministik bir veto eklendi
 (`artemis/computer/verify_rules.py`, Windows içe aktarımı yok):
 
-1. **Onay kutusu/anahtar kuralı (`check_toggle_rules`).** Hedef cümleciklere bölünür; açık
-   aç/kapa/dokunma niyetleri Türkçe harf uyumlu (`İ`/`I`), kesme eki ve kısa bir düz durum eki
-   listesiyle (ünsüz yumuşaması/sertleşmesi ve kısmi alt-küme eşleşmesi olmadan) tam olarak tek
-   bir `_toggles_first` / `_toggles_last` adına bağlanır. Son UIA durumu kesin olarak `"işaretli"`
-   veya `"işaretsiz"` ise ve niyetle çelişiyorsa (ör. açık istenen öğe işaretsizse ya da "dokunma"
-   denen öğenin durumu değiştiyse) doğrulama veto edilir. Öğe adları `mask_screen_secrets` ile
-   temizlenir.
+1. **Dar şablonlu onay kutusu/anahtar kuralı (`check_toggle_rules`).** Açık uçlu cümlecik
+   ayrıştırması yerine kural yalnızca tüm hedef (baştaki/sondaki `"lütfen"` ve sondaki `.`/`!`
+   temizlendikten sonra) tekil `<1-4 sözcüklük ad> <aç|kapat|etkinleştir|devre dışı bırak|işaretle|işaretini kaldır>`
+   kalıbına tam uyuyorsa devreye girer; çok adımlı, koşullu, seçenekli, olumsuz veya `"dokunma"`
+   hedeflerinde görüş bildirmez (`None`). Türkçe harf uyumlu (`İ`/`I`) kesme ve düz durum eki
+   soyma yalnızca hedef tarafında yapılır (UIA aday adından ek soyulmaz) ve yalnızca doğrulama
+   anındaki gözlemde (`toggle_states(elements)`) tekil eşleşen öğenin kesin `"işaretli"` veya
+   `"işaretsiz"` durumu niyetle çelişiyorsa veto edilir (`mask_screen_secrets` ile).
 2. **Yalnız veto ve şüphede görüşsüzlük.** Kural başarısız doğrulamayı asla başarıya çevirmez;
-   yanlış vetoyu önlemek için kanıt eksik/belirsizse, son durum `"belirsiz"`/`"ara"`/bilinmeyense,
-   hedefte `"tekrar"`/`"yeniden"` geçiyorsa, herhangi bir onay kutusu fiili tekil hedef
-   üretemediyse, aynı öğe birden fazla niyet aldıysa ya da doğrulama hiç çalışamadıysa
-   (`VERIFY_NOT_RUN`) `None` döner. Veto metni `computer_verify` denetiminde
-   `os_check: "contradiction"` olarak kaydedilir ve açıkken tek düzeltme turuna
-   (`_open_verify_retry`) somut gerekçe olarak verilir.
+   kalıp dışı hedeflerde, doğrulama anında UIA onay kutusu verisi yoksa (önceki pencerelerden
+   kalan kayıtlar kullanılmaz), eşleşme belirsizse, son durum `"belirsiz"`/`"ara"`/bilinmeyense
+   ya da doğrulama hiç çalışamadıysa (`VERIFY_NOT_RUN`) `None` döner. Veto metni
+   `computer_verify` denetiminde `os_check: "contradiction"` olarak kaydedilir ve açıkken tek
+   düzeltme turuna (`_open_verify_retry`) somut gerekçe olarak verilir.
 3. **Alan değeri kuralı eklenmedi.** UIA `Edit` öğesi adı bir etikettir, `ValuePattern` değeri
    değildir; yazılan metin doğrulaması mevcut `_os_check` (`ADR 0070`) yolunda bırakıldı.
-4. **Bilinen kalan risk.** Ekranda tam olarak `"Chrome"` adında bir onay kutusu/anahtar varken
-   kullanıcı `"Chrome'u aç"` derse kural bunu onay kutusu niyeti olarak eşleştirebilir; genel
-   fiillerde dosya/klasör/sekme/uygulama/pencere gibi bilinen nesneler elenir, özel uygulama
-   adlarıyla tam ad çakışması kabul edilen kalan risktir.
+4. **Bilinen kalan risk.** Doğrulama anındaki ekranda tam olarak `"Chrome"` adında bir onay
+   kutusu/anahtar varken kullanıcı `"Chrome'u aç"` derse kural bunu onay kutusu niyeti olarak
+   eşleştirebilir; genel fiillerde dosya/klasör/sekme/uygulama/pencere/uyarı gibi bilinen
+   nesneler elenir ve önceki pencerelerden kalan kayıtlar kullanılmaz, özel uygulama adlarıyla
+   aynı ekranda tam ad çakışması kabul edilen kalan risktir.
