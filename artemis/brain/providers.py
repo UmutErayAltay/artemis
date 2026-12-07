@@ -26,6 +26,7 @@ from artemis.brain.errors import (
     MediaRejectedError,
     RateLimitedError,
     RetryableProviderError,
+    context_window_exceeded_error,
 )
 from artemis.brain.errors import (
     ProviderError as ProviderError,
@@ -355,17 +356,45 @@ def _classify_media_rejection(
     return None
 
 
-def _ollama_image_rejection(response: httpx.Response) -> Literal["image"] | None:
-    """Ollama 0.40+ metin modeline görüntü gelince 500 döner. Ham gövde isteği yansıtabilir:
-    yalnız ayrıştırılmış `error` alanında tam ifade aranır; ses reddi 500'den çıkarılmaz."""
+_CONTEXT_OVERFLOW_RE = re.compile(
+    r"\((\d+)\s+tokens?\)\s+exceeds the available context size\s*\((\d+)\s+tokens?\)",
+    re.IGNORECASE,
+)
+
+
+def _parsed_error_message(response: httpx.Response) -> str | None:
+    """Ham gövdeyi değil yalnız ayrıştırılmış JSON `error` / `error.message` alanını döner."""
     try:
         parsed = json.loads(response.text[:4096])
     except (json.JSONDecodeError, ValueError, httpx.HTTPError):
         return None
-    error = parsed.get("error") if isinstance(parsed, dict) else None
+    if not isinstance(parsed, dict):
+        return None
+    error = parsed.get("error")
     if isinstance(error, dict):
-        error = error.get("message")
-    if isinstance(error, str) and error.lower().startswith("image input is not supported"):
+        message = error.get("message")
+        return message if isinstance(message, str) else None
+    return error if isinstance(error, str) else None
+
+
+def _check_context_overflow(response: httpx.Response) -> None:
+    """HTTP 400'de llama-server/Ollama bağlam aşımını ayırır; ham gövde asla yansıtılmaz."""
+    if response.status_code != 400:
+        return
+    message = _parsed_error_message(response)
+    if message is None or "exceeds the available context size" not in message.lower():
+        return
+    match = _CONTEXT_OVERFLOW_RE.search(message)
+    if match is not None:
+        raise context_window_exceeded_error(int(match.group(1)), int(match.group(2)))
+    raise context_window_exceeded_error()
+
+
+def _ollama_image_rejection(response: httpx.Response) -> Literal["image"] | None:
+    """Ollama 0.40+ metin modeline görüntü gelince 500 döner. Ham gövde isteği yansıtabilir:
+    yalnız ayrıştırılmış `error` alanında tam ifade aranır; ses reddi 500'den çıkarılmaz."""
+    error = _parsed_error_message(response)
+    if error is not None and error.lower().startswith("image input is not supported"):
         return "image"
     return None
 
@@ -402,6 +431,7 @@ async def _post_lines(
 
 
 def _check_status(response: httpx.Response) -> None:
+    _check_context_overflow(response)
     # Medya reddi önce: Ollama bunu 500 ile döner, genel sunucu hatası sanılmasın.
     if response.status_code in _MEDIA_REJECT_STATUS_CODES:
         kind = _classify_media_rejection(response)

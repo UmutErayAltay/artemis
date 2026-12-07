@@ -12,6 +12,7 @@ import pytest
 
 from artemis.brain.errors import (
     BudgetExceeded,
+    ContextWindowExceededError,
     MediaRejectedError,
     ProviderError,
     RateLimitedError,
@@ -545,3 +546,86 @@ def test_ollama_500_image_rejection_is_media_rejection() -> None:
 
     with pytest.raises(MediaRejectedError):  # 500 genel sunucu hatası sanılmamalı
         _check_status(httpx.Response(500, json=body))
+
+
+async def test_context_overflow_400_classifies_clearly_and_never_falls_back(
+    tmp_path: Path,
+) -> None:
+    response = httpx.Response(
+        400,
+        json={
+            "error": {
+                "message": (
+                    "gizli-ic-metin request (14550 tokens) exceeds the available "
+                    "context size (6144 tokens)"
+                ),
+                "type": "exceed_context_size_error",
+            }
+        },
+    )
+    with pytest.raises(ContextWindowExceededError) as exc_info:
+        _check_status(response)
+    err = exc_info.value
+    assert not isinstance(err, RetryableProviderError)
+    assert not isinstance(err, MediaRejectedError)
+    assert err.requested_tokens == 14550
+    assert err.available_tokens == 6144
+    assert "14550 > 6144" in str(err)
+    assert "bağlam penceresini aşıyor" in str(err)
+    assert "gizli-ic-metin" not in str(err)
+
+    # Sayısız varyant da aynı sınıfa düşer ve ham gövdeyi yansıtmaz.
+    no_nums = httpx.Response(
+        400, json={"error": "secret-xyz exceeds the available context size"}
+    )
+    with pytest.raises(ContextWindowExceededError) as no_nums_exc:
+        _check_status(no_nums)
+    assert no_nums_exc.value.requested_tokens is None
+    assert "secret-xyz" not in str(no_nums_exc.value)
+
+    # Yalnız ayrıştırılmış error/error.message alanına bakılır; dış alanlar eşleşmez.
+    unparsed = httpx.Response(
+        400,
+        json={
+            "error": {"message": "invalid parameter"},
+            "raw": "request (14550 tokens) exceeds the available context size (6144 tokens)",
+        },
+    )
+    with pytest.raises(ProviderError) as other_exc:
+        _check_status(unparsed)
+    assert not isinstance(other_exc.value, ContextWindowExceededError)
+
+    # Router bu hatada bulut/yedek modele düşmez.
+    settings = Settings(
+        workspace=tmp_path / "desktop",
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        primary_model="local",
+        fallback_model="cloud",
+        models={
+            "local": ModelConfig(
+                provider="ollama",
+                model="artemis-4b:latest",
+                input_per_million=Decimal("0"),
+                output_per_million=Decimal("0"),
+                context_window=6144,
+            ),
+            "cloud": ModelConfig(
+                provider="openrouter",
+                model="fixture-cloud",
+                input_per_million=Decimal("0"),
+                output_per_million=Decimal("0"),
+            ),
+        },
+    )
+    cloud = Responses(Completion(content="buluta düşmemeli"))
+    router = ProviderRouter(
+        settings,
+        AuditLog(settings.audit_path),
+        providers={"local": Responses(err), "cloud": cloud},
+    )
+    with pytest.raises(ContextWindowExceededError):
+        await router.complete([Message(role="user", content="merhaba")], [], timeout=10)
+    assert cloud.timeouts == []
+    events = [json.loads(line)["event"] for line in settings.audit_path.read_text().splitlines()]
+    assert "provider_fallback" not in events
