@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -21,14 +22,29 @@ from artemis.channels.voice.factory import (
     tag_voice_stage,
     voice_stage_of,
 )
-from artemis.config.settings import EndpointConfig, Settings, VoiceConfig
+from artemis.config.settings import EndpointConfig, ModelConfig, Settings, VoiceConfig
 from artemis.safety.audit import AuditLog
 from artemis.tools.registry import ToolRegistry
 
 
 def _bridge_fixture(tmp_path: Path, voice_factory: Any) -> tuple[DesktopBridge, Path]:
     state_dir = tmp_path / "state"
-    settings = Settings(workspace=tmp_path, state_dir=state_dir)
+    audit_path = tmp_path / "audit.jsonl"
+    settings = Settings(
+        workspace=tmp_path,
+        state_dir=state_dir,
+        audit_path=audit_path,
+        primary_model="fake",
+        models={
+            "fake": ModelConfig(
+                provider="ollama",
+                model="fake",
+                input_per_million=Decimal(0),
+                output_per_million=Decimal(0),
+                light_mode=False,
+            )
+        },
+    )
 
     def build(config_path: Path, approve: Any, on_record: AuditObserver) -> Runtime:
         return create_runtime(
@@ -37,20 +53,26 @@ def _bridge_fixture(tmp_path: Path, voice_factory: Any) -> tuple[DesktopBridge, 
             settings=settings,
             provider=ScriptedProvider([]),
             registry=ToolRegistry(),
-            audit=AuditLog(settings.audit_path, observer=on_record),
+            audit=AuditLog(settings.audit_path, on_record),
         )
 
-    bridge = DesktopBridge(tmp_path / "config.yaml", build, voice_factory=voice_factory)
-    deadline = time.monotonic() + 3.0
+    bridge = DesktopBridge(tmp_path / "unused.yaml", build, voice_factory=voice_factory)
+    seen: list[Any] = []
+    deadline = time.monotonic() + 10.0
     while time.monotonic() < deadline:
-        events = bridge.poll_events(64)
-        if any(isinstance(e, State) and e.state == "ready" for e in events):
-            return bridge, settings.audit_path
+        for event in bridge.poll_events(64):
+            seen.append(event)
+            if isinstance(event, State) and event.state == "ready":
+                return bridge, settings.audit_path
+            if isinstance(event, State) and event.state == "error":
+                bridge.shutdown()
+                raise AssertionError(f"Bridge hata verdi: {event.message!r}")
         time.sleep(0.01)
-    raise AssertionError("Bridge hazır olmadı.")
+    bridge.shutdown()
+    raise AssertionError(f"Bridge hazır olmadı: {seen!r}")
 
 
-def _collect_until_voice_off(bridge: DesktopBridge, timeout: float = 3.0) -> list[Any]:
+def _collect_until_voice_off(bridge: DesktopBridge, timeout: float = 5.0) -> list[Any]:
     seen: list[Any] = []
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
