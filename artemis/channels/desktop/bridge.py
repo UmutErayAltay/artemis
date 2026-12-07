@@ -79,6 +79,7 @@ from artemis.channels.runtime import (
 )
 from artemis.channels.telegram.api import TelegramClient, build_telegram_client
 from artemis.channels.voice.adapters import SoundDeviceMicrophone as SoundDeviceMicrophone
+from artemis.channels.voice.contracts import VoiceConfigError
 from artemis.channels.voice.core import VoiceController
 from artemis.channels.voice.ema_pin import EMA_OUTDATED_MSG, EMA_TAMPERED_MSG
 from artemis.channels.voice.ema_synthesizer import EMA_NOT_INSTALLED_MSG
@@ -128,8 +129,8 @@ def format_voice_error(
     """Ses hatasından `(stage, error_type, ui_message, audit_message)` üretir.
 
     Ham istisna metni (yol veya sır içerebilir) ne arayüze ne de denetime yazılır; yalnız
-    hata sınıfı adı, bilinen Artemis sabit iletileri ve başlangıçtaki `ValueError` ayar
-    iletisi gösterilir.
+    hata sınıfı adı, bilinen Artemis sabit iletileri ve Artemis'in kendi `VoiceConfigError`
+    ayar doğrulama iletileri gösterilir.
     """
     error_type = type(error).__name__
     stage = voice_stage_of(error) or ("voice_session" if phase == "run" else "unknown")
@@ -137,7 +138,7 @@ def format_voice_error(
     if raw_text in _KNOWN_VOICE_MESSAGES:
         ui_msg = t("Ses açılamadı: {detail}").format(detail=raw_text[:300])
         return stage, error_type, ui_msg, raw_text
-    if phase == "start" and isinstance(error, ValueError) and raw_text:
+    if phase == "start" and isinstance(error, VoiceConfigError) and raw_text:
         stage_reason = VOICE_STAGE_MESSAGES.get(stage, _VOICE_UNKNOWN_STAGE_MSG)
         ui_msg = t("Ses açılamadı: {detail}").format(detail=raw_text[:300])
         return stage, error_type, ui_msg, f"{stage_reason} ({error_type})"

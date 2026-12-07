@@ -15,6 +15,7 @@ from artemis.brain.fake import ScriptedProvider
 from artemis.channels.desktop.bridge import DesktopBridge, State, format_voice_error
 from artemis.channels.runtime import AuditObserver, Runtime, create_runtime
 from artemis.channels.voice import factory
+from artemis.channels.voice.contracts import VoiceConfigError
 from artemis.channels.voice.ema_pin import EMA_OUTDATED_MSG, EMA_TAMPERED_MSG
 from artemis.channels.voice.ema_synthesizer import EMA_NOT_INSTALLED_MSG
 from artemis.channels.voice.factory import (
@@ -122,21 +123,56 @@ def test_format_voice_error_preserves_known_artemis_messages(known_msg: str) -> 
     assert audit_msg == known_msg
 
 
-def test_format_voice_error_value_error_start_vs_run() -> None:
-    start_err = tag_voice_stage(ValueError("voice.edge_voice açıkça ayarlanmalı."), "tts_edge")
+def test_format_voice_error_config_error_vs_untrusted_value_errors() -> None:
+    start_err = tag_voice_stage(
+        VoiceConfigError("voice.edge_voice açıkça ayarlanmalı."), "tts_edge"
+    )
     stage, err_type, ui_msg, audit_msg = format_voice_error(start_err, phase="start")
     assert stage == "tts_edge"
-    assert err_type == "ValueError"
+    assert err_type == "VoiceConfigError"
     assert "voice.edge_voice açıkça ayarlanmalı." in ui_msg
-    # Denetim ham ValueError metnini değil, güvenli aşama sabitini yazar.
-    assert audit_msg == "Edge ses sentezi başlatılamadı (ValueError)"
+    # Denetim ham ayar hatasını değil, güvenli aşama sabitini yazar.
+    assert audit_msg == "Edge ses sentezi başlatılamadı (VoiceConfigError)"
 
-    # _run_voice içinde gelen ValueError ham metni arayüze de sızdırmaz.
+    # JSONDecodeError, UnicodeDecodeError veya üçüncü taraf ham ValueError UI'a sızmaz.
+    secret_path = r"C:\Users\gizli\models\tr_TR.onnx.json"
+    json_err = tag_voice_stage(
+        json.JSONDecodeError(f"bozuk dosya: {secret_path}", "{bad", 1), "tts_piper"
+    )
+    j_stage, j_type, j_ui, j_audit = format_voice_error(json_err, phase="start")
+    assert j_stage == "tts_piper"
+    assert j_type == "JSONDecodeError"
+    assert secret_path not in j_ui
+    assert secret_path not in j_audit
+    assert "Piper ses sentezi başlatılamadı" in j_ui
+    assert "(JSONDecodeError)" in j_ui
+
+    third_party_err = tag_voice_stage(
+        ValueError(f"invalid graph at {secret_path}"), "stt_whisper"
+    )
+    v_stage, v_type, v_ui, v_audit = format_voice_error(third_party_err, phase="start")
+    assert v_stage == "stt_whisper"
+    assert v_type == "ValueError"
+    assert secret_path not in v_ui
+    assert secret_path not in v_audit
+    assert "konuşma tanıma modeli yüklenemedi" in v_ui
+    assert "(ValueError)" in v_ui
+
+    unicode_err = tag_voice_stage(
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, f"bad byte in {secret_path}"), "tts_piper"
+    )
+    u_stage, u_type, u_ui, u_audit = format_voice_error(unicode_err, phase="start")
+    assert u_stage == "tts_piper"
+    assert u_type == "UnicodeDecodeError"
+    assert secret_path not in u_ui
+    assert secret_path not in u_audit
+
+    # _run_voice içinde gelen VoiceConfigError bile ham metni arayüze sızdırmaz.
     run_secret = r"C:\leak\run_value_error"
-    run_err = ValueError(run_secret)
+    run_err = VoiceConfigError(run_secret)
     r_stage, r_type, r_ui, r_audit = format_voice_error(run_err, phase="run")
     assert r_stage == "voice_session"
-    assert r_type == "ValueError"
+    assert r_type == "VoiceConfigError"
     assert run_secret not in r_ui
     assert run_secret not in r_audit
     assert "ses oturumu durdu" in r_ui

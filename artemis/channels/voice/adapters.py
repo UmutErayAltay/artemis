@@ -25,6 +25,7 @@ import httpx
 
 from artemis.brain.emotion import strip_emotion_tags
 from artemis.brain.providers import stored_endpoint_key
+from artemis.channels.voice.contracts import VoiceConfigError
 from artemis.channels.voice.core import (
     AudioFrame,
     PCMChunk,
@@ -280,7 +281,7 @@ class FasterWhisperRecognizer:
 
     def __init__(self, config: VoiceConfig) -> None:
         if not config.stt_model:
-            raise ValueError(
+            raise VoiceConfigError(
                 "voice.stt_model için önceden indirilmiş faster-whisper modeli gerekli."
             )
         self.config = config
@@ -681,7 +682,7 @@ class PiperSynthesizer:
 
     def __init__(self, config: VoiceConfig) -> None:
         if not config.piper_model:
-            raise ValueError("voice.piper_model için önceden hazırlanmış Piper modeli gerekli.")
+            raise VoiceConfigError("voice.piper_model için önceden hazırlanmış Piper modeli gerekli.")
         self.config = config
         self._voice: Any = None
         self._inference_lock = threading.Lock()
@@ -888,9 +889,9 @@ class EdgeTTSynthesizer:
         mp3_decoder: Callable[[bytes], bytes] | None = None,
     ) -> None:
         if not config.allow_cloud_tts_text:
-            raise ValueError("Edge TTS için allow_cloud_tts_text açık olmalı.")
+            raise VoiceConfigError("Edge TTS için allow_cloud_tts_text açık olmalı.")
         if not config.edge_voice:
-            raise ValueError("voice.edge_voice açıkça ayarlanmalı.")
+            raise VoiceConfigError("voice.edge_voice açıkça ayarlanmalı.")
         self.config = config
         self.audit = audit
         self._mp3_decoder = mp3_decoder

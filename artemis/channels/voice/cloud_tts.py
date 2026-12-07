@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 
 from artemis.brain.providers import stored_endpoint_key
-from artemis.channels.voice.contracts import PCMChunk
+from artemis.channels.voice.contracts import PCMChunk, VoiceConfigError
 from artemis.config.settings import EndpointConfig, VoiceConfig
 from artemis.safety.audit import AuditLog
 
@@ -196,16 +196,16 @@ class CloudSpeechSynthesizer:
         paid: bool | None = None,
     ) -> None:
         if not config.allow_cloud_tts_text:
-            raise ValueError("Bulut konuşma sesi için allow_cloud_tts_text açık olmalı.")
+            raise VoiceConfigError("Bulut konuşma sesi için allow_cloud_tts_text açık olmalı.")
         if not config.tts_cloud_model.strip():
-            raise ValueError("Bulut konuşma sesi için tts_cloud_model açıkça ayarlanmalı.")
+            raise VoiceConfigError("Bulut konuşma sesi için tts_cloud_model açıkça ayarlanmalı.")
         gemini = config.tts_cloud_protocol == "gemini"
         is_paid = paid if paid is not None else (
             endpoint.api_key and (gemini or not config.tts_cloud_model.endswith(":free"))
         )
         if is_paid and not config.tts_cloud_allow_paid:
             note = " (Google bu anahtarı ücretlendirebilir)" if gemini else ""
-            raise ValueError(
+            raise VoiceConfigError(
                 f"Ücretli ses modeli için tts_cloud_allow_paid açık olmalı{note}."
             )
         self.config = config
