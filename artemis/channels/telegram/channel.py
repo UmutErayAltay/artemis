@@ -1033,6 +1033,16 @@ STATUS_CONFLICT = (
 STATUS_ERROR = "Telegram hatası"
 CONFLICT_ERROR = "HTTP 409"
 _NOTICE_TEXT = "Artemis Telegram kanalı açık. Komut yazabilirsiniz; onaylar düğmeyle sorulur."
+_NOTICE_SENT_LOCK = threading.Lock()
+# Süreç başına bir kez gönderim: ayar kaydındaki her runtime yeniden kurulumunda aynı sohbete
+# "Artemis Telegram kanalı açık" mesajı tekrar atılmaz.
+_NOTICE_SENT_KEYS: set[tuple[int, str]] = set()
+
+
+def reset_startup_notice_state() -> None:
+    """Testler için süreç içi açılış bildirimi kaydını sıfırlar."""
+    with _NOTICE_SENT_LOCK:
+        _NOTICE_SENT_KEYS.clear()
 
 
 async def run_telegram(config_path: Path) -> int:
@@ -1118,9 +1128,15 @@ async def serve_telegram(
             channel.enable_computer_use(config_path)
         # notify_telegram aracı aynı istemciyi kullanır; ikinci bağlantı havuzu açılmaz.
         runtime.context.services["telegram_client"] = client
+        notice_key = (config.chat_id, config.api_base)
+        with _NOTICE_SENT_LOCK:
+            should_send_notice = notice_key not in _NOTICE_SENT_KEYS
         try:
             channel.skip_backlog()
-            client.send_message(config.chat_id, t(_NOTICE_TEXT), kind="notice")
+            if should_send_notice:
+                client.send_message(config.chat_id, t(_NOTICE_TEXT), kind="notice")
+                with _NOTICE_SENT_LOCK:
+                    _NOTICE_SENT_KEYS.add(notice_key)
         except TelegramError as error:
             if embedded and error.error_type == CONFLICT_ERROR:
                 status(STATUS_CONFLICT)
