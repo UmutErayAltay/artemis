@@ -276,8 +276,9 @@ async def _post(
     return _object(value)
 
 
-# 500: Ollama 0.40+ (llama-server) metin modeline görüntü gelince 500 döner; yalnız açık ifadeyle.
-_MEDIA_REJECT_STATUS_CODES = frozenset({400, 415, 422, 500})
+# 404: OpenRouter ses/görüntü destekleyen uç bulamayınca 404 döner; 500: Ollama/llama-server
+# metin modeline görüntü veya ses gelince 500 döner. İkisinde de yalnız ayrıştırılmış önek eşleşir.
+_MEDIA_REJECT_STATUS_CODES = frozenset({400, 404, 415, 422, 500})
 _IMAGE_REJECTION_PHRASES = (
     "image_url",
     "image input",
@@ -316,7 +317,9 @@ def _classify_media_rejection(
     if response.status_code not in _MEDIA_REJECT_STATUS_CODES:
         return None
     if response.status_code == 500:
-        return _ollama_image_rejection(response)
+        return _ollama_media_rejection(response)
+    if response.status_code == 404:
+        return _openrouter_404_media_rejection(response)
     try:
         raw_text = response.text[:4096]
     except httpx.HTTPError:
@@ -390,11 +393,42 @@ def _check_context_overflow(response: httpx.Response) -> None:
     raise context_window_exceeded_error()
 
 
-def _ollama_image_rejection(response: httpx.Response) -> Literal["image"] | None:
-    """Ollama 0.40+ metin modeline görüntü gelince 500 döner. Ham gövde isteği yansıtabilir:
-    yalnız ayrıştırılmış `error` alanında tam ifade aranır; ses reddi 500'den çıkarılmaz."""
+_OPENROUTER_404_AUDIO_PREFIXES = (
+    "no endpoints found that support input audio",
+    "no endpoints found that support audio input",
+)
+_OPENROUTER_404_IMAGE_PREFIXES = (
+    "no endpoints found that support image input",
+    "no endpoints found that support input image",
+)
+
+
+def _ollama_media_rejection(response: httpx.Response) -> Literal["audio", "image"] | None:
+    """Ollama 0.40+ metin modeline görüntü/ses gelince 500 döner. Ham gövde isteği
+    yansıtabilir: yalnız ayrıştırılmış `error` / `error.message` alanında önek aranır."""
     error = _parsed_error_message(response)
-    if error is not None and error.lower().startswith("image input is not supported"):
+    if error is None:
+        return None
+    lowered = error.lower()
+    if lowered.startswith("image input is not supported"):
+        return "image"
+    if lowered.startswith("audio input is not supported"):
+        return "audio"
+    return None
+
+
+def _openrouter_404_media_rejection(
+    response: httpx.Response,
+) -> Literal["audio", "image"] | None:
+    """OpenRouter ses/görüntü destekleyen uç bulamayınca 404 döner; yalnız ayrıştırılmış
+    `error.message` önekine bakılır, diğer 404'ler 'model bulunamadı' olarak kalır."""
+    error = _parsed_error_message(response)
+    if error is None:
+        return None
+    lowered = error.lower()
+    if lowered.startswith(_OPENROUTER_404_AUDIO_PREFIXES):
+        return "audio"
+    if lowered.startswith(_OPENROUTER_404_IMAGE_PREFIXES):
         return "image"
     return None
 
