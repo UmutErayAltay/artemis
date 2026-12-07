@@ -761,9 +761,11 @@ def test_install_exclusive_lock_blocks_cross_process_and_does_not_mask_open_erro
         raise PermissionError("klasör salt okunur")
 
     monkeypatch.setattr(os, "open", deny_open)
-    with pytest.raises(PermissionError, match="salt okunur"):
-        with ema_addon._ema_install_lock(addon_dir):
-            pass
+    with (
+        pytest.raises(PermissionError, match="salt okunur"),
+        ema_addon._ema_install_lock(addon_dir),
+    ):
+        pass
 
 
 def test_widget_ema_size_hint_phases_and_double_click_guard(tmp_path: Path) -> None:

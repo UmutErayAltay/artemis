@@ -392,14 +392,12 @@ def test_ema_size_cache_avoids_repeated_walk_and_honors_cancel(
 def test_github_sync_and_cloud_fetch_run_twice_after_delete_later(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`start_unparented` bitince C++ QThread silinse bile GitHub eşitleme ve bulut STT 2. kez çalışır."""
+    """`start_unparented` bitince C++ QThread silinse de GitHub ve bulut STT 2. kez çalışır."""
     from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtWidgets import QApplication
 
-    from artemis.channels.desktop import (
-        provider_section,
-        voice_model_manager as vmm_mod,
-    )
+    from artemis.channels.desktop import provider_section
+    from artemis.channels.desktop import voice_model_manager as vmm_mod
     from artemis.channels.desktop.settings_panel import SettingsPanel
     from artemis.channels.voice import stt_catalog
     from artemis.tools.github_repos import SyncReport
@@ -484,7 +482,7 @@ def test_github_sync_and_cloud_fetch_run_twice_after_delete_later(
 def test_pet_creator_and_telegram_jobs_routed_through_thread_shutdown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`TelegramJob` ve pet `ImageCall` `thread_shutdown` üzerinden ebeveynsiz çalışır ve boşaltılır."""
+    """`TelegramJob` ve pet `ImageCall` `thread_shutdown` üzerinden ebeveynsiz çalışır."""
     import time
 
     from PySide6.QtCore import QCoreApplication, QEvent
@@ -595,7 +593,7 @@ def test_pet_creator_and_telegram_jobs_routed_through_thread_shutdown(
 
 
 def test_trigger_verify_all_checks_interruption_and_uses_run_inventory(tmp_path: Path) -> None:
-    """`trigger_verify_all` modeller arasında kesme isteğini kontrol eder ve `_run_inventory` kullanır."""
+    """`trigger_verify_all` modeller arasında kesmeyi denetler ve `_run_inventory` kullanır."""
     from dataclasses import replace
 
     from PySide6.QtWidgets import QApplication

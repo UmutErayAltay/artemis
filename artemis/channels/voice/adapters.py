@@ -682,7 +682,9 @@ class PiperSynthesizer:
 
     def __init__(self, config: VoiceConfig) -> None:
         if not config.piper_model:
-            raise VoiceConfigError("voice.piper_model için önceden hazırlanmış Piper modeli gerekli.")
+            raise VoiceConfigError(
+                "voice.piper_model için önceden hazırlanmış Piper modeli gerekli."
+            )
         self.config = config
         self._voice: Any = None
         self._inference_lock = threading.Lock()
