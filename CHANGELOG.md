@@ -6,7 +6,14 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+## 0.2.9 (2026-12-07)
+
 - Düzeltme (EMA eklentisi): Artemis yeni bir sürüme güncellendiğinde önceki sürüm için kurulu EMA ses motoru artık yanlışlıkla "doğrulanamadı / bozuk" olarak değil, "Güncelleme gerekli" olarak bildiriliyor; doğrulanmayan eski yürütülebilir dosya çalıştırılmıyor ve *Ayarlar > Ses > Modeller ve ölçüm* altından **Güncelle** düğmesiyle tek tıkla yenilenebiliyor (`ADR 0091`).
+- Bilgisayar kullanımı: onay kutusu ve aç/kapa düğmelerinin durumu ekran görüntüsünden tahmin edilmek yerine Windows erişilebilirlik (UIA) bilgisinden okunuyor; doğrulama değişen durumu satır olarak görüyor ve başarısız olunca bir düzeltme turu deneniyor.
+- Bilgisayar kullanımı: yazma eylemi alanı önce temizleyebiliyor (`clear`); kesilen yazımda boşaltılan alan bildiriliyor. Model görüntü desteklemiyorsa bu bir kez öğreniliyor, her adımda yeniden denenmiyor.
+- Yerel model: modelin ürettiği JSON'daki kaçışsız iç tırnak onarılıyor (yerel `artemis-4b` ile tema/alan işlerinde ayrıştırma hatası gitti). Paketli `artemis-cli` `PYTHONIOENCODING` ayarına uyuyor.
+- Görünüm: açık tema sıcak krem/kahve yerine koyu temanın gündüz karşılığı olan nötr, soğuk bir palete geçti.
+- Belgeler: Türkçe README sadeleştirildi, ayrıntılar `docs/KILAVUZ.md`'ye taşındı; README'lere yerel model bölümü eklendi.
 
 ## 0.2.8 (2026-12-02)
 
