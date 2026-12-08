@@ -2,5 +2,9 @@
   "Kesintisiz mod açık.": "Continuous mode on.",
   "Kesintisiz mod kapalı.": "Continuous mode off.",
   "Merhaba.": "Hello.",
-  "Seni dinliyorum.": "I'm listening."
+  "Seni dinliyorum.": "I'm listening.",
+  "Edge MP3 boyut sınırını aştı; durduruldu.": "Edge MP3 exceeded the size limit; stopped.",
+  "Edge sesi beklenenden büyük; durduruldu.": "Edge audio was larger than expected; stopped.",
+  "Edge sesi için ffmpeg ya da PyAV gerekli.": "ffmpeg or PyAV is required for Edge audio.",
+  "PyAV MP3 çözümleyemedi.": "PyAV could not decode the MP3."
 }

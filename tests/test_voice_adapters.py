@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 import artemis.channels.voice.adapters as voice_adapters
+import artemis.channels.voice.mp3_decode as mp3_decode
 from artemis.channels.voice.adapters import (
     EdgeTTSynthesizer,
     EmaSynthesizer,
@@ -1174,7 +1175,7 @@ def test_edge_pyav_decodes_encoded_sine_mp3() -> None:
         for packet in stream.encode(None):
             out.mux(packet)
 
-    pcm = voice_adapters._decode_mp3_with_pyav(buf.getvalue())
+    pcm = mp3_decode._decode_mp3_with_pyav(buf.getvalue())
     assert len(pcm) > 0
     assert len(pcm) % 2 == 0
 
@@ -1204,15 +1205,13 @@ async def test_edge_decoder_path_rejects_oversized_mp3_buffer(monkeypatch, tmp_p
         AuditLog(tmp_path / "audit.jsonl"),
         mp3_decoder=lambda data: b"\x00\x00",
     )
-    with pytest.raises(RuntimeError, match="beklenenden büyük"):
+    with pytest.raises(RuntimeError, match="MP3 boyut sınırını aştı"):
         async for _chunk in synth.stream("merhaba", asyncio.Event()):
             pass
 
 
 def test_pyav_decoder_rejects_oversized_pcm(monkeypatch) -> None:
     from types import SimpleNamespace
-
-    from artemis.channels.voice import adapters
 
     class Container:
         def __enter__(self):
@@ -1239,11 +1238,81 @@ def test_pyav_decoder_rejects_oversized_pcm(monkeypatch) -> None:
         FFmpegError=type("FFmpegError", (Exception,), {}),
     )
     monkeypatch.setitem(sys.modules, "av", fake_av)
-    monkeypatch.setattr(adapters, "_EDGE_PCM_MAX_BYTES", 150)
+    monkeypatch.setattr(mp3_decode, "_EDGE_PCM_MAX_BYTES", 150)
     with pytest.raises(RuntimeError, match="beklenenden büyük"):
-        adapters._decode_mp3_with_pyav(b"mp3")
-    monkeypatch.setattr(adapters, "_EDGE_PCM_MAX_BYTES", 10_000)
-    assert len(adapters._decode_mp3_with_pyav(b"mp3")) == 300
+        mp3_decode._decode_mp3_with_pyav(b"mp3")
+    monkeypatch.setattr(mp3_decode, "_EDGE_PCM_MAX_BYTES", 10_000)
+    assert len(mp3_decode._decode_mp3_with_pyav(b"mp3")) == 300
+
+
+def _fake_stream_av(monkeypatch, *, decode_error=None):
+    from types import SimpleNamespace
+
+    class FFmpegError(Exception):
+        pass
+
+    class Codec:
+        def parse(self, _data):
+            return [object()]
+
+        def decode(self, _packet):
+            if decode_error is not None:
+                raise decode_error(FFmpegError)
+            return [object()]
+
+    class Resampler:
+        def __init__(self, **_kwargs):
+            pass
+
+        def resample(self, _frame):
+            return [SimpleNamespace(planes=[b"\x00" * 100], samples=50)]
+
+    fake_av = SimpleNamespace(
+        CodecContext=SimpleNamespace(create=lambda *_a: Codec()),
+        AudioResampler=Resampler,
+        FFmpegError=FFmpegError,
+    )
+    monkeypatch.setitem(sys.modules, "av", fake_av)
+    return FFmpegError
+
+
+def test_pyav_stream_size_limit_not_reported_as_decode_failure(monkeypatch) -> None:
+    _fake_stream_av(monkeypatch)
+    monkeypatch.setattr(mp3_decode, "_EDGE_PCM_MAX_BYTES", 50)
+    stream = mp3_decode._PyAVMp3Stream()
+    with pytest.raises(mp3_decode.Mp3SizeLimitError, match="beklenenden büyük"):
+        stream.feed(b"x")
+
+
+def test_pyav_stream_decode_failure_has_own_message(monkeypatch) -> None:
+    _fake_stream_av(monkeypatch, decode_error=lambda cls: cls("bozuk"))
+    stream = mp3_decode._PyAVMp3Stream()
+    with pytest.raises(RuntimeError, match="PyAV MP3 çözümleyemedi") as info:
+        stream.feed(b"x")
+    assert not isinstance(info.value, mp3_decode.Mp3SizeLimitError)
+
+
+def test_pyav_missing_has_own_message(monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "av", None)  # import av -> ImportError
+    with pytest.raises(RuntimeError, match="ffmpeg ya da PyAV gerekli"):
+        mp3_decode._PyAVMp3Stream()
+
+
+async def test_fallback_closes_primary_when_switching_to_local():
+    class ClosingSpeech(FailingSpeech):
+        closes = 0
+
+        async def close(self):
+            self.closes += 1
+
+    primary = ClosingSpeech()
+    local = CountingSpeech()
+    fallback = FallbackSynthesizer(primary, local)
+    assert [c.pcm async for c in fallback.stream("x", asyncio.Event())] == [b"fallback"]
+    assert primary.closes == 1  # yedeğe geçerken, close() beklenmeden
+    await fallback.close()
+    await fallback.close()  # iki kez çağrı güvenli
+    assert primary.closes == 3
 
 
 def _sine_mp3(seconds: float) -> bytes:

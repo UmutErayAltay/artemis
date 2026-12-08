@@ -350,7 +350,7 @@ class MoveFiles(BaseTool):
             source_dir = _dir_of(context, args.source_dir)
             destination_dir = _dir_of(context, args.destination_dir)
             if not source_dir.is_dir():
-                raise ValueError(t("Kaynak klasör yok."))
+                return ToolResult(message=t("Kaynak klasör yok."))
             if not destination_dir.is_dir():
                 return ToolResult(
                     message=t(
