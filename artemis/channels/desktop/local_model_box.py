@@ -10,7 +10,6 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
-    QLabel,
     QProgressBar,
     QPushButton,
     QVBoxLayout,
@@ -21,7 +20,7 @@ from artemis.brain.local_model_installer import (
     OLLAMA_DEFAULT_BASE_URL,
     install_artemis_4b,
 )
-from artemis.channels.desktop.form_kit import _HeightForWidthBox, group
+from artemis.channels.desktop.form_kit import _HeightForWidthBox, _WrapLabel, group
 from artemis.channels.desktop.thread_shutdown import DETACHED, shutdown_thread
 from artemis.i18n import t
 
@@ -110,7 +109,8 @@ class LocalModelBox(_HeightForWidthBox):
         outer.setSpacing(0)
         outer.addWidget(box)
 
-        self.info_label = QLabel(
+        # Sarılan etiket gerçek yüksekliğini bildirsin (CI'da Segoe UI'sız yazı tipinde sıkışma).
+        self.info_label = _WrapLabel(
             t(
                 "Qwen3-4B (QLoRA, Apache-2.0, ~2.5 GB) — "
                 "Ollama ile tamamen yerel ve ücretsiz çalışır."
@@ -126,7 +126,7 @@ class LocalModelBox(_HeightForWidthBox):
         self.progress_bar.setVisible(False)
         inner.addWidget(self.progress_bar)
 
-        self.status_label = QLabel()
+        self.status_label = _WrapLabel()
         self.status_label.setObjectName("hint")
         self.status_label.setWordWrap(True)
         inner.addWidget(self.status_label)

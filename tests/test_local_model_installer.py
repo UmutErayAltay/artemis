@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -731,10 +732,10 @@ def test_local_model_box_demo_and_install_flow(tmp_path: Path) -> None:
     box = LocalModelBox(demo=False, installer=fake_installer)
     box.installed.connect(lambda: installed_hits.append(1))
     box.start_install()
-    for _ in range(100):
+    deadline = time.monotonic() + 10.0  # sabit tur sayısı yavaş CI'da iş parçacığını beklemiyordu
+    while not installed_hits and time.monotonic() < deadline:
         qt_app.processEvents()
-        if installed_hits:
-            break
+        time.sleep(0.01)
     assert installed_hits == [1]
     assert box.progress_bar.value() == 100
     assert box.install_button.isEnabled()
