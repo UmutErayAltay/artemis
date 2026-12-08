@@ -664,7 +664,7 @@ def test_build_window_autostarts_ollama_only_when_not_demo(
         started.set()
         return True
 
-    monkeypatch.setattr(desktop_app, "ensure_ollama_running", fake_ensure_ollama)
+    monkeypatch.setattr(installer, "ensure_ollama_running", fake_ensure_ollama)
 
     demo_win = desktop_app.build_window(cfg, demo=True, app=qt_app)
     _close_cleanly(qt_app, demo_win)

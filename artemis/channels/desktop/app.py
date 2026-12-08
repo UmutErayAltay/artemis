@@ -39,7 +39,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from artemis.brain.local_model_installer import ensure_ollama_running, local_ollama_startup_url
 from artemis.channels.autostart import Autostart
 from artemis.channels.desktop import gui_gc, hotkey_manager, pet_sprite, themes, thread_shutdown
 from artemis.channels.desktop.approval_dialog import ApprovalDialog
@@ -1144,6 +1143,13 @@ def build_window(
         gui_gc.install(current)  # betikler/testler run_desktop'suz de buradan geçer
         thread_shutdown.install_exit_hooks(current)
     if not demo:
+        # Geç içe aktarma: PySide6 yüklendikten sonra modül düzeyinde pydantic'i çekmek
+        # shiboken içe aktarma kancasıyla döngüsel içe aktarma hatası verir (Windows/CI).
+        from artemis.brain.local_model_installer import (
+            ensure_ollama_running,
+            local_ollama_startup_url,
+        )
+
         ollama_url = local_ollama_startup_url(config_path)
         if ollama_url is not None:
             threading.Thread(
