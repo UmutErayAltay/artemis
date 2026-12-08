@@ -774,26 +774,26 @@ def test_cli_model_install(
 def test_cli_model_install_hides_raw_yaml_and_validation_errors(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    secret = "SAHTE-GIZLI-ANAHTAR-999"
+    leak_marker = "SAHTE-GIZLI-ANAHTAR-999"
     monkeypatch.setattr(
         installer, "install_artemis_4b", lambda **_kw: tmp_path / ARTEMIS_4B_FILENAME
     )
 
     bad_yaml = tmp_path / "broken.yaml"
-    bad_yaml.write_text(f"primary_model: [{secret}\n", encoding="utf-8")
+    bad_yaml.write_text(f"primary_model: [{leak_marker}\n", encoding="utf-8")
     assert cli.install_local_model(bad_yaml) == 1
     err_yaml = capsys.readouterr().err
-    assert secret not in err_yaml
+    assert leak_marker not in err_yaml
     assert "Error" in err_yaml
 
     bad_cfg = tmp_path / "invalid.yaml"
     bad_cfg.write_text(
-        yaml.safe_dump({"primary_model": "x", "daily_budget_usd": secret}),
+        yaml.safe_dump({"primary_model": "x", "daily_budget_usd": leak_marker}),
         encoding="utf-8",
     )
     assert cli.install_local_model(bad_cfg) == 1
     err_val = capsys.readouterr().err
-    assert secret not in err_val
+    assert leak_marker not in err_val
     assert "ValidationError" in err_val
 
 
