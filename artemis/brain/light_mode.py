@@ -65,7 +65,7 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
         "file_search", "list_files", "read_file", "create_file", "move_file", "rename_file",
         "delete_file", "create_directory", "list_undo_records", "copy_file", "move_files",
     }),
-    "web": frozenset({"web_search", "open_url"}),
+    "web": frozenset({"web_search", "web_fetch", "open_url"}),
     "apps_windows": frozenset({
         "open_application", "close_application", "window_list", "window_control",
         "app_alias_remember", "app_alias_forget",

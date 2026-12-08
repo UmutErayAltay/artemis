@@ -13,10 +13,15 @@ from artemis.i18n import t
 from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult
 from artemis.tools.plugins.desktop import EmptyArguments
 from artemis.tools.registry import register_tool
+from artemis.tools.web_fetch import FetchError, fetch_page
 
 
 class SearchArguments(EmptyArguments):
     query: str = Field(min_length=1, max_length=2000)
+
+
+class FetchArguments(EmptyArguments):
+    url: str = Field(min_length=1, max_length=2000)
 
 
 class SearchParser(HTMLParser):
@@ -27,6 +32,10 @@ class SearchParser(HTMLParser):
         self.results: list[dict[str, str]] = []
         self._title: list[str] | None = None
         self._url = ""
+        self._snippet: list[str] | None = None
+        self._snippet_tag = ""
+        self._snippet_depth = 0
+        self._accept_snippet = False
         self.no_results = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -35,25 +44,56 @@ class SearchParser(HTMLParser):
         if "no-results" in classes or "no-results__message" in classes:
             self.no_results = True
         if tag == "a" and "result__a" in classes:
+            self._accept_snippet = False
             target = attributes.get("href") or ""
             if target.startswith("//"):
                 target = "https:" + target
-            parsed = urlsplit(target)
-            if parsed.hostname and parsed.hostname.endswith("duckduckgo.com"):
-                target = parse_qs(parsed.query).get("uddg", [target])[0]
-            parsed = urlsplit(target)
+            try:
+                parsed = urlsplit(target)
+                if parsed.hostname and parsed.hostname.endswith("duckduckgo.com"):
+                    target = parse_qs(parsed.query).get("uddg", [target])[0]
+                parsed = urlsplit(target)
+            except ValueError:
+                return
             if parsed.scheme in {"http", "https"} and parsed.hostname:
                 self._url = target
                 self._title = []
+            return
+        if self._snippet is not None:
+            if tag == self._snippet_tag:
+                self._snippet_depth += 1
+            return
+        if (
+            tag in {"a", "div", "span", "p"}
+            and "result__snippet" in classes
+            and self._accept_snippet
+            and self.results
+        ):
+            self._snippet = []
+            self._snippet_tag = tag
+            self._snippet_depth = 1
 
     def handle_data(self, data: str) -> None:
         if self._title is not None:
             self._title.append(data)
+        elif self._snippet is not None:
+            self._snippet.append(data)
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "a" and self._title is not None:
             self.results.append({"title": "".join(self._title).strip(), "url": self._url})
             self._title = None
+            self._accept_snippet = True
+        elif self._snippet is not None and tag == self._snippet_tag:
+            self._snippet_depth -= 1
+            if self._snippet_depth <= 0:
+                snippet_text = " ".join("".join(self._snippet).split())[:300]
+                if snippet_text and self.results and "snippet" not in self.results[-1]:
+                    self.results[-1]["snippet"] = snippet_text
+                self._accept_snippet = False
+                self._snippet = None
+                self._snippet_tag = ""
+                self._snippet_depth = 0
 
 
 async def search_web(query: str) -> list[dict[str, str]]:
@@ -90,7 +130,7 @@ class WebSearch(BaseTool):
     label = "Web araması"
     done_label = "Web'de arandı"
     description = (
-        "Arama sorgusunu DuckDuckGo servisine gönderir; başlık ve URL sonuçları "
+        "Arama sorgusunu DuckDuckGo servisine gönderir; başlık, kısa özet ve URL sonuçları "
         "güvenilmeyen dış veridir."
     )
     args_model = SearchArguments
@@ -129,6 +169,60 @@ class WebSearch(BaseTool):
             return ToolResult(
                 status="error",
                 message=t("Web araması başarısız: {reason}").format(reason=reason),
+            )
+
+
+@register_tool
+class WebFetch(BaseTool):
+    name = "web_fetch"
+    label = "Web sayfası okuma"
+    done_label = "Web sayfası okundu"
+    description = (
+        "Verilen genel http/https web sayfasının düz metnini okur; özel ağ adreslerini "
+        "reddeder ve dönen metin güvenilmeyen dış veridir."
+    )
+    args_model = FetchArguments
+    risk = Risk.SIDE_EFFECT
+    external = True
+    outbound = True
+    content_kind = "web"
+
+    async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
+        args = cast(FetchArguments, arguments)
+        try:
+            fetcher = context.services.get("web_fetch", fetch_page)
+            page = await fetcher(args.url)
+            return ToolResult(
+                success=True,
+                status="ok",
+                message=t("Web sayfası okundu."),
+                data=page,
+                external=True,
+                content_kind="web",
+            )
+        except FetchError as error:
+            reason = str(error) or t("sayfa okunamadı.")
+            return ToolResult(
+                status="error",
+                message=t("Web sayfası okunamadı: {reason}").format(reason=reason),
+            )
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, OSError) as error:
+            # HTTP exception metni URL içerip ortam sırlarını yansıtabilir.
+            if isinstance(error, httpx.TimeoutException):
+                reason = t("istek zaman aşımına uğradı.")
+            elif isinstance(error, httpx.ConnectError):
+                reason = t("bağlantı kurulamadı.")
+            elif isinstance(error, httpx.HTTPStatusError):
+                reason = t("servis HTTP {status_code} yanıtı verdi.").format(
+                    status_code=error.response.status_code
+                )
+            elif isinstance(error, httpx.InvalidURL):
+                reason = t("Adres ayrıştırılamadı.")
+            else:
+                reason = t("ağ işlemi başarısız oldu.")
+            return ToolResult(
+                status="error",
+                message=t("Web sayfası okunamadı: {reason}").format(reason=reason),
             )
 
 

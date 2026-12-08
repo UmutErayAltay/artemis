@@ -878,8 +878,9 @@ class ResearchConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
-    # Başlatma onayı tam bu kadar web araması için ön onaydır; sayaç bitince arama reddedilir.
+    # Başlatma onayı bu kadar arama ve sayfa okuması için ön onaydır; sayaç bitince reddedilir.
     max_searches: int = Field(default=12, ge=1, le=50)
+    max_fetches: int = Field(default=6, ge=0, le=30)
     max_seconds: float = Field(default=600.0, ge=1, le=3600)
 
 

@@ -94,6 +94,8 @@ def check_url(url: str, resolve: Resolver, *, allow_local: bool = False) -> str 
     `allow_local` yalnız host/adres denetimini kapatır; şema ve userinfo kuralı her zaman
     geçerlidir (file:// ile yerel dosya okuma ölçülmüş bir açıktı).
     """
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url):
+        return "Adres ayrıştırılamadı."
     try:
         parts = urlsplit(url)
         host = parts.hostname
@@ -106,6 +108,8 @@ def check_url(url: str, resolve: Resolver, *, allow_local: bool = False) -> str 
         return "Adreste kullanıcı bilgisi (user@host) bulunamaz."
     if not host:
         return "Adreste host yok."
+    if any(ch.isspace() for ch in parts.netloc):
+        return "Adres ayrıştırılamadı."
     if allow_local:
         return None
     if host == "localhost" or host.endswith(".localhost"):
