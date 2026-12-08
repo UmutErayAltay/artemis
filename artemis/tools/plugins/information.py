@@ -35,6 +35,7 @@ class SearchParser(HTMLParser):
         self._snippet: list[str] | None = None
         self._snippet_tag = ""
         self._snippet_depth = 0
+        self._accept_snippet = False
         self.no_results = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -43,13 +44,17 @@ class SearchParser(HTMLParser):
         if "no-results" in classes or "no-results__message" in classes:
             self.no_results = True
         if tag == "a" and "result__a" in classes:
+            self._accept_snippet = False
             target = attributes.get("href") or ""
             if target.startswith("//"):
                 target = "https:" + target
-            parsed = urlsplit(target)
-            if parsed.hostname and parsed.hostname.endswith("duckduckgo.com"):
-                target = parse_qs(parsed.query).get("uddg", [target])[0]
-            parsed = urlsplit(target)
+            try:
+                parsed = urlsplit(target)
+                if parsed.hostname and parsed.hostname.endswith("duckduckgo.com"):
+                    target = parse_qs(parsed.query).get("uddg", [target])[0]
+                parsed = urlsplit(target)
+            except ValueError:
+                return
             if parsed.scheme in {"http", "https"} and parsed.hostname:
                 self._url = target
                 self._title = []
@@ -58,7 +63,12 @@ class SearchParser(HTMLParser):
             if tag == self._snippet_tag:
                 self._snippet_depth += 1
             return
-        if tag in {"a", "div", "span", "p"} and "result__snippet" in classes and self.results:
+        if (
+            tag in {"a", "div", "span", "p"}
+            and "result__snippet" in classes
+            and self._accept_snippet
+            and self.results
+        ):
             self._snippet = []
             self._snippet_tag = tag
             self._snippet_depth = 1
@@ -73,12 +83,14 @@ class SearchParser(HTMLParser):
         if tag == "a" and self._title is not None:
             self.results.append({"title": "".join(self._title).strip(), "url": self._url})
             self._title = None
+            self._accept_snippet = True
         elif self._snippet is not None and tag == self._snippet_tag:
             self._snippet_depth -= 1
             if self._snippet_depth <= 0:
                 snippet_text = " ".join("".join(self._snippet).split())[:300]
-                if snippet_text and "snippet" not in self.results[-1]:
+                if snippet_text and self.results and "snippet" not in self.results[-1]:
                     self.results[-1]["snippet"] = snippet_text
+                self._accept_snippet = False
                 self._snippet = None
                 self._snippet_tag = ""
                 self._snippet_depth = 0
@@ -194,7 +206,7 @@ class WebFetch(BaseTool):
                 status="error",
                 message=t("Web sayfası okunamadı: {reason}").format(reason=reason),
             )
-        except (httpx.HTTPError, ValueError, OSError) as error:
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, OSError) as error:
             # HTTP exception metni URL içerip ortam sırlarını yansıtabilir.
             if isinstance(error, httpx.TimeoutException):
                 reason = t("istek zaman aşımına uğradı.")
@@ -204,6 +216,8 @@ class WebFetch(BaseTool):
                 reason = t("servis HTTP {status_code} yanıtı verdi.").format(
                     status_code=error.response.status_code
                 )
+            elif isinstance(error, httpx.InvalidURL):
+                reason = t("Adres ayrıştırılamadı.")
             else:
                 reason = t("ağ işlemi başarısız oldu.")
             return ToolResult(

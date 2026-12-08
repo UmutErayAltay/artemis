@@ -33,6 +33,7 @@
   "Rapor dosyası okunamadı.": "Could not read report file.",
   "Rapor okundu.": "Report read.",
   "Rapor yok; iş durumu: {status}.": "No report available; job status: {status}.",
+  "Sayfa okuma sayacı bitti; yeni sayfa okunmaz.": "Page fetch limit reached; no more pages will be fetched.",
   "Rutin kaydedilmedi: bu turda dış içerik okundu; rutinler yalnız temiz turda kaydedilir.": "Routine not saved: external content was read in this turn; routines can only be saved in clean turns.",
   "Rutin kaydedilmedi: {error}": "Routine not saved: {error}",
   "Rutin kaydı doğrulanamadı.": "Could not verify routine record.",

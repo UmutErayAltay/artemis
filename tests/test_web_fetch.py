@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import gzip
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from artemis.brain.models import ToolCall
@@ -19,6 +21,7 @@ from artemis.tools.registry import ToolRegistry
 from artemis.tools.web_fetch import (
     MAX_RESPONSE_BYTES,
     FetchError,
+    _read_response_body,
     extract_text,
     fetch_page,
     is_unreadable_url,
@@ -217,3 +220,180 @@ async def test_web_fetch_tool_requires_site_approval_and_wraps_errors(tmp_path: 
     )
     assert not err.success and err.status == "error"
     assert "Host çözülemedi." in err.message
+
+
+def test_extract_text_handles_unclosed_nested_skip_tags() -> None:
+    html = "<html><body><header><nav>Menu</header><main>Body</main></body></html>"
+    _title, text, _truncated = extract_text(html, max_chars=2000)
+    assert "Body" in text
+    assert "Menu" not in text
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "https://example.org/a\nb",
+        "https://example.org/a\r\nb",
+        "https://example.org/a\x00b",
+        "https://example.org/a\x7fb",
+        "https://example.org/\n",
+    ],
+)
+async def test_web_fetch_rejects_control_char_urls_through_safety_gate(
+    tmp_path: Path, bad_url: str
+) -> None:
+    settings = Settings(
+        workspace=tmp_path,
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        persist_memory=False,
+    )
+    audit = AuditLog(settings.audit_path)
+    registry = ToolRegistry()
+    registry.register(WebFetch)
+    gate = SafetyGate(registry)
+    called = False
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200, text="ok")
+
+    transport = httpx.MockTransport(handler)
+
+    async def bound_fetch(url: str) -> dict[str, Any]:
+        return await fetch_page(
+            url, resolve=lambda _host: ["93.184.216.34"], transport=transport
+        )
+
+    context = ToolContext(tmp_path, settings, audit, services={"web_fetch": bound_fetch})
+    result = await gate.dispatch(
+        ToolCall(id="ctrl", name="web_fetch", arguments={"url": bad_url}),
+        context,
+        TurnState(),
+        lambda *_: True,
+    )
+    assert not result.success and result.status == "error"
+    assert "Adres ayrıştırılamadı." in result.message
+    assert not called
+
+
+@pytest.mark.parametrize(
+    "bad_location",
+    [
+        "https://example.org/next\r\nX-Injected: 1",
+        "https://example.org/next\x00",
+        "http://[invalid",
+        "http://exa mple.org/bad",
+    ],
+)
+async def test_web_fetch_rejects_malformed_redirect_location_through_safety_gate(
+    tmp_path: Path, bad_location: str
+) -> None:
+    settings = Settings(
+        workspace=tmp_path,
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        persist_memory=False,
+    )
+    audit = AuditLog(settings.audit_path)
+    registry = ToolRegistry()
+    registry.register(WebFetch)
+    gate = SafetyGate(registry)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"Location": bad_location})
+
+    transport = httpx.MockTransport(handler)
+
+    async def bound_fetch(url: str) -> dict[str, Any]:
+        return await fetch_page(
+            url, resolve=lambda _host: ["93.184.216.34"], transport=transport
+        )
+
+    context = ToolContext(tmp_path, settings, audit, services={"web_fetch": bound_fetch})
+    result = await gate.dispatch(
+        ToolCall(id="redir", name="web_fetch", arguments={"url": "https://example.org/start"}),
+        context,
+        TurnState(),
+        lambda *_: True,
+    )
+    assert not result.success and result.status == "error"
+    assert "Adres ayrıştırılamadı." in result.message
+
+
+async def test_web_fetch_catches_invalid_url_exception_through_safety_gate(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(
+        workspace=tmp_path,
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        persist_memory=False,
+    )
+    audit = AuditLog(settings.audit_path)
+    registry = ToolRegistry()
+    registry.register(WebFetch)
+    gate = SafetyGate(registry)
+
+    async def broken_fetch(_url: str) -> dict[str, Any]:
+        raise httpx.InvalidURL("malformed url")
+
+    context = ToolContext(tmp_path, settings, audit, services={"web_fetch": broken_fetch})
+    result = await gate.dispatch(
+        ToolCall(id="inv", name="web_fetch", arguments={"url": "https://example.org/ok"}),
+        context,
+        TurnState(),
+        lambda *_: True,
+    )
+    assert not result.success and result.status == "error"
+    assert "Adres ayrıştırılamadı." in result.message
+
+
+async def test_fetch_page_sends_identity_and_bounds_gzip_bomb() -> None:
+    big_html = ("<p>" + ("Anadolu rock " * 100) + "</p>") * 1200
+    assert len(big_html.encode("utf-8")) > MAX_RESPONSE_BYTES * 2
+    compressed = gzip.compress(big_html.encode("utf-8"))
+    seen_accept_encoding: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_accept_encoding.append(request.headers.get("accept-encoding"))
+        if request.url.path == "/unsupported":
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "text/html; charset=utf-8", "Content-Encoding": "br"},
+                stream=httpx.ByteStream(b"raw"),
+            )
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/html; charset=utf-8", "Content-Encoding": "gzip"},
+            stream=httpx.ByteStream(compressed),
+        )
+
+    transport = httpx.MockTransport(handler)
+    async with (
+        httpx.AsyncClient(transport=transport) as client,
+        client.stream("GET", "https://example.org/bomb") as response,
+    ):
+        assert not response.is_stream_consumed
+        bounded = await _read_response_body(response, MAX_RESPONSE_BYTES)
+    assert len(bounded) == MAX_RESPONSE_BYTES
+
+    seen_accept_encoding.clear()
+    page = await fetch_page(
+        "https://example.org/bomb",
+        max_chars=700,
+        resolve=lambda _host: ["93.184.216.34"],
+        transport=transport,
+    )
+    assert seen_accept_encoding == ["identity"]
+    assert page["truncated"] is True
+    assert len(page["text"]) <= 700
+    assert "Anadolu rock" in page["text"]
+
+    with pytest.raises(FetchError, match="sıkıştırma"):
+        await fetch_page(
+            "https://example.org/unsupported",
+            resolve=lambda _host: ["93.184.216.34"],
+            transport=transport,
+        )

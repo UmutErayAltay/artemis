@@ -428,6 +428,31 @@ def test_search_parser_extracts_snippets() -> None:
     assert len(parser.results[1]["snippet"]) <= 300
 
 
+def test_search_parser_does_not_attach_skipped_result_snippet_to_previous() -> None:
+    parser = SearchParser()
+    parser.feed(
+        '<div class="result">'
+        '<a class="result__a" href="https://example.org/first">İlk Sonuç</a>'
+        "</div>"
+        '<div class="result">'
+        '<a class="result__a" href="javascript:alert(1)">Geçersiz</a>'
+        '<a class="result__snippet">Geçersiz sonucun özeti</a>'
+        "</div>"
+        '<div class="result">'
+        '<a class="result__a" href="https://example.org/second">İkinci Sonuç</a>'
+        '<div class="result__snippet">İkinci sonucun özeti</div>'
+        "</div>"
+    )
+    assert parser.results == [
+        {"title": "İlk Sonuç", "url": "https://example.org/first"},
+        {
+            "title": "İkinci Sonuç",
+            "url": "https://example.org/second",
+            "snippet": "İkinci sonucun özeti",
+        },
+    ]
+
+
 def test_child_environment_excludes_provider_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UNRELATED_TEST_VALUE", "should-not-propagate")
     monkeypatch.setenv("ARTEMIS_TEST_TOKEN", "synthetic-sentinel")

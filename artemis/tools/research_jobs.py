@@ -26,16 +26,18 @@ from typing import Any
 from artemis.brain.agent_loop import AgentLoop
 from artemis.brain.providers import Provider
 from artemis.config.settings import Settings
+from artemis.i18n import t
 from artemis.safety.audit import AuditLog
 from artemis.safety.gate import SafetyGate
 from artemis.tools.base import ToolContext
 from artemis.tools.plugins.information import search_web
 from artemis.tools.registry import ToolRegistry
 from artemis.tools.toast import TOAST_BODY_LIMIT, TOAST_TITLE_LIMIT, show_toast
-from artemis.tools.web_fetch import fetch_page
+from artemis.tools.web_fetch import FetchError, fetch_page
 
 ACTIVE = ("running", "cancelling")
 REPORT_DIR = "arastirma"
+JOB_STATE_DIR = "research_jobs"
 JOIN_SECONDS = 5.0
 # Zaman aşımı döngüde zaten uygulanır; bu yalnız takılı bir sağlayıcıya karşı dış sınırdır.
 OUTER_GRACE_SECONDS = 30.0
@@ -162,8 +164,12 @@ class ResearchJobs:
                     "VALUES (?, ?, 'running', ?, ?)",
                     (job_id, topic, limit, time.time()),
                 )
+            # Yalıtılmış state_dir: kullanıcının trusted_sites.json dosyası işle paylaşılmaz.
             job_settings = self.settings.model_copy(
-                update={"max_seconds": self.settings.research.max_seconds}
+                update={
+                    "max_seconds": self.settings.research.max_seconds,
+                    "state_dir": self.settings.state_dir / JOB_STATE_DIR / job_id,
+                }
             )
             # Kullanıcı bağlamından ayrı: yalnız arama ve sayfa okuma taşınır.
             self._context = ToolContext(
@@ -311,7 +317,8 @@ class ResearchJobs:
 
         async def fetch(url: str) -> dict[str, Any]:
             if left_fetches[0] <= 0:
-                raise ValueError("Sayfa okuma sayacı bitti; yeni sayfa okunmaz.")
+                self.audit.emit("research_denied", job_id=job_id, tool="web_fetch")
+                raise FetchError(t("Sayfa okuma sayacı bitti; yeni sayfa okunmaz."))
             left_fetches[0] -= 1
             self.audit.emit("research_fetch", job_id=job_id, remaining=left_fetches[0])
             page = (

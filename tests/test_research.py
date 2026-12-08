@@ -21,10 +21,15 @@ from artemis.brain.models import Completion, ToolCall
 from artemis.config.settings import ModelConfig, ResearchConfig, Settings
 from artemis.memory.companion import companion_dir, ensure_skeleton
 from artemis.safety.audit import AuditLog
-from artemis.safety.gate import SafetyGate, TurnState
+from artemis.safety.gate import (
+    SafetyGate,
+    TurnState,
+    remember_site,
+    trusted_sites_path,
+)
 from artemis.tools import research_jobs
 from artemis.tools.base import ToolContext
-from artemis.tools.plugins.information import WebFetch, WebSearch
+from artemis.tools.plugins.information import FetchArguments, WebFetch, WebSearch
 from artemis.tools.plugins.research import (
     ResearchCancel,
     ResearchResult,
@@ -33,6 +38,7 @@ from artemis.tools.plugins.research import (
 )
 from artemis.tools.registry import ToolRegistry
 from artemis.tools.research_jobs import SYSTEM_PROMPT, ResearchJobs
+from artemis.tools.web_fetch import FetchError
 
 SECRET = "GIZLI-KIMLIK-NOTU"
 
@@ -464,3 +470,53 @@ async def test_small_context_model_caps_fetch_budget(
     assert start_events[-1]["max_fetches"] == 4
     messages = env.provider.requests[0]
     assert messages[0].content == SYSTEM_PROMPT.format(n=3, f=4)
+
+
+async def test_research_job_isolates_state_dir_from_user_trusted_sites(
+    tmp_path: Path,
+) -> None:
+    provider = scripted(
+        fetch_call("https://example.org/page-1", 1),
+        fetch_call("https://example.org/page-2", 2),
+        Completion(content="Sentez raporu."),
+    )
+    env = Env(tmp_path, provider, max_searches=3, max_fetches=1)
+    # Kullanıcı ana state_dir'de example.org'a güvenmiş olsa bile iş bunu devralmamalı.
+    remember_site(trusted_sites_path(env.settings.state_dir), "example.org")
+    await env.call("research_start", topic="Yalıtım", max_fetches=1)
+    job = env.wait()
+    assert job["status"] == "done"
+    assert env.jobs._context is not None
+    assert env.jobs._context.settings.state_dir != env.settings.state_dir
+    assert env.fetches == ["https://example.org/page-1"]
+    assert any(e.get("tool") == "web_fetch" for e in env.events("research_denied"))
+    dispatches = [e for e in env.events("tool_dispatch") if e.get("tool") == "web_fetch"]
+    assert dispatches and all(not e.get("trusted_site") for e in dispatches)
+
+
+async def test_research_fetch_counter_exceeded_emits_denied_and_raises_fetch_error(
+    tmp_path: Path,
+) -> None:
+    provider = scripted(
+        fetch_call("https://example.org/page-1", 1),
+        Completion(content="Sentez raporu."),
+    )
+    env = Env(tmp_path, provider, max_searches=3, max_fetches=1)
+    await env.call("research_start", topic="Sayaç", max_fetches=1)
+    job = env.wait()
+    assert job["status"] == "done"
+    assert env.jobs._context is not None
+
+    before_denied = len(env.events("research_denied"))
+    with pytest.raises(FetchError, match="Sayfa okuma sayacı bitti"):
+        await env.jobs._context.services["web_fetch"]("https://example.org/extra")
+    assert len(env.events("research_denied")) == before_denied + 1
+    assert env.events("research_denied")[-1]["tool"] == "web_fetch"
+
+    result = await WebFetch().execute(
+        FetchArguments(url="https://example.org/extra-2"), env.jobs._context
+    )
+    assert not result.success and result.status == "error"
+    assert "Sayfa okuma sayacı bitti" in result.message
+    assert "ağ işlemi başarısız oldu" not in result.message
+    assert len(env.events("research_denied")) == before_denied + 2
