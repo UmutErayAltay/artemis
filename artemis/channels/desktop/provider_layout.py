@@ -32,6 +32,7 @@ from artemis.channels.desktop.form_kit import (
     group,
     meta_label,
 )
+from artemis.channels.desktop.local_model_box import LocalModelBox
 from artemis.channels.desktop.page_kit import SettingsTabWidget
 from artemis.channels.desktop.retranslate import set_i18n_context
 from artemis.channels.desktop.widgets import with_help
@@ -109,6 +110,9 @@ def build_provider_tabs(section: ProviderSection, layout: QVBoxLayout) -> None:
     manage_layout = QVBoxLayout(manage_tab)
     manage_layout.setContentsMargins(0, 16, 0, 0)
     manage_layout.setSpacing(24)
+    section.local_model_box = LocalModelBox(demo=section._demo)
+    section.local_model_box.setMaximumWidth(FORM_MAX_WIDTH)
+    manage_layout.addWidget(section.local_model_box)
     build_add_box(section, manage_layout)
     build_connections_box(section, manage_layout)
     manage_layout.addStretch(1)

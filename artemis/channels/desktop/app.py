@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import sys
 import tempfile
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -1141,6 +1142,19 @@ def build_window(
     if isinstance(current, QApplication):
         gui_gc.install(current)  # betikler/testler run_desktop'suz de buradan geçer
         thread_shutdown.install_exit_hooks(current)
+    if not demo:
+        # Geç içe aktarma: PySide6 yüklendikten sonra modül düzeyinde pydantic'i çekmek
+        # shiboken içe aktarma kancasıyla döngüsel içe aktarma hatası verir (Windows/CI).
+        from artemis.brain.local_model_installer import (
+            ensure_ollama_running,
+            local_ollama_startup_url,
+        )
+
+        ollama_url = local_ollama_startup_url(config_path)
+        if ollama_url is not None:
+            threading.Thread(
+                target=ensure_ollama_running, args=(ollama_url,), daemon=True
+            ).start()
     return DesktopWindow(config_path, demo=demo, voice=voice, app=app)
 
 

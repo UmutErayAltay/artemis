@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 import artemis.channels.voice.adapters as voice_adapters
-from artemis.channels.voice import ema_addon, ema_pin, ema_sidecar, ema_synthesizer
+from artemis.channels.voice import ema_pin, ema_sidecar, ema_synthesizer
 from artemis.channels.voice.adapters import (
     EMA_NOT_INSTALLED_MSG,
     EMA_OUTDATED_MSG,
@@ -376,7 +376,7 @@ async def test_stream_refuses_to_start_outdated_addon(
     exe.parent.mkdir(parents=True, exist_ok=True)
     exe.write_bytes(b"old-ema-binary")
 
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.9")
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.9")
     monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", "a" * 64)
     real_import = ema_synthesizer.importlib.import_module
     monkeypatch.setattr(
