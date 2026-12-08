@@ -362,3 +362,11 @@ def test_package_ema_addon_pin_writes_digests(tmp_path: Path) -> None:
     from artemis.channels.voice import ema_pin
 
     assert f'EMA_TREE_SHA256: str | None = "{ema_pin.tree_digest(src)}"' in text
+
+
+def test_release_windows_verifies_signer_thumbprint_when_configured() -> None:
+    """İmzalayan parmak izi tanımlıysa denetlenir; vars kullanılır (sır değil), boşsa atlanır."""
+    text = Path(".github/workflows/release-windows.yml").read_text(encoding="utf-8")
+    assert "vars.SIGNING_CERT_THUMBPRINT" in text
+    assert "SignerCertificate.Thumbprint" in text
+    assert "IsNullOrEmpty($env:EXPECTED_THUMBPRINT)" in text

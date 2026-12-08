@@ -442,3 +442,10 @@ async def test_move_files_rejects_junction_dirs_on_windows(
     copy = await run(ctx, "copy_file", source="src/a.txt", destination="link_dst/a.txt")
     assert not copy.success and not any(outside.iterdir())
     assert (root / "src" / "a.txt").read_text(encoding="utf-8") == "a.txt"
+
+
+async def test_move_files_missing_source_reports_specific_message(ctx: ToolContext) -> None:
+    (ctx.workspace / "dst").mkdir()
+    result = await run(ctx, "move_files", source_dir="yok", destination_dir="dst", pattern="*")
+    assert not result.success and result.status == "error"
+    assert "Kaynak klasör yok" in result.message  # genel "yol geçersiz" iletisine düşmez

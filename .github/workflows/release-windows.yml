@@ -237,9 +237,19 @@ jobs:
         # SignPath'ten dönen kurucu, özet listesine girmeden önce geçerli imza taşımalı.
         if: ${{ steps.signing.outputs.signpath == 'true' }}
         shell: pwsh
+        env:
+          # Thumbprint herkese açık bilgidir: sır değil, depo değişkeni (vars) kullanılır.
+          EXPECTED_THUMBPRINT: ${{ vars.SIGNING_CERT_THUMBPRINT }}
         run: |
           $sig = Get-AuthenticodeSignature "dist/installer/Artemis-Setup-$env:APP_VERSION.exe"
           if ($sig.Status -ne "Valid") { throw "İmzalı kurucu imzası geçersiz: $($sig.Status)" }
+          # Beklenen sertifika parmak izi tanımlıysa imzalayan o olmalı (boşsa denetim atlanır).
+          if (-not [string]::IsNullOrEmpty($env:EXPECTED_THUMBPRINT)) {
+            $actual = $sig.SignerCertificate.Thumbprint
+            if ($actual -ne $env:EXPECTED_THUMBPRINT.Trim()) {
+              throw "İmzalayan sertifika parmak izi beklenenle eşleşmiyor: $actual"
+            }
+          }
 
       - name: Unsigned build fallback notice
         if: ${{ steps.signing.outputs.signpath != 'true' }}
