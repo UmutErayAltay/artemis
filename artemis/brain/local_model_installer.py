@@ -39,6 +39,9 @@ _ALLOWED_HF_HOSTS = ("huggingface.co", "hf.co")
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 _OLLAMA_START_LOCK = threading.Lock()
 _CHUNK_BYTES = 1024 * 1024
+_OLLAMA_CREATE_POLL_SECONDS = 0.2
+_OLLAMA_CREATE_TIMEOUT_SECONDS = 600.0
+_OLLAMA_STOP_GRACE_SECONDS = 5.0
 
 ProgressFn = Callable[[int, int | None], None]
 CancelFn = Callable[[], bool]
@@ -70,13 +73,13 @@ def _format_origin(url: str) -> str | None:
 
 
 def is_local_ollama_url(url: str) -> bool:
-    """Adres yerel Ollama varsayılan portunu (11434) gösteriyorsa True döner."""
+    """Adres yerel Ollama varsayılan portunu (11434) HTTP ile gösteriyorsa True döner."""
     try:
         parsed = urlsplit(url.strip())
         port = parsed.port
     except ValueError:
         return False
-    if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
+    if parsed.scheme != "http" or parsed.username or parsed.password:
         return False
     host = (parsed.hostname or "").lower()
     return host in _LOCAL_HOSTS and port == 11434
@@ -268,10 +271,14 @@ def download_artemis_4b_gguf(
             progress(size, size)
         return dest_path
 
-    tmp_path = target_dir / f".{ARTEMIS_4B_FILENAME}.tmp"
+    fd, tmp_name = tempfile.mkstemp(
+        dir=target_dir, prefix=f".{ARTEMIS_4B_FILENAME}.", suffix=".tmp"
+    )
+    tmp_path = Path(tmp_name)
     hasher = hashlib.sha256()
     downloaded = 0
     try:
+        os.close(fd)
         try:
             with (
                 httpx.Client(
@@ -312,6 +319,21 @@ def download_artemis_4b_gguf(
         raise
 
 
+def _terminate_process(
+    proc: subprocess.Popen[Any], grace_s: float = _OLLAMA_STOP_GRACE_SECONDS
+) -> None:
+    """Alt süreci nazikçe sonlandırır, kısa süre içinde çıkmazsa zorla kapatır."""
+    with contextlib.suppress(OSError):
+        proc.terminate()
+    try:
+        proc.wait(timeout=grace_s)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):
+            proc.kill()
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            proc.wait(timeout=grace_s)
+
+
 def install_artemis_4b(
     dest_dir: Path | None = None,
     *,
@@ -344,20 +366,40 @@ def install_artemis_4b(
     run_kwargs: dict[str, Any] = (
         {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
     )
+    proc = subprocess.Popen(
+        [str(exe), "create", ARTEMIS_4B_MODEL_NAME, "-f", str(modelfile_path)],
+        shell=False,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=_ollama_environment(),
+        **run_kwargs,
+    )
+    deadline = time.monotonic() + _OLLAMA_CREATE_TIMEOUT_SECONDS
+    terminated = False
     try:
-        subprocess.run(
-            [str(exe), "create", ARTEMIS_4B_MODEL_NAME, "-f", str(modelfile_path)],
-            shell=False,
-            check=True,
-            capture_output=True,
-            text=True,
-            env=_ollama_environment(),
-            **run_kwargs,
-        )
-    except subprocess.CalledProcessError as exc:
+        while True:
+            code = proc.poll()
+            if code is not None:
+                break
+            if cancelled is not None and cancelled():
+                _terminate_process(proc)
+                terminated = True
+                raise ValueError("Kurulum iptal edildi.")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                _terminate_process(proc)
+                terminated = True
+                raise RuntimeError(t("Ollama model kaydı zaman aşımına uğradı."))
+            time.sleep(min(_OLLAMA_CREATE_POLL_SECONDS, remaining))
+    except BaseException:
+        if not terminated:
+            _terminate_process(proc)
+        raise
+    if code != 0:
         raise RuntimeError(
-            t("Ollama modeli kaydedemedi (çıkış kodu {code}).").format(code=exc.returncode)
-        ) from exc
+            t("Ollama modeli kaydedemedi (çıkış kodu {code}).").format(code=code)
+        )
     return gguf_path
 
 

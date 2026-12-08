@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 from collections.abc import Callable
 from contextlib import suppress
 from decimal import Decimal
@@ -253,8 +254,10 @@ def _chat_calls(value: Any) -> list[ToolCall]:
     return calls
 
 
-async def _maybe_start_ollama(url: str) -> bool:
-    return is_local_ollama_url(url) and await asyncio.to_thread(ensure_ollama_running, url)
+async def _maybe_start_ollama(url: str, remaining: float) -> bool:
+    if remaining <= 0 or not is_local_ollama_url(url):
+        return False
+    return await asyncio.to_thread(ensure_ollama_running, url, timeout_s=min(8.0, remaining))
 
 
 async def _post(
@@ -264,14 +267,17 @@ async def _post(
         raise RetryableProviderError("Sağlayıcı için ayrılan süre doldu.")
     # Hata metnine URL, yanıt veya HTTP nesnesi koymak sır sızdırabileceğinden
     # istisna zinciri de dışarı taşınmaz. Redirect yeni bir sunucuya anahtar taşıyamaz.
+    deadline = time.monotonic() + timeout
     response: httpx.Response | None = None
     for attempt in range(2):
+        if (remaining := deadline - time.monotonic()) <= 0:
+            break
         try:
-            async with httpx.AsyncClient(follow_redirects=False, timeout=timeout) as client:
+            async with httpx.AsyncClient(follow_redirects=False, timeout=remaining) as client:
                 response = await client.post(url, json=payload, headers=headers)
             break
         except httpx.ConnectError:
-            if attempt == 0 and await _maybe_start_ollama(url):
+            if attempt == 0 and await _maybe_start_ollama(url, deadline - time.monotonic()):
                 continue
             break
         except httpx.RequestError:
@@ -454,11 +460,14 @@ async def _post_lines(
     """
     if timeout <= 0:
         raise RetryableProviderError("Sağlayıcı için ayrılan süre doldu.")
+    deadline = time.monotonic() + timeout
     for attempt in range(2):
+        if (remaining := deadline - time.monotonic()) <= 0:
+            break
         saw_response = False
         try:
             async with (
-                httpx.AsyncClient(follow_redirects=False, timeout=timeout) as client,
+                httpx.AsyncClient(follow_redirects=False, timeout=remaining) as client,
                 client.stream("POST", url, json=payload, headers=headers) as response,
             ):
                 saw_response = True
@@ -472,7 +481,8 @@ async def _post_lines(
                         on_line(line)
                 return
         except httpx.ConnectError:
-            if attempt == 0 and not saw_response and await _maybe_start_ollama(url):
+            remaining = deadline - time.monotonic()
+            if attempt == 0 and not saw_response and await _maybe_start_ollama(url, remaining):
                 continue
             break
         except httpx.RequestError:

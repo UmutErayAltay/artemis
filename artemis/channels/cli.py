@@ -228,7 +228,16 @@ def install_local_model(config_path: Path, target: str = "artemis-4b") -> int:
     try:
         local_model_installer.install_artemis_4b(progress=on_progress, status=print)
         local_model_installer.register_artemis_4b_in_config(config_path, set_primary=True)
-    except (OSError, ValueError, RuntimeError, ValidationError, yaml.YAMLError) as error:
+    except (ValidationError, yaml.YAMLError) as error:
+        # Config doğrulama/YAML hatasının ham metni kullanıcı yanlışlıkla sır yazmış olabilir.
+        print(
+            t(
+                "Yapılandırma doğrulanamadı ({error_type}). Ayar dosyasını kontrol edin."
+            ).format(error_type=type(error).__name__),
+            file=sys.stderr,
+        )
+        return 1
+    except (OSError, ValueError, RuntimeError) as error:
         print(str(error), file=sys.stderr)
         return 1
     print(t("artemis-4b kuruldu ve yapılandırmaya eklendi."))

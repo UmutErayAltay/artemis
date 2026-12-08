@@ -82,6 +82,42 @@ def test_ema_release_urls_fixed_repo_and_version_validation(
             ema_addon.ema_release_urls(bad)
 
 
+def test_release_tag_allowlist_in_addon_and_packager() -> None:
+    """#92: sürüm etiketi kara liste yerine sıkı izinli karakter listesiyle doğrulanır."""
+    import importlib.util
+
+    script_path = Path(__file__).resolve().parent.parent / "scripts" / "package_ema_addon.py"
+    spec = importlib.util.spec_from_file_location("package_ema_addon", script_path)
+    assert spec is not None and spec.loader is not None
+    packager = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(packager)
+
+    for valid in ("v0.2.12", "ema-v0.2.13", "release_1.0-rc1"):
+        assert ema_addon._normalize_release_tag(valid) == valid
+        assert packager._validate_release_tag(valid) == valid
+        _, zip_url, manifest_url = ema_addon.ema_release_urls("0.2.12", release_tag=valid)
+        assert f"/releases/download/{valid}/" in zip_url
+        assert f"/releases/download/{valid}/SHA256SUMS.txt" in manifest_url
+
+    for invalid in (
+        "",
+        "   ",
+        ".",
+        "..",
+        "v1/../x",
+        "v1 x",
+        "v1\\x",
+        "v1?a=b",
+        "v1#frag",
+        "v1%2f..",
+        "v1..2",
+    ):
+        with pytest.raises(ValueError, match="etiket"):
+            ema_addon._normalize_release_tag(invalid)
+        with pytest.raises(ValueError, match="etiket"):
+            packager._validate_release_tag(invalid)
+
+
 def test_parse_sha256sums_valid_missing_and_conflicting() -> None:
     h1 = "a" * 64
     h2 = "b" * 64

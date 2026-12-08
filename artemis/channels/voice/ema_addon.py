@@ -45,6 +45,7 @@ _ACTIVE_INSTALLS_LOCK = threading.Lock()
 _ACTIVE_INSTALL_DIRS: set[Path] = set()
 
 _VERSION_RE = re.compile(r"^\d+(?:\.\d+)+(?:[a-zA-Z0-9._-]+)?$")
+_RELEASE_TAG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _COPY_CHUNK_BYTES = 64 * 1024
@@ -83,10 +84,9 @@ def _normalize_release_tag(tag: str) -> str:
     cleaned = tag.strip()
     if (
         not cleaned
-        or "/" in cleaned
-        or "\\" in cleaned
+        or _RELEASE_TAG_RE.fullmatch(cleaned) is None
         or ".." in cleaned
-        or any(ch.isspace() for ch in cleaned)
+        or cleaned == "."
     ):
         raise ValueError(f"Geçersiz EMA sürüm etiketi: {tag!r}")
     return cleaned

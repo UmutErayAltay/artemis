@@ -6,6 +6,7 @@ import hashlib
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ from artemis.brain.providers import OllamaProvider, OpenAICompatibleProvider
 from artemis.channels import cli
 from artemis.config.paths import local_models_dir
 from artemis.config.settings import EndpointConfig, ModelConfig, Settings, load_settings
+from artemis.tools import credentials
 
 _REAL_HTTPX_CLIENT = httpx.Client
 
@@ -68,6 +70,47 @@ def _base_config(tmp_path: Path, *, primary: str = "") -> Path:
     return path
 
 
+class _FakePopen:
+    def __init__(
+        self,
+        *,
+        poll_results: list[int | None] | None = None,
+        returncode: int = 0,
+        wait_timeout_once: bool = False,
+    ) -> None:
+        self._polls = iter(poll_results if poll_results is not None else [returncode])
+        self.returncode: int | None = None
+        self._final_code = returncode
+        self._wait_timeout_once = wait_timeout_once
+        self.terminated = False
+        self.killed = False
+        self.wait_calls: list[float | None] = []
+
+    def poll(self) -> int | None:
+        if self.returncode is not None:
+            return self.returncode
+        nxt = next(self._polls, self._final_code)
+        if nxt is not None:
+            self.returncode = nxt
+        return nxt
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+    def kill(self) -> None:
+        self.killed = True
+        self.returncode = -9
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.wait_calls.append(timeout)
+        if self._wait_timeout_once and not self.killed:
+            self._wait_timeout_once = False
+            raise subprocess.TimeoutExpired(cmd="ollama", timeout=timeout or 0)
+        if self.returncode is None:
+            self.returncode = -15
+        return self.returncode
+
+
 def test_local_models_dir_windows_and_posix(tmp_path: Path) -> None:
     win = local_models_dir(env={"LOCALAPPDATA": str(tmp_path / "LocalApp")}, windows=True)
     assert win == tmp_path / "LocalApp" / "Artemis" / "models"
@@ -92,7 +135,9 @@ def test_constants_branding() -> None:
         ("http://127.0.0.1:11434", True),
         ("http://127.0.0.1:11434/v1", True),
         ("http://localhost:11434/v1/chat/completions", True),
-        ("https://[::1]:11434/v1", True),
+        ("http://[::1]:11434/v1", True),
+        ("https://127.0.0.1:11434", False),
+        ("https://[::1]:11434/v1", False),
         ("http://127.0.0.1:1234/v1", False),
         ("http://192.168.1.50:11434", False),
         ("https://example.com:11434/v1", False),
@@ -237,7 +282,7 @@ def test_download_artemis_4b_gguf_redirect_sha256_skip_and_cleanup(
     assert dest == tmp_path / ARTEMIS_4B_FILENAME
     assert dest.read_bytes() == payload
     assert progress_calls[-1] == (len(payload), len(payload))
-    assert not (tmp_path / f".{ARTEMIS_4B_FILENAME}.tmp").exists()
+    assert list(tmp_path.glob("*.tmp")) == []
 
     # İkinci çağrı aynı SHA-256 ile indirmeyi atlar
     _mock_hf_client(
@@ -260,7 +305,7 @@ def test_download_artemis_4b_gguf_rejects_bad_redirect_sha_and_cancel(
     )
     with pytest.raises(ValueError, match="yönlendirilemez"):
         download_artemis_4b_gguf(tmp_path)
-    assert not (tmp_path / f".{ARTEMIS_4B_FILENAME}.tmp").exists()
+    assert list(tmp_path.glob("*.tmp")) == []
 
     # 2. SHA-256 uyuşmazlığında .tmp temizlenir
     _mock_hf_client(
@@ -272,12 +317,12 @@ def test_download_artemis_4b_gguf_rejects_bad_redirect_sha_and_cancel(
     with pytest.raises(ValueError, match="SHA-256"):
         download_artemis_4b_gguf(tmp_path)
     assert not (tmp_path / ARTEMIS_4B_FILENAME).exists()
-    assert not (tmp_path / f".{ARTEMIS_4B_FILENAME}.tmp").exists()
+    assert list(tmp_path.glob("*.tmp")) == []
 
     # 3. İptalde .tmp temizlenir
     with pytest.raises(ValueError, match="iptal"):
         download_artemis_4b_gguf(tmp_path, cancelled=lambda: True)
-    assert not (tmp_path / f".{ARTEMIS_4B_FILENAME}.tmp").exists()
+    assert list(tmp_path.glob("*.tmp")) == []
 
 
 def test_download_artemis_4b_gguf_enforces_max_bytes(
@@ -290,7 +335,7 @@ def test_download_artemis_4b_gguf_enforces_max_bytes(
     )
     with pytest.raises(OSError, match="boyut"):
         download_artemis_4b_gguf(tmp_path)
-    assert not (tmp_path / f".{ARTEMIS_4B_FILENAME}.tmp").exists()
+    assert list(tmp_path.glob("*.tmp")) == []
 
 
 def test_render_modelfile_template(tmp_path: Path) -> None:
@@ -321,19 +366,84 @@ def test_install_artemis_4b_missing_ollama_and_success(
     exe.write_bytes(b"exe")
     monkeypatch.setattr(installer, "find_ollama_executable", lambda: exe)
     monkeypatch.setattr(installer, "ensure_ollama_running", lambda _url: True)
-    ran: list[tuple[list[str], bool]] = []
+    ran: list[tuple[list[str], bool, object, object]] = []
     statuses: list[str] = []
 
-    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        ran.append((cmd, bool(kwargs.get("shell"))))
-        return subprocess.CompletedProcess(cmd, 0)
+    def fake_popen(cmd: list[str], **kwargs: Any) -> _FakePopen:
+        ran.append((cmd, bool(kwargs.get("shell")), kwargs.get("stdout"), kwargs.get("stderr")))
+        return _FakePopen(poll_results=[0], returncode=0)
 
-    monkeypatch.setattr(installer.subprocess, "run", fake_run)
+    monkeypatch.setattr(installer.subprocess, "Popen", fake_popen)
     result = install_artemis_4b(tmp_path, status=statuses.append)
     assert result == gguf
     assert (tmp_path / "Modelfile").is_file()
-    assert ran == [([str(exe), "create", "artemis-4b", "-f", str(tmp_path / "Modelfile")], False)]
+    assert ran == [
+        (
+            [str(exe), "create", "artemis-4b", "-f", str(tmp_path / "Modelfile")],
+            False,
+            subprocess.DEVNULL,
+            subprocess.DEVNULL,
+        )
+    ]
     assert statuses == ["Model indiriliyor...", "Ollama'ya kaydediliyor..."]
+
+    monkeypatch.setattr(
+        installer.subprocess,
+        "Popen",
+        lambda _cmd, **_kw: _FakePopen(poll_results=[2], returncode=2),
+    )
+    with pytest.raises(RuntimeError, match="çıkış kodu 2"):
+        install_artemis_4b(tmp_path)
+
+
+def test_install_artemis_4b_cancel_during_create_terminates_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    gguf = tmp_path / ARTEMIS_4B_FILENAME
+    gguf.write_bytes(b"gguf")
+    exe = tmp_path / "ollama.exe"
+    exe.write_bytes(b"exe")
+    monkeypatch.setattr(installer, "download_artemis_4b_gguf", lambda *_a, **_kw: gguf)
+    monkeypatch.setattr(installer, "find_ollama_executable", lambda: exe)
+    monkeypatch.setattr(installer, "ensure_ollama_running", lambda _url: True)
+    monkeypatch.setattr(installer.time, "sleep", lambda _s: None)
+
+    proc = _FakePopen(poll_results=[None, None, None], returncode=0)
+    cancel_now = False
+
+    def fake_popen(_cmd: list[str], **_kwargs: Any) -> _FakePopen:
+        nonlocal cancel_now
+        cancel_now = True
+        return proc
+
+    monkeypatch.setattr(installer.subprocess, "Popen", fake_popen)
+    with pytest.raises(ValueError, match="Kurulum iptal edildi"):
+        install_artemis_4b(tmp_path, cancelled=lambda: cancel_now)
+    assert proc.terminated is True
+    assert proc.killed is False
+
+
+def test_install_artemis_4b_create_timeout_kills_unresponsive_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    gguf = tmp_path / ARTEMIS_4B_FILENAME
+    gguf.write_bytes(b"gguf")
+    exe = tmp_path / "ollama.exe"
+    exe.write_bytes(b"exe")
+    monkeypatch.setattr(installer, "download_artemis_4b_gguf", lambda *_a, **_kw: gguf)
+    monkeypatch.setattr(installer, "find_ollama_executable", lambda: exe)
+    monkeypatch.setattr(installer, "ensure_ollama_running", lambda _url: True)
+    monkeypatch.setattr(installer, "_OLLAMA_CREATE_TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(installer.time, "sleep", lambda _s: None)
+    ticks = iter([100.0, 102.0])
+    monkeypatch.setattr(installer.time, "monotonic", lambda: next(ticks, 102.0))
+
+    proc = _FakePopen(poll_results=[None, None], returncode=0, wait_timeout_once=True)
+    monkeypatch.setattr(installer.subprocess, "Popen", lambda _cmd, **_kw: proc)
+    with pytest.raises(RuntimeError, match="zaman aşımına uğradı"):
+        install_artemis_4b(tmp_path)
+    assert proc.terminated is True
+    assert proc.killed is True
 
 
 def test_register_artemis_4b_in_config_primary_and_preserve(tmp_path: Path) -> None:
@@ -360,7 +470,7 @@ async def test_provider_connect_error_autostarts_local_ollama_and_retries(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     attempts = 0
-    started: list[str] = []
+    started: list[tuple[str, float]] = []
 
     class _FakeAsyncClient:
         def __init__(self, **_kwargs: Any) -> None:
@@ -396,11 +506,12 @@ async def test_provider_connect_error_autostarts_local_ollama_and_retries(
             )
 
     monkeypatch.setattr(providers.httpx, "AsyncClient", _FakeAsyncClient)
-    monkeypatch.setattr(
-        providers,
-        "ensure_ollama_running",
-        lambda url: (started.append(url) or True),
-    )
+
+    def fake_ensure_ollama(url: str, *, timeout_s: float = 8.0) -> bool:
+        started.append((url, timeout_s))
+        return True
+
+    monkeypatch.setattr(providers, "ensure_ollama_running", fake_ensure_ollama)
 
     compat_settings = Settings(
         workspace=tmp_path,
@@ -419,7 +530,7 @@ async def test_provider_connect_error_autostarts_local_ollama_and_retries(
         [Message(role="user", content="selam")], [], timeout=5
     )
     assert done.content == "Merhaba"
-    assert attempts == 2 and len(started) == 1
+    assert attempts == 2 and len(started) == 1 and 0 < started[0][1] <= 5.0
 
     attempts = 0
     started.clear()
@@ -433,7 +544,7 @@ async def test_provider_connect_error_autostarts_local_ollama_and_retries(
         [Message(role="user", content="selam")], [], timeout=5
     )
     assert done_native.content == "Merhaba"
-    assert attempts == 2 and len(started) == 1
+    assert attempts == 2 and len(started) == 1 and 0 < started[0][1] <= 5.0
 
     # Yerel Ollama olmayan adresler için ensure_ollama_running çağrılmaz
     attempts = 0
@@ -457,6 +568,76 @@ async def test_provider_connect_error_autostarts_local_ollama_and_retries(
         )
     assert started == []
 
+    # https://127.0.0.1:11434 yerel otomatik başlatma için geçerli değildir
+    attempts = 0
+    started.clear()
+    https_local = Settings(
+        workspace=tmp_path,
+        state_dir=tmp_path / "s",
+        audit_path=tmp_path / "a.jsonl",
+        endpoints={
+            "ollama_tls": EndpointConfig(base_url="https://127.0.0.1:11434/v1", api_key=False)
+        },
+    )
+    https_model = ModelConfig(
+        provider="openai_compatible",
+        endpoint="ollama_tls",
+        model="artemis-4b:latest",
+        input_per_million=0,
+        output_per_million=0,
+    )
+    with pytest.raises(RetryableProviderError):
+        await OpenAICompatibleProvider(https_local, https_model).complete(
+            [Message(role="user", content="selam")], [], timeout=5
+        )
+    assert started == []
+
+
+async def test_provider_autostart_respects_remaining_timeout_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, float]] = []
+
+    def fake_ensure(url: str, *, timeout_s: float = 8.0) -> bool:
+        calls.append((url, timeout_s))
+        return False
+
+    monkeypatch.setattr(providers, "ensure_ollama_running", fake_ensure)
+
+    class _FailClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _FailClient:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def post(self, _url: str, **_kwargs: Any) -> httpx.Response:
+            raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(providers.httpx, "AsyncClient", _FailClient)
+    ticks = iter([10.0, 10.0, 10.5])
+    monkeypatch.setattr(providers.time, "monotonic", lambda: next(ticks, 10.5))
+    with pytest.raises(RetryableProviderError):
+        await providers._post("http://127.0.0.1:11434/api/chat", {}, {}, timeout=2.0)
+    assert calls == [("http://127.0.0.1:11434/api/chat", pytest.approx(1.5))]
+
+    calls.clear()
+    ticks_big = iter([10.0, 10.0, 10.5])
+    monkeypatch.setattr(providers.time, "monotonic", lambda: next(ticks_big, 10.5))
+    with pytest.raises(RetryableProviderError):
+        await providers._post("http://127.0.0.1:11434/api/chat", {}, {}, timeout=20.0)
+    assert calls == [("http://127.0.0.1:11434/api/chat", 8.0)]
+
+    calls.clear()
+    ticks_expired = iter([10.0, 10.0, 13.0])
+    monkeypatch.setattr(providers.time, "monotonic", lambda: next(ticks_expired, 13.0))
+    with pytest.raises(RetryableProviderError):
+        await providers._post("http://127.0.0.1:11434/api/chat", {}, {}, timeout=2.0)
+    assert calls == []
+
 
 def test_build_window_autostarts_ollama_only_when_not_demo(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -465,6 +646,10 @@ def test_build_window_autostarts_ollama_only_when_not_demo(
     from PySide6.QtWidgets import QApplication
 
     from artemis.channels.desktop import app as desktop_app
+    from artemis.channels.desktop import bridge as desktop_bridge
+    from artemis.channels.desktop.demo import create_demo_parts
+    from artemis.channels.desktop.settings_panel import SettingsPanel
+    from artemis.channels.runtime import create_runtime as real_create_runtime
     from tests.test_desktop_gui import _close_cleanly
 
     qt_app = QApplication.instance() or QApplication([])
@@ -472,22 +657,41 @@ def test_build_window_autostarts_ollama_only_when_not_demo(
     register_artemis_4b_in_config(cfg, set_primary=True)
 
     called: list[str] = []
-    monkeypatch.setattr(
-        desktop_app,
-        "ensure_ollama_running",
-        lambda url=OLLAMA_DEFAULT_BASE_URL: (called.append(url) or True),
-    )
+    started = threading.Event()
+
+    def fake_ensure_ollama(url: str = OLLAMA_DEFAULT_BASE_URL) -> bool:
+        called.append(url)
+        started.set()
+        return True
+
+    monkeypatch.setattr(desktop_app, "ensure_ollama_running", fake_ensure_ollama)
 
     demo_win = desktop_app.build_window(cfg, demo=True, app=qt_app)
     _close_cleanly(qt_app, demo_win)
     assert called == []
 
+    monkeypatch.setattr(SettingsPanel, "_refresh_devices", lambda _self, _settings: None)
+
+    def fake_create_runtime(
+        path: Path, approve: Any, *, on_record: Any = None, **_kwargs: Any
+    ) -> Any:
+        settings, provider, registry, audit = create_demo_parts(tmp_path / "rt", on_record)
+        return real_create_runtime(
+            path,
+            approve,
+            settings=settings,
+            provider=provider,
+            registry=registry,
+            audit=audit,
+        )
+
+    monkeypatch.setattr(desktop_bridge, "create_runtime", fake_create_runtime)
+
     real_win = desktop_app.build_window(cfg, demo=False, app=qt_app)
-    for _ in range(50):
-        qt_app.processEvents()
-        if called:
-            break
-    _close_cleanly(qt_app, real_win)
+    try:
+        assert started.wait(timeout=5.0)
+    finally:
+        _close_cleanly(qt_app, real_win)
     assert called == ["http://127.0.0.1:11434/v1"]
 
 
@@ -552,6 +756,7 @@ def test_cli_model_install(
         calls.append("installed")
         return tmp_path / ARTEMIS_4B_FILENAME
 
+    monkeypatch.setattr(credentials, "load_into_environment", lambda: None)
     monkeypatch.setattr(installer, "install_artemis_4b", fake_install)
     monkeypatch.setattr(
         sys, "argv", ["artemis", "model", "install", "artemis-4b", "--config", str(cfg)]
@@ -564,6 +769,32 @@ def test_cli_model_install(
     assert settings.primary_model == "artemis-4b"
     assert settings.models["artemis-4b"].endpoint == "ollama"
     assert "artemis-4b kuruldu" in capsys.readouterr().out
+
+
+def test_cli_model_install_hides_raw_yaml_and_validation_errors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = "SAHTE-GIZLI-ANAHTAR-999"
+    monkeypatch.setattr(
+        installer, "install_artemis_4b", lambda **_kw: tmp_path / ARTEMIS_4B_FILENAME
+    )
+
+    bad_yaml = tmp_path / "broken.yaml"
+    bad_yaml.write_text(f"primary_model: [{secret}\n", encoding="utf-8")
+    assert cli.install_local_model(bad_yaml) == 1
+    err_yaml = capsys.readouterr().err
+    assert secret not in err_yaml
+    assert "Error" in err_yaml
+
+    bad_cfg = tmp_path / "invalid.yaml"
+    bad_cfg.write_text(
+        yaml.safe_dump({"primary_model": "x", "daily_budget_usd": secret}),
+        encoding="utf-8",
+    )
+    assert cli.install_local_model(bad_cfg) == 1
+    err_val = capsys.readouterr().err
+    assert secret not in err_val
+    assert "ValidationError" in err_val
 
 
 def test_connect_wizard_and_provider_section_wiring(
@@ -623,13 +854,10 @@ def test_ollama_subprocesses_do_not_inherit_secrets(
     monkeypatch.setattr(installer, "find_ollama_executable", lambda: exe)
     envs: list[dict[str, str]] = []
 
-    def fake_popen(_cmd: list[str], **kwargs: Any) -> object:
+    def fake_popen(_cmd: list[str], **kwargs: Any) -> _FakePopen:
+        assert kwargs.get("shell", False) is False
         envs.append(kwargs["env"])
-        return object()
-
-    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        envs.append(kwargs["env"])
-        return subprocess.CompletedProcess(cmd, 0)
+        return _FakePopen(poll_results=[0], returncode=0)
 
     checks = iter([False, False, False, True])
     monkeypatch.setattr(installer, "is_ollama_running", lambda _url: next(checks, True))
@@ -641,7 +869,6 @@ def test_ollama_subprocesses_do_not_inherit_secrets(
     gguf.write_bytes(b"gguf")
     monkeypatch.setattr(installer, "download_artemis_4b_gguf", lambda *_a, **_kw: gguf)
     monkeypatch.setattr(installer, "ensure_ollama_running", lambda _url: True)
-    monkeypatch.setattr(installer.subprocess, "run", fake_run)
     install_artemis_4b(tmp_path)
 
     assert len(envs) == 2
