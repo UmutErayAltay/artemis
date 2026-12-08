@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -118,6 +118,7 @@ class LocalModelBox(_HeightForWidthBox):
         )
         self.info_label.setObjectName("muted")
         self.info_label.setWordWrap(True)
+        self.info_label.setTextFormat(Qt.TextFormat.PlainText)  # hata metni dış veridir
         inner.addWidget(self.info_label)
 
         self.progress_bar = QProgressBar()
@@ -129,6 +130,7 @@ class LocalModelBox(_HeightForWidthBox):
         self.status_label = _WrapLabel()
         self.status_label.setObjectName("hint")
         self.status_label.setWordWrap(True)
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)  # hata metni dış veridir
         inner.addWidget(self.status_label)
 
         actions = QHBoxLayout()
