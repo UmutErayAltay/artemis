@@ -48,6 +48,24 @@ def ema_addon_dir(
     return base / "artemis" / "engines" / "ema"
 
 
+def local_models_dir(
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+    windows: bool | None = None,
+) -> Path:
+    """Yerel GGUF model dosyalarının indirildiği kullanıcı klasörü."""
+    actual_env = os.environ if env is None else env
+    actual_home = Path.home() if home is None else Path(home)
+    is_windows = (sys.platform == "win32") if windows is None else windows
+    if is_windows:
+        localappdata = actual_env.get("LOCALAPPDATA")
+        base = Path(localappdata) if localappdata else actual_home / "AppData" / "Local"
+        return base / "Artemis" / "models"
+    xdg_data = actual_env.get("XDG_DATA_HOME")
+    base = Path(xdg_data) if xdg_data else actual_home / ".local" / "share"
+    return base / "artemis" / "models"
+
+
 def ema_sidecar_executable(
     addon_dir: Path | None = None,
     *,

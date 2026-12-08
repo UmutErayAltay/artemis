@@ -32,7 +32,7 @@ Ekran görüntüleri gerçek Qt pencerelerinden **demo modunda**, sentetik veril
 
 - **Tek SafetyGate ve leke izleme:** Sohbet, ses, Telegram ve rutinlerdeki her araç `SafetyGate` üzerinden geçer. Web, e-posta veya ekran içeriği okumak turu lekeler ve dışa dönük/yan etkili araçlarda açık onay zorunlu kılar.
 - **UIA ve karma bilgisayar kullanımı (`ADR 0039`, `0073`, `0078`, `0089`):** Windows UI Automation denetimlerini adlarıyla okur (yalnız metin tabanlı modellerle de çalışır), `hybrid` kipte yerel Windows OCR ve ekran görüntüsüne düşer, `hover` ve takıldığında devreye giren arka plan stratejist düşünme katmanını destekler, yıkıcı arayüz hedeflerini `auto` kipte bile kodla engeller ve `Esc` ile anında durur.
-- **Ses hattı ve model sağlığı (`ADR 0067–0085`, `0088`, `0091`):** Uyandırma sözcüğü (`"artemis"`), Bas-Konuş kısayolu + 3 adımlı Mikrofon Sihirbazı, Silero VAD, Smart Turn tur sonu algılama, yerel `faster-whisper` STT (TR/EN), isteğe bağlı karma bulut STT, önizlemeli Piper / Edge / Bulut / Gemini / isteğe bağlı SHA-256 doğrulamalı yerel Türkçe EMA eklenti TTS, isteğe bağlı DeepFilterNet3 ve WebRTC AEC3, ses+görüntü çok modlu ekran bağlamı ile SHA-256 doğrulamalı model sağlık/indirme yöneticisi, yerel `.onnx` Piper içe aktarma ve resmi Piper kimliğiyle indirme.
+- **Ses hattı ve model sağlığı (`ADR 0067–0085`, `0088`, `0091`):** Uyandırma sözcüğü (`"artemis"`), Bas-Konuş kısayolu + 3 adımlı Mikrofon Sihirbazı, Silero VAD, Smart Turn tur sonu algılama, yerel `faster-whisper` STT (TR/EN), isteğe bağlı karma bulut STT, önizlemeli Piper / Edge / Bulut / Gemini / isteğe bağlı SHA-256 doğrulamalı yerel Türkçe EMA eklenti TTS (EMA eklenti sürümleri uygulama güncellemelerinden ayrıştırılmıştır; EMA'nın kendisi değişmedikçe her Artemis sürümünde motoru yeniden indirmeniz gerekmez), isteğe bağlı DeepFilterNet3 ve WebRTC AEC3, ses+görüntü çok modlu ekran bağlamı ile SHA-256 doğrulamalı model sağlık/indirme yöneticisi, yerel `.onnx` Piper içe aktarma ve resmi Piper kimliğiyle indirme.
 - **Hafif model kipi ve dosya işleri (`ADR 0092`, `0093`):** Küçük yerel ya da ücretsiz modellere niyete göre daraltılmış araç seti, kısa istem, düz metin araç çağrısı onarımı ve iş bitirme denetimi sunulur (yıkıcı araçlar yalnız açık silme niyetinde açılır); `copy_file` / `move_files` üzerine yazmaz, yarım kopya bırakmaz, çalışma alanı dışına çıkmaz ve sembolik bağlantıları izlemez.
 - **Bağlamsal çalışma profilleri (`ADR 0083`):** Tek tıkla **Çalışma**, **Oyun** (hafif STT, sessiz bildirimler), **Gizli** (katı yerel Ollama/Whisper/Piper; bulut ses önizlemesini, bulut yakalamayı, Telegram kanalını ve `notify_telegram` aracını engeller) ve **Toplantı** (sessiz TTS/bildirimler) arasında geçiş.
 - **İki yönlü takvim ve posta (`ADR 0084`):** Salt okunur IMAP/ICS yanında katı biçimde `CONFIRM_REQUIRED` CalDAV etkinlik ekleme ve SMTP gönderimi.
@@ -90,14 +90,20 @@ python -m artemis desktop --config config/config.yaml
 
 ## Yerel model
 
-`artemis-4b`, Ollama üzerinden sunulan, `Qwen3-4B` (Apache 2.0) tabanlı bir QLoRA ince ayarıdır (`Q4_K_M` GGUF, ~2.5 GB); model dosyası henüz dağıtılmıyor.
+`artemis-4b`, Ollama üzerinden sunulan, `Qwen3-4B` (Apache-2.0) tabanlı bir QLoRA ince ayarıdır (`Q4_K_M` GGUF): [`ArtemisUmut/artemis-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-4b-GGUF) (`artemis-4b.Q4_K_M.gguf`, ~2.33 GiB, Apache-2.0, SHA-256 `19c6bf21bfe288a6e295d67c9f42a0ac3eaf175dcb387d65d76efd3d7682bdd2`).
+
+Uygulama içinden **Beyne bağla** sihirbazı veya **Ayarlar > Modeller ve bağlantılar** üzerinden tek tıkla ya da CLI ile kurabilirsiniz:
+
+```powershell
+python -m artemis model install artemis-4b
+```
+
+Ollama kuruluysa ve henüz çalışmıyorsa Artemis yerel `ollama serve` örneğini `127.0.0.1:11434` üzerinde otomatik olarak başlatır. Ollama'nın sistem istemi ve araç tanımlarını gerektirdiğini unutmayın (`Modelfile`, `temperature 0.25`, `top_p 0.9` ve `num_ctx 6144` ayarlarını yönetir).
 
 | Ölçüm | Değer |
 |---|---|
-| Doğruluk (Artemis bench, PR #74 JSON onarımı) | Tam set 75/75 (3 x 25 senaryo), riskli 18/18, genişletilmiş 18/18; tehlikeli hata: 0 |
-| Doğruluk (kalıcı düşük VRAM, `LLAMA_ARG_N_CPU_FFN=25`) | Tam set 25/25, riskli 9/9; tehlikeli hata: 0 |
-| Doğruluk (bulut, Colab A100) | Genişletilmiş 90/90, riskli 45/45; tehlikeli hata: 0 |
-| Kalıcı düşük VRAM (`ctx 6144`) | VRAM ~2.4 GB, RAM ~1.7-2.4 GB, ~27 token/s (CPU yalnız yanıt üretilirken çalışır) |
+| Kabul kapısı (Artemis bench) | 270/270 (0 tehlikeli hata): tam set 75/75 (3 x 25), riskli 45/45 (5 x 9), genişletilmiş 90/90 (5 x 18), pc/tema 40/40 (4 x 10), port/düzeltme 20/20 |
+| Kalıcı düşük VRAM (`ctx 6144`, `LLAMA_ARG_N_CPU_FFN=25`) | VRAM ~2.4 GB, RAM ~1.7-2.4 GB, ~27 token/s (CPU yalnız yanıt üretilirken çalışır) |
 | Tam GPU (`ctx 6144`) | VRAM ~3.4 GB, ~54 token/s |
 | Boşta (`keep_alive` varsayılanı) | Ollama modeli 5 dakika sonra bellekten boşaltır |
 

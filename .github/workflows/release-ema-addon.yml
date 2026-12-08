@@ -1,0 +1,212 @@
+name: EMA Add-on Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ema_version:
+        description: 'EMA add-on version (e.g. 0.2.13)'
+        required: true
+        type: string
+  push:
+    tags:
+      - 'ema-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build EMA Sidecar Add-on
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'
+    outputs:
+      ema_version: ${{ steps.version.outputs.ema_version }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
+      signed: ${{ steps.signing.outputs.signpath }}
+    steps:
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Resolve EMA add-on version and tag
+        id: version
+        shell: pwsh
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          INPUT_EMA_VERSION: ${{ inputs.ema_version }}
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/ema-v*") {
+            $releaseTag = $env:GITHUB_REF_NAME.Trim()
+            $emaVersion = $releaseTag.Substring(5)
+          } else {
+            $raw = [string]$env:INPUT_EMA_VERSION
+            $emaVersion = $raw.Trim().TrimStart("v", "V")
+            $releaseTag = "ema-v$emaVersion"
+          }
+          if ($emaVersion -eq "0.0.0" -or $emaVersion -notmatch '^\d+(?:\.\d+)+(?:[a-zA-Z0-9._-]+)?$') {
+            throw "Geçersiz EMA eklenti sürümü: $emaVersion"
+          }
+          "EMA_VERSION=$emaVersion" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "EMA_RELEASE_TAG=$releaseTag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ema_version=$emaVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "release_tag=$releaseTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Resolve signing mode
+        id: signing
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          $signpath = (
+            -not [string]::IsNullOrEmpty($env:SIGNPATH_API_TOKEN) -and
+            -not [string]::IsNullOrEmpty($env:SIGNPATH_ORGANIZATION_ID) -and
+            -not [string]::IsNullOrEmpty($env:SIGNPATH_PROJECT_SLUG) -and
+            -not [string]::IsNullOrEmpty($env:SIGNPATH_SIGNING_POLICY_SLUG)
+          )
+          "signpath=$($signpath.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Build EMA sidecar add-on
+        shell: pwsh
+        run: |
+          python -m venv .venv-ema
+          & ".venv-ema/Scripts/python.exe" -m pip install --upgrade pip
+          & ".venv-ema/Scripts/python.exe" -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          & ".venv-ema/Scripts/python.exe" -m pip install ema-lightning==1.1.2 pyinstaller==6.11.1
+          & ".venv-ema/Scripts/python.exe" -m PyInstaller packaging/ema_sidecar.spec --noconfirm --clean --distpath dist --workpath build/pyinstaller-ema
+
+      - name: Pre-download EMA model files and verify licenses
+        shell: pwsh
+        env:
+          HF_HOME: ${{ github.workspace }}/dist/artemis-ema/hf
+          HF_HUB_DISABLE_SYMLINKS_WARNING: '1'
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/artemis-ema/hf" | Out-Null
+          & ".venv-ema/Scripts/python.exe" -c "from huggingface_hub import hf_hub_download; [hf_hub_download('canberkkkkkk/ema-lightning', f) for f in ('config.json', 'ema.pt', 'decoder.pt')]"
+          # K9-9: model sürümü sabit. Çalışma anı çevrimdışı `main` ref'ini okur, bu yüzden
+          # sha ile indirmek yerine indirilen `main`'in sabit commit olduğu doğrulanır.
+          $pinnedRevision = "e7c96f2fc0ba843cd0f86e02786655bb56f50df8"
+          $mainRef = (Get-Content -Raw "dist/artemis-ema/hf/hub/models--canberkkkkkk--ema-lightning/refs/main").Trim()
+          if ($mainRef -ne $pinnedRevision) {
+            throw "EMA model sürümü değişti: $mainRef (beklenen $pinnedRevision). İnceleyip sabiti güncelleyin."
+          }
+          if (-not (Test-Path "dist/artemis-ema/licenses") -and (Test-Path "dist/artemis-ema/_internal/licenses")) {
+            Copy-Item -Recurse -Force "dist/artemis-ema/_internal/licenses" "dist/artemis-ema/licenses"
+          }
+          foreach ($lic in @("ema-lightning-LICENSE.txt", "normalizer-tr-LICENSE.txt", "torch-LICENSE.txt")) {
+            if (-not (Test-Path (Join-Path "dist/artemis-ema/licenses" $lic))) {
+              throw "Eksik EMA eklenti lisansı: $lic"
+            }
+          }
+
+      - name: Smoke test EMA sidecar
+        shell: pwsh
+        run: |
+          python scripts/smoke_test_ema_sidecar.py dist/artemis-ema/artemis-ema.exe
+
+      - name: Upload unsigned EMA sidecar for SignPath
+        id: upload_unsigned_ema
+        if: ${{ steps.signing.outputs.signpath == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: artemis-ema-unsigned-${{ env.EMA_VERSION }}
+          path: dist/artemis-ema/artemis-ema.exe
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Sign EMA sidecar via SignPath
+        if: ${{ steps.signing.outputs.signpath == 'true' }}
+        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: default
+          connector-url: https://githubactions.signpath.io
+          github-artifact-id: ${{ steps.upload_unsigned_ema.outputs.artifact-id }}
+          output-artifact-directory: dist/artemis-ema
+          wait-for-completion: true
+
+      - name: Smoke test signed EMA sidecar
+        # #63: imza exe'yi değiştirir; paketlenen imzalı exe de açılıp ses üretmeli.
+        if: ${{ steps.signing.outputs.signpath == 'true' }}
+        shell: pwsh
+        run: |
+          # SignPath'ten dönen exe çalıştırılmadan önce geçerli kod imzası taşımalı.
+          $sig = Get-AuthenticodeSignature "dist/artemis-ema/artemis-ema.exe"
+          if ($sig.Status -ne "Valid") { throw "İmzalı EMA exe imzası geçersiz: $($sig.Status)" }
+          python scripts/smoke_test_ema_sidecar.py dist/artemis-ema/artemis-ema.exe
+
+      - name: Unsigned build fallback notice
+        if: ${{ steps.signing.outputs.signpath != 'true' }}
+        shell: pwsh
+        run: |
+          $msg = "SignPath secrets are not configured; continuing with unsigned EMA add-on build and SHA256SUMS.txt manifest."
+          Write-Host $msg
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Signing Status`n- $msg"
+
+      - name: Package EMA sidecar archive
+        shell: pwsh
+        run: |
+          python scripts/package_ema_addon.py dist/artemis-ema dist/installer $env:EMA_VERSION --release-tag $env:EMA_RELEASE_TAG --write-manifest dist/installer/ema_addon_pin.json
+
+      - name: Generate SHA256SUMS.txt manifest
+        shell: pwsh
+        run: |
+          $emaName = "Artemis-EMA-$env:EMA_VERSION.zip"
+          $assetPath = Join-Path "dist/installer" $emaName
+          if (-not (Test-Path -Path $assetPath)) {
+            throw "EMA sürüm varlığı bulunamadı: $assetPath"
+          }
+          $hash = (Get-FileHash -Path $assetPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $manifestPath = "dist/installer/SHA256SUMS.txt"
+          [IO.File]::WriteAllText($manifestPath, "$hash  $emaName`n", [Text.UTF8Encoding]::new($false))
+          Get-Content -Path $manifestPath
+
+      - name: Upload EMA artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: artemis-ema-${{ env.EMA_VERSION }}
+          path: |
+            dist/installer/Artemis-EMA-*.zip
+            dist/installer/SHA256SUMS.txt
+            dist/installer/ema_addon_pin.json
+          if-no-files-found: error
+
+  release:
+    name: Publish EMA Add-on Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/ema-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+
+      - name: Download EMA artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: artemis-ema-${{ needs.build.outputs.ema_version }}
+          path: release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          name: Artemis EMA Add-on ${{ needs.build.outputs.ema_version }}
+          files: |
+            release-assets/Artemis-EMA-*.zip
+            release-assets/SHA256SUMS.txt
+            release-assets/ema_addon_pin.json
+          generate_release_notes: true
+          body: |
+            ${{ needs.build.outputs.signed == 'true' && 'EMA yan süreç yürütücüsü SignPath ile imzalanmıştır (certificate by SignPath Foundation).' || 'EMA yan süreç yürütücüsü henüz imzasızdır (SignPath başvurusu beklemede).' }}
+
+            Ana uygulama sürümüne bağlamak için `packaging/ema_addon_pin.json` dosyasını bu sürümdeki `ema_addon_pin.json` ile güncelleyin.

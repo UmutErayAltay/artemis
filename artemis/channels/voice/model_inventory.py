@@ -19,9 +19,10 @@ from artemis.channels.voice import denoise, ema_pin, silero, stt_catalog
 from artemis.channels.voice.ema_addon import (
     EMA_APPROX_DISK_MB,
     EMA_APPROX_DOWNLOAD_MB,
-    addon_matches_running_version,
+    addon_matches_target_version,
     compute_dir_size_bytes,
     read_cached_ema_size,
+    target_addon_version,
     write_cached_ema_size,
 )
 from artemis.channels.voice.piper_voices import (
@@ -749,8 +750,11 @@ def _ema_entry(
             # Envanter hafif kalır: ~300 MB eklenti ağacı burada özetlenmez;
             # gömülü özet varsa yalnız ağaç dışı sürüm işaretçisi denetlenir.
             pinned = bool(ema_pin.EMA_EXE_SHA256 or ema_pin.EMA_TREE_SHA256)
-            if pinned and not addon_matches_running_version(resolved_dir):
-                detail = "Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli."
+            if pinned and not addon_matches_target_version(resolved_dir):
+                detail = (
+                    f"Önceki bir EMA eklenti sürümü için kurulmuş "
+                    f"(gerekli: {target_addon_version()}); güncelleme gerekli."
+                )
                 if active:
                     detail = f"Etkin · {detail}"
                 return VoiceModelEntry(

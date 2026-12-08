@@ -45,7 +45,9 @@ def _exe_name() -> str:
     return "artemis-ema.exe" if sys.platform == "win32" else "artemis-ema"
 
 
-def test_ema_release_urls_fixed_repo_and_version_validation() -> None:
+def test_ema_release_urls_fixed_repo_and_version_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     name, zip_url, manifest_url = ema_addon.ema_release_urls("0.2.7")
     assert name == "Artemis-EMA-0.2.7.zip"
     assert (
@@ -59,9 +61,61 @@ def test_ema_release_urls_fixed_repo_and_version_validation() -> None:
 
     assert ema_addon.ema_release_urls("v1.2.3")[0] == "Artemis-EMA-1.2.3.zip"
 
+    # Varsayılan sürüm ve etiket ema_pin üzerinden bağımsız yönetilir (örn. ema-v0.2.13).
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.13")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "ema-v0.2.13")
+    t_name, t_zip, t_manifest = ema_addon.ema_release_urls()
+    assert t_name == "Artemis-EMA-0.2.13.zip"
+    assert (
+        t_zip
+        == "https://github.com/UmutErayAltay/artemis/releases/download/ema-v0.2.13/Artemis-EMA-0.2.13.zip"
+    )
+    assert (
+        t_manifest
+        == "https://github.com/UmutErayAltay/artemis/releases/download/ema-v0.2.13/SHA256SUMS.txt"
+    )
+    # Açık farklı sürüm yine kendi v<sürüm> etiketine çözülür.
+    assert ema_addon.ema_release_urls("0.2.7")[1].endswith("/v0.2.7/Artemis-EMA-0.2.7.zip")
+
     for bad in ("0.0.0", "", "invalid", "1"):
         with pytest.raises(ValueError, match="sürüm"):
             ema_addon.ema_release_urls(bad)
+
+
+def test_release_tag_allowlist_in_addon_and_packager() -> None:
+    """#92: sürüm etiketi kara liste yerine sıkı izinli karakter listesiyle doğrulanır."""
+    import importlib.util
+
+    script_path = Path(__file__).resolve().parent.parent / "scripts" / "package_ema_addon.py"
+    spec = importlib.util.spec_from_file_location("package_ema_addon", script_path)
+    assert spec is not None and spec.loader is not None
+    packager = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(packager)
+
+    for valid in ("v0.2.12", "ema-v0.2.13", "release_1.0-rc1"):
+        assert ema_addon._normalize_release_tag(valid) == valid
+        assert packager._validate_release_tag(valid) == valid
+        _, zip_url, manifest_url = ema_addon.ema_release_urls("0.2.12", release_tag=valid)
+        assert f"/releases/download/{valid}/" in zip_url
+        assert f"/releases/download/{valid}/SHA256SUMS.txt" in manifest_url
+
+    for invalid in (
+        "",
+        "   ",
+        ".",
+        "..",
+        "v1/../x",
+        "v1 x",
+        "v1\\x",
+        "v1?a=b",
+        "v1#frag",
+        "v1%2f..",
+        "v1..2",
+    ):
+        with pytest.raises(ValueError, match="etiket"):
+            ema_addon._normalize_release_tag(invalid)
+        with pytest.raises(ValueError, match="etiket"):
+            packager._validate_release_tag(invalid)
 
 
 def test_parse_sha256sums_valid_missing_and_conflicting() -> None:
@@ -509,7 +563,8 @@ def test_widget_ema_outdated_badge_and_one_click_update(
     (stage / exe_name).write_bytes(new_exe)
     new_tree_sha = ema_pin.tree_digest(stage)
 
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.9")
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.9")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "v0.2.9")
     monkeypatch.setattr(ema_pin, "EMA_ZIP_SHA256", hashlib.sha256(new_zip).hexdigest())
     monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", hashlib.sha256(new_exe).hexdigest())
     monkeypatch.setattr(ema_pin, "EMA_TREE_SHA256", new_tree_sha)

@@ -118,7 +118,7 @@ class EmaSynthesizer:
                     ema_pin.verify_ema_executable(exe)
                     ema_pin.verify_ema_tree(exe.parent)
                 except RuntimeError as error:
-                    if not ema_addon.addon_matches_running_version(exe.parent):
+                    if not ema_addon.addon_matches_target_version(exe.parent):
                         raise RuntimeError(EMA_OUTDATED_MSG) from error
                     raise
                 self._exe_verified = True

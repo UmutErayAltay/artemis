@@ -1,0 +1,22 @@
+{
+  "Bilinmeyen model: {target}": "Unknown model: {target}",
+  "Demo modunda yerel model indirilemez.": "Local models cannot be downloaded in demo mode.",
+  "Kurulum hazırlanıyor…": "Preparing installation…",
+  "Kurulum iptal edildi.": "Installation cancelled.",
+  "Model indiriliyor...": "Downloading model...",
+  "Model indiriliyor: {done_mb} / {total_mb} MB (%{pct})": "Downloading model: {done_mb} / {total_mb} MB ({pct}%)",
+  "Model indiriliyor: {done_mb} MB": "Downloading model: {done_mb} MB",
+  "Ollama başlatılamadı; lütfen Ollama'yı açıp tekrar deneyin.": "Could not start Ollama; please open Ollama and try again.",
+  "Ollama kurulu değil. İndirmek için: https://ollama.com/download": "Ollama is not installed. Download it at: https://ollama.com/download",
+  "Ollama model kaydı zaman aşımına uğradı.": "Ollama model registration timed out.",
+  "Ollama modeli kaydedemedi (çıkış kodu {code}).": "Ollama failed to register the model (exit code {code}).",
+  "Ollama'ya kaydediliyor...": "Registering with Ollama...",
+  "Qwen3-4B (QLoRA, Apache-2.0, ~2.5 GB) — Ollama ile tamamen yerel ve ücretsiz çalışır.": "Qwen3-4B (QLoRA, Apache-2.0, ~2.5 GB) — runs completely locally and free with Ollama.",
+  "Yerel model: artemis-4b": "Local model: artemis-4b",
+  "Yapılandırma doğrulanamadı ({error_type}). Ayar dosyasını kontrol edin.": "Could not validate configuration ({error_type}). Check the settings file.",
+  "artemis-4b indir ve kur": "Download and install artemis-4b",
+  "artemis-4b kuruldu ve eklendi.": "artemis-4b installed and added.",
+  "artemis-4b kuruldu ve yapılandırmaya eklendi.": "artemis-4b installed and added to configuration.",
+  "artemis-4b kuruldu.": "artemis-4b installed.",
+  "İptal ediliyor…": "Cancelling…"
+}

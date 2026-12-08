@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -17,13 +18,18 @@ from artemis.brain.agent_loop import AgentLoop
 from artemis.brain.errors import BudgetExceeded
 from artemis.brain.fake import ScriptedProvider
 from artemis.brain.models import Completion, ToolCall
-from artemis.config.settings import ResearchConfig, Settings
+from artemis.config.settings import ModelConfig, ResearchConfig, Settings
 from artemis.memory.companion import companion_dir, ensure_skeleton
 from artemis.safety.audit import AuditLog
-from artemis.safety.gate import SafetyGate, TurnState
+from artemis.safety.gate import (
+    SafetyGate,
+    TurnState,
+    remember_site,
+    trusted_sites_path,
+)
 from artemis.tools import research_jobs
 from artemis.tools.base import ToolContext
-from artemis.tools.plugins.information import WebSearch
+from artemis.tools.plugins.information import FetchArguments, WebFetch, WebSearch
 from artemis.tools.plugins.research import (
     ResearchCancel,
     ResearchResult,
@@ -32,6 +38,7 @@ from artemis.tools.plugins.research import (
 )
 from artemis.tools.registry import ToolRegistry
 from artemis.tools.research_jobs import SYSTEM_PROMPT, ResearchJobs
+from artemis.tools.web_fetch import FetchError
 
 SECRET = "GIZLI-KIMLIK-NOTU"
 
@@ -41,9 +48,20 @@ def search_call(query: str, number: int = 1) -> Completion:
     return Completion(tool_calls=[call])
 
 
+def fetch_call(url: str, number: int = 1) -> Completion:
+    call = ToolCall(id=f"f{number}", name="web_fetch", arguments={"url": url})
+    return Completion(tool_calls=[call])
+
+
 class Env:
     def __init__(
-        self, tmp_path: Path, provider: Any, *, max_searches: int = 3, max_seconds: float = 30
+        self,
+        tmp_path: Path,
+        provider: Any,
+        *,
+        max_searches: int = 3,
+        max_fetches: int = 6,
+        max_seconds: float = 30,
     ) -> None:
         self.settings = Settings(
             workspace=tmp_path,
@@ -51,11 +69,15 @@ class Env:
             audit_path=tmp_path / "audit.jsonl",
             persist_memory=False,
             research=ResearchConfig(
-                enabled=True, max_searches=max_searches, max_seconds=max_seconds
+                enabled=True,
+                max_searches=max_searches,
+                max_fetches=max_fetches,
+                max_seconds=max_seconds,
             ),
         )
         self.audit = AuditLog(self.settings.audit_path)
         self.searches: list[str] = []
+        self.fetches: list[str] = []
         self.toasts: list[tuple[str, str]] = []
         self.delay = 0.0
 
@@ -65,13 +87,33 @@ class Env:
                 await asyncio.sleep(self.delay)
             return [{"title": "A", "url": f"https://example.org/{len(self.searches)}"}]
 
+        async def fake_fetch(url: str) -> dict[str, Any]:
+            self.fetches.append(url)
+            return {
+                "url": url,
+                "title": "Başlık",
+                "text": f"{url} için içerik özeti.",
+                "truncated": False,
+            }
+
         def toast(title: str, body: str) -> Any:
             self.toasts.append((title, body))
             return type("Outcome", (), {"status": "ok"})()
 
-        self.services: dict[str, Any] = {"web_search": fake_search, "toast": toast}
+        self.services: dict[str, Any] = {
+            "web_search": fake_search,
+            "web_fetch": fake_fetch,
+            "toast": toast,
+        }
         registry = ToolRegistry()
-        for tool in (WebSearch, ResearchStart, ResearchStatus, ResearchResult, ResearchCancel):
+        for tool in (
+            WebSearch,
+            WebFetch,
+            ResearchStart,
+            ResearchStatus,
+            ResearchResult,
+            ResearchCancel,
+        ):
             registry.register(tool)
         self.registry = registry
         self.provider = provider
@@ -120,7 +162,7 @@ async def test_start_always_asks_and_denial_starts_nothing(tmp_path: Path) -> No
     assert result.status == "denied"
     # Onayda konu ve en çok arama sayısı görünür.
     assert env.asked == [
-        ("research_start", {"topic": "kuantum bilgisayarlar", "max_searches": 12})
+        ("research_start", {"topic": "kuantum bilgisayarlar", "max_searches": 12, "max_fetches": 6})
     ]
     assert env.jobs.get() is None
     env.answer = True
@@ -182,7 +224,7 @@ async def test_job_context_has_no_private_sections(tmp_path: Path) -> None:
     env.wait()
     messages = env.provider.requests[0]
     assert [m.role for m in messages] == ["system", "user"]
-    assert messages[0].content == SYSTEM_PROMPT.format(n=3)
+    assert messages[0].content == SYSTEM_PROMPT.format(n=3, f=6)
     assert not any(m.private for m in messages)
     assert SECRET not in json.dumps([m.content for m in messages])
 
@@ -194,7 +236,7 @@ async def test_only_web_search_exists_for_the_job_and_other_calls_do_not_run(
         tool_calls=[ToolCall(id="o", name="research_start", arguments={"topic": "xyz"})]
     )
     env = Env(tmp_path, scripted(other, search_call("a"), Completion(content="bitti")))
-    assert set(env.jobs.registry._tools) == {"web_search"}
+    assert set(env.jobs.registry._tools) == {"web_search", "web_fetch"}
     await env.call("research_start", topic="konu")
     job = env.wait()
     assert job["status"] == "done"
@@ -360,3 +402,121 @@ async def test_outer_timeout_sets_context_cancelled(
     assert job["status"] == "timeout"
     assert env.jobs._context is not None
     assert env.jobs._context.cancelled.is_set()
+
+
+async def test_research_fetches_pages_and_enforces_fetch_counter(tmp_path: Path) -> None:
+    provider = scripted(
+        search_call("Anadolu Rock", 1),
+        fetch_call("https://tr.wikipedia.org/wiki/Anadolu_rock", 1),
+        fetch_call("https://example.org/yazi-2", 2),
+        fetch_call("https://example.org/yazi-3", 3),
+        Completion(content="## Kısa Özet\n\nSomut sentez."),
+    )
+    env = Env(tmp_path, provider, max_searches=3, max_fetches=2)
+    started = await env.call("research_start", topic="Anadolu Rock", max_fetches=10)
+    job = env.wait()
+    assert job["status"] == "done"
+    assert "2 sayfa okundu" in job["summary"]
+    assert env.fetches == [
+        "https://tr.wikipedia.org/wiki/Anadolu_rock",
+        "https://example.org/yazi-2",
+    ]
+    assert len(env.events("research_fetch")) == 2
+    assert any(
+        e.get("tool") == "web_fetch" for e in env.events("research_denied")
+    )
+    report = env.jobs.report_path(started.data["job_id"]).read_text(encoding="utf-8")
+    assert "https://tr.wikipedia.org/wiki/Anadolu_rock" in report
+    assert "https://example.org/yazi-2" in report
+    assert "https://example.org/yazi-3" not in report
+
+
+async def test_small_context_model_caps_fetch_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen_max_chars: list[int] = []
+
+    async def spy_fetch_page(url: str, *, max_chars: int = 2200, **_kwargs: Any) -> dict[str, Any]:
+        seen_max_chars.append(max_chars)
+        return {"url": url, "title": "T", "text": "Gövde", "truncated": False}
+
+    monkeypatch.setattr(research_jobs, "fetch_page", spy_fetch_page)
+    provider = scripted(
+        search_call("Anadolu Rock", 1),
+        fetch_call("https://example.org/a", 1),
+        Completion(content="Sentez."),
+    )
+    env = Env(tmp_path, provider, max_searches=3, max_fetches=10)
+    env.services.pop("web_fetch")
+    env.jobs.settings = env.settings.model_copy(
+        update={
+            "primary_model": "yerel",
+            "models": {
+                "yerel": ModelConfig(
+                    provider="ollama",
+                    model="artemis-4b",
+                    input_per_million=Decimal("0"),
+                    output_per_million=Decimal("0"),
+                    context_window=6144,
+                )
+            },
+        }
+    )
+    await env.call("research_start", topic="Anadolu Rock", max_fetches=10)
+    job = env.wait()
+    assert job["status"] == "done"
+    assert seen_max_chars == [1800]
+    start_events = env.events("research_start")
+    assert start_events[-1]["max_fetches"] == 4
+    messages = env.provider.requests[0]
+    assert messages[0].content == SYSTEM_PROMPT.format(n=3, f=4)
+
+
+async def test_research_job_isolates_state_dir_from_user_trusted_sites(
+    tmp_path: Path,
+) -> None:
+    provider = scripted(
+        fetch_call("https://example.org/page-1", 1),
+        fetch_call("https://example.org/page-2", 2),
+        Completion(content="Sentez raporu."),
+    )
+    env = Env(tmp_path, provider, max_searches=3, max_fetches=1)
+    # Kullanıcı ana state_dir'de example.org'a güvenmiş olsa bile iş bunu devralmamalı.
+    remember_site(trusted_sites_path(env.settings.state_dir), "example.org")
+    await env.call("research_start", topic="Yalıtım", max_fetches=1)
+    job = env.wait()
+    assert job["status"] == "done"
+    assert env.jobs._context is not None
+    assert env.jobs._context.settings.state_dir != env.settings.state_dir
+    assert env.fetches == ["https://example.org/page-1"]
+    assert any(e.get("tool") == "web_fetch" for e in env.events("research_denied"))
+    dispatches = [e for e in env.events("tool_dispatch") if e.get("tool") == "web_fetch"]
+    assert dispatches and all(not e.get("trusted_site") for e in dispatches)
+
+
+async def test_research_fetch_counter_exceeded_emits_denied_and_raises_fetch_error(
+    tmp_path: Path,
+) -> None:
+    provider = scripted(
+        fetch_call("https://example.org/page-1", 1),
+        Completion(content="Sentez raporu."),
+    )
+    env = Env(tmp_path, provider, max_searches=3, max_fetches=1)
+    await env.call("research_start", topic="Sayaç", max_fetches=1)
+    job = env.wait()
+    assert job["status"] == "done"
+    assert env.jobs._context is not None
+
+    before_denied = len(env.events("research_denied"))
+    with pytest.raises(FetchError, match="Sayfa okuma sayacı bitti"):
+        await env.jobs._context.services["web_fetch"]("https://example.org/extra")
+    assert len(env.events("research_denied")) == before_denied + 1
+    assert env.events("research_denied")[-1]["tool"] == "web_fetch"
+
+    result = await WebFetch().execute(
+        FetchArguments(url="https://example.org/extra-2"), env.jobs._context
+    )
+    assert not result.success and result.status == "error"
+    assert "Sayfa okuma sayacı bitti" in result.message
+    assert "ağ işlemi başarısız oldu" not in result.message
+    assert len(env.events("research_denied")) == before_denied + 2

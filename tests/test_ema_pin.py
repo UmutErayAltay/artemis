@@ -62,7 +62,8 @@ def _sha(data: bytes) -> str:
 @pytest.fixture
 def pinned(monkeypatch: pytest.MonkeyPatch) -> bytes:
     zip_bytes = _zip(_FILES)
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.7")
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.7")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "v0.2.7")
     monkeypatch.setattr(ema_pin, "EMA_ZIP_SHA256", _sha(zip_bytes))
     monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", _sha(EXE_BYTES))
     monkeypatch.setattr(ema_pin, "EMA_TREE_SHA256", _TREE_DIGEST)
@@ -93,10 +94,11 @@ def test_pinned_install_ignores_release_manifest(tmp_path: Path, pinned: bytes) 
     assert exe.read_bytes() == EXE_BYTES
 
 
-def test_pin_applies_only_to_running_version(
+def test_pin_applies_only_to_target_addon_version(
     tmp_path: Path, pinned: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.8")
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.8")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "v0.2.8")
     monkeypatch.setattr(ema_pin, "EMA_TREE_SHA256", None)
     other = _zip({**_FILES, "extra.txt": b"x"})
     # Farklı sürüm istenirse gömülü özet değil manifest geçerlidir.
@@ -219,8 +221,9 @@ def test_version_update_pin_mismatch_reports_outdated_and_never_starts_sidecar(
         # 0.2.8 kurulumlarında sürüm işaretçisi yoktur.
         marker.unlink()
 
-    # Uygulama 0.2.8'e güncellendi ve yeni sürümün gömülü özetleri farklı.
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.8")
+    # Eklenti 0.2.8 hedefleniyor ve yeni sürümün gömülü özetleri farklı.
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.8")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "v0.2.8")
     monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", "1" * 64)
     monkeypatch.setattr(ema_pin, "EMA_TREE_SHA256", "2" * 64)
 
@@ -290,8 +293,9 @@ def test_marker_differs_but_digests_match_is_ok(
     if marker_mode == "missing":
         marker.unlink()
 
-    # Sürüm arttı ancak gömülü özetler aynı kaldı (aynı derleme).
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.8")
+    # Hedef sürüm arttı ancak gömülü özetler aynı kaldı (aynı derleme).
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.8")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "v0.2.8")
     synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=addon)
     assert synth._resolve_sidecar_cmd() == (str(addon / EXE),)
 
@@ -340,8 +344,9 @@ def test_tree_only_mismatch_distinguishes_outdated_from_tampered(
     assert same_ver.status == "corrupt"
     assert same_ver.integrity == "sha256_mismatch"
 
-    # Yeni sürüm -> güncelleme gerekli.
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.8")
+    # Yeni hedef sürüm -> güncelleme gerekli.
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.8")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "v0.2.8")
     with pytest.raises(RuntimeError) as err:
         EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=addon)._resolve_sidecar_cmd()
     assert str(err.value) == ema_pin.EMA_OUTDATED_MSG
@@ -387,7 +392,8 @@ def test_inventory_skips_ema_hashing_and_verify_hashes_tree_once(
     assert inv_ok[EMA_ENTRY_ID].can_clean is True
 
     # Farklı sürüm veya eksik işaretçi -> özetleme olmadan outdated.
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.8")
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.8")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "v0.2.8")
     inv_older = {e.id: e for e in inventory_voice_models(cfg, **common)}
     assert inv_older[EMA_ENTRY_ID].status == "outdated"
     assert inv_older[EMA_ENTRY_ID].integrity == "version_mismatch"
@@ -402,7 +408,8 @@ def test_inventory_skips_ema_hashing_and_verify_hashes_tree_once(
 
     # Açık doğrulama tree_digest'i tam 1 kez çağırır, ek _sha256_file yapmaz.
     marker.write_text("0.2.7\n", encoding="utf-8")
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.7")
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.7")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "v0.2.7")
     tree_calls: list[Path] = []
     extra_sha_calls: list[Path] = []
 
@@ -425,3 +432,56 @@ def test_inventory_skips_ema_hashing_and_verify_hashes_tree_once(
     assert verified.can_download is False
     assert tree_calls == [addon]
     assert extra_sha_calls == []
+
+
+def test_app_version_bump_with_unchanged_ema_addon_version_stays_ok(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import artemis.update_check as update_check
+
+    zip_bytes = _zip(_FILES)
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.12")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "v0.2.12")
+    monkeypatch.setattr(ema_pin, "EMA_ZIP_SHA256", _sha(zip_bytes))
+    monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", _sha(EXE_BYTES))
+    monkeypatch.setattr(ema_pin, "EMA_TREE_SHA256", _TREE_DIGEST)
+
+    asset, zip_url, manifest_url = ema_addon.ema_release_urls()
+    assert asset == "Artemis-EMA-0.2.12.zip"
+
+    def fetch(url: str) -> bytes:
+        if url == manifest_url:
+            return f"{_sha(zip_bytes)}  {asset}\n".encode()
+        if url == zip_url:
+            return zip_bytes
+        raise AssertionError(url)
+
+    addon = tmp_path / "ema"
+    ema_addon.install_ema_addon(addon, url_fetcher=fetch)
+    assert ema_addon.installed_version(addon) == "0.2.12"
+
+    # Ana uygulama 0.2.12 -> 0.2.13'e yükseldi ama EMA_ADDON_VERSION 0.2.12 kaldı.
+    monkeypatch.setattr(update_check, "current_version", lambda: "0.2.13")
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(yaml.safe_dump({}), encoding="utf-8")
+    common = {
+        "whisper_installed": lambda _n: None,
+        "piper_models_dir": tmp_path / "models",
+        "silero_dir": tmp_path / "silero",
+        "dfn3_dir": tmp_path / "dfn3",
+        "ema_dir": addon,
+        "hf_cache_roots": (),
+    }
+    inv = {e.id: e for e in inventory_voice_models(cfg, **common)}
+    assert inv[EMA_ENTRY_ID].status == "ok"
+    assert inv[EMA_ENTRY_ID].integrity == "ok"
+    assert inv[EMA_ENTRY_ID].can_download is False
+
+    verified = verify_voice_model(EMA_ENTRY_ID, cfg, **common)
+    assert verified.status == "ok"
+    assert verified.integrity == "sha256_ok"
+
+    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=addon)
+    assert synth._resolve_sidecar_cmd() == (str(addon / EXE),)
+

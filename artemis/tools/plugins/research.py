@@ -31,6 +31,14 @@ class StartArguments(BaseModel):
         default=12, ge=1, le=50,
         description="En çok web araması sayısı; config'teki research.max_searches ile sınırlanır.",
     )
+    max_fetches: int = Field(
+        default=6,
+        ge=0,
+        le=30,
+        description=(
+            "En çok web sayfası okuma sayısı; config'teki research.max_fetches ile sınırlanır."
+        ),
+    )
 
 
 class JobArguments(BaseModel):
@@ -63,8 +71,9 @@ class ResearchStart(_ResearchTool):
     label = "Araştırma başlat"
     done_label = "Araştırma başladı"
     description = (
-        "Konuyu arka planda web aramasıyla araştırıp kaynaklı Markdown rapor yazar. Onay, "
-        "gösterilen konu için en fazla max_searches kadar web aramasına ön onaydır."
+        "Konuyu arka planda web araması ve sayfa okumasıyla araştırıp kaynaklı Markdown rapor "
+        "yazar. Onay, gösterilen konu için en fazla max_searches arama ve max_fetches sayfa "
+        "okumasına ön onaydır."
     )
     args_model = StartArguments
     risk = Risk.CONFIRM_REQUIRED
@@ -77,7 +86,7 @@ class ResearchStart(_ResearchTool):
                 message=t("Araştırma işi bu kanalda kullanılamıyor; masaüstünden kullanın.")
             )
         try:
-            job_id = jobs.start(args.topic.strip(), args.max_searches)
+            job_id = jobs.start(args.topic.strip(), args.max_searches, args.max_fetches)
         except (ResearchError, OSError) as error:
             return ToolResult(message=str(error) or t("Araştırma başlatılamadı."))
         return ToolResult(

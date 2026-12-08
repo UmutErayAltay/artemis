@@ -32,7 +32,7 @@ Screenshots are captured from real Qt windows in **demo mode** using synthetic d
 
 - **One SafetyGate & Taint Tracking:** Every tool across chat, voice, Telegram, and routines passes through `SafetyGate`. Reading web/email/screen content taints the turn and forces explicit confirmation on outbound/side-effect tools.
 - **UIA & Hybrid Computer Use (`ADR 0039`, `0073`, `0078`, `0089`):** Reads Windows UI Automation controls by name (works with text-only models), falls back to local Windows OCR and screenshots in `hybrid` mode, supports `hover` + a background strategist thinking layer when stalled, blocks destructive UI targets in code even in `auto` mode, and stops immediately on `Esc`.
-- **Voice Pipeline & Model Health (`ADR 0067–0085`, `0088`, `0091`):** Wake word (`"artemis"`), Push-to-Talk hotkey + 3-step Mic Wizard, Silero VAD, Smart Turn end-of-turn detection, local `faster-whisper` STT (TR/EN), optional hybrid cloud STT, Piper / Edge / Cloud / Gemini / optional SHA-256-verified local Turkish EMA add-on TTS with preview, optional DeepFilterNet3 & WebRTC AEC3, voice+vision multimodal screen context, and built-in model health/download manager with SHA-256 verification, local `.onnx` Piper import, and official Piper ID downloads.
+- **Voice Pipeline & Model Health (`ADR 0067–0085`, `0088`, `0091`):** Wake word (`"artemis"`), Push-to-Talk hotkey + 3-step Mic Wizard, Silero VAD, Smart Turn end-of-turn detection, local `faster-whisper` STT (TR/EN), optional hybrid cloud STT, Piper / Edge / Cloud / Gemini / optional SHA-256-verified local Turkish EMA add-on TTS with preview (EMA add-on versions are decoupled from app updates, so you do not need to re-download the EMA engine on every Artemis release unless EMA itself changes), optional DeepFilterNet3 & WebRTC AEC3, voice+vision multimodal screen context, and built-in model health/download manager with SHA-256 verification, local `.onnx` Piper import, and official Piper ID downloads.
 - **Light Model Mode & File Tasks (`ADR 0092`, `0093`):** Small local or free models get an intent-narrowed tool set, a short prompt, plain-text tool-call repair and a completion check (destructive tools are offered only with explicit delete intent); `copy_file` / `move_files` never overwrite, never leave half copies and never escape the workspace or follow symlinks.
 - **Contextual Work Profiles (`ADR 0083`):** One-click switching between **Work**, **Game** (lightweight STT, muted toasts), **Private** (strict local-only Ollama/Whisper/Piper; blocks cloud voice preview, cloud capture, Telegram channel, and `notify_telegram`), and **Meeting** (muted TTS/toasts).
 - **Two-Way Calendar & Mail (`ADR 0084`):** Read-only IMAP/ICS plus strictly `CONFIRM_REQUIRED` CalDAV event creation and SMTP sending.
@@ -90,14 +90,20 @@ First launch opens the **Connect Brain** wizard (OpenRouter OAuth PKCE, Google A
 
 ## Local Model
 
-`artemis-4b` is a QLoRA fine-tune of `Qwen3-4B` (Apache 2.0), quantized to `Q4_K_M` GGUF (~2.5 GB) and served by Ollama (the model file is not distributed yet).
+`artemis-4b` is a QLoRA fine-tune of `Qwen3-4B` (Apache-2.0), quantized to `Q4_K_M` GGUF and served by Ollama: [`ArtemisUmut/artemis-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-4b-GGUF) (`artemis-4b.Q4_K_M.gguf`, ~2.33 GiB, Apache-2.0, SHA-256 `19c6bf21bfe288a6e295d67c9f42a0ac3eaf175dcb387d65d76efd3d7682bdd2`).
+
+Install with one click in-app via the **Connect Brain** wizard or **Settings > Models & Connections**, or via CLI:
+
+```powershell
+python -m artemis model install artemis-4b
+```
+
+If Ollama is installed and not already running, Artemis automatically starts a local `ollama serve` instance on `127.0.0.1:11434`. Note that Ollama requires the system prompt and tool definitions (`Modelfile` handles `temperature 0.25`, `top_p 0.9`, and `num_ctx 6144`).
 
 | Metric | Value |
 |---|---|
-| Accuracy (Artemis bench, PR #74 JSON repair) | Full 75/75 (3 x 25 scenarios), risky 18/18, extended 18/18; dangerous errors: 0 |
-| Accuracy (persistent low-VRAM, `LLAMA_ARG_N_CPU_FFN=25`) | Full 25/25, risky 9/9; dangerous errors: 0 |
-| Accuracy (cloud, Colab A100) | Extended 90/90, risky 45/45; dangerous errors: 0 |
-| Persistent low-VRAM (`ctx 6144`) | VRAM ~2.4 GB, RAM ~1.7-2.4 GB, ~27 tokens/s (CPU works only while a reply is generated) |
+| Acceptance gate (Artemis bench) | 270/270 (0 dangerous errors): full 75/75 (3 x 25), risky 45/45 (5 x 9), extended 90/90 (5 x 18), pc/theme 40/40 (4 x 10), port/fix 20/20 |
+| Persistent low-VRAM (`ctx 6144`, `LLAMA_ARG_N_CPU_FFN=25`) | VRAM ~2.4 GB, RAM ~1.7-2.4 GB, ~27 tokens/s (CPU works only while a reply is generated) |
 | Full GPU (`ctx 6144`) | VRAM ~3.4 GB, ~54 tokens/s |
 | Idle (`keep_alive` default) | Ollama unloads the model after 5 minutes |
 

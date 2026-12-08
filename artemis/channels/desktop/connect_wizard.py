@@ -35,14 +35,17 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from artemis.brain.local_model_installer import register_artemis_4b_in_config
 from artemis.brain.providers import stored_endpoint_key
 from artemis.channels.desktop import provider_section, themes
+from artemis.channels.desktop.local_model_box import LocalModelBox
 from artemis.channels.desktop.provider_helpers import _slug
 from artemis.channels.desktop.provider_layout import PRESETS
 from artemis.channels.desktop.provider_section import store_endpoint_key
@@ -797,8 +800,16 @@ class ConnectWizard(QDialog):
         self.bind_button.setAutoDefault(False)
         self.bind_button.clicked.connect(self._bind_preset_model)
         layout.addWidget(self.bind_button, 0, Qt.AlignmentFlag.AlignLeft)
+        self.local_model_box = LocalModelBox(demo=False)
+        self.local_model_box.installed.connect(self._on_artemis_4b_installed)
+        layout.addWidget(self.local_model_box)
         layout.addStretch(1)
-        return page
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(page)
+        scroll.setMinimumHeight(220)
+        return scroll
 
     # --- Yerel servis taraması ------------------------------------------------------------
 
@@ -942,6 +953,7 @@ class ConnectWizard(QDialog):
     def _on_dialog_finished(self, _result: int) -> None:
         self._stop_clipboard_watch()
         self._oauth.close()  # bekleyen tarayıcı girişi hemen biter
+        self.local_model_box.shutdown()
         for thread, slot in (
             (self._login_thread, self._on_openrouter_done),
             (self._probe_thread, self._on_local_found),
@@ -1165,6 +1177,14 @@ class ConnectWizard(QDialog):
             model_id=model_id,
         ):
             self.accept()
+
+    def _on_artemis_4b_installed(self) -> None:
+        try:
+            register_artemis_4b_in_config(self.config_path, set_primary=True)
+        except (OSError, ValueError, ValidationError, yaml.YAMLError):
+            self.status.setText(t("Ayarlar kaydedilemedi; mevcut ayarlar korunuyor."))
+            return
+        self.accept()
 
     def _write_endpoint_and_model(
         self,

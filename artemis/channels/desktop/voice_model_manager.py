@@ -471,9 +471,9 @@ class VoiceModelManagerWidget(QFrame):
                 )
             if entry.status == "outdated":
                 return (
-                    t("Etkin · Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli.")
+                    t("Etkin · Önceki bir EMA eklenti sürümü için kurulmuş; güncelleme gerekli.")
                     if entry.active
-                    else t("Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli.")
+                    else t("Önceki bir EMA eklenti sürümü için kurulmuş; güncelleme gerekli.")
                 )
         return entry.detail
 

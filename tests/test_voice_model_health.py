@@ -897,7 +897,7 @@ def test_summarize_health_and_verify_all_handle_outdated_status(tmp_path: Path) 
             can_download=True,
             can_clean=True,
             active=False,
-            detail="Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli.",
+            detail="Önceki bir EMA eklenti sürümü için kurulmuş; güncelleme gerekli.",
             language="tr",
         ),
     ]
@@ -934,7 +934,7 @@ def test_trigger_verify_all_hashes_ema_tree_once_and_surfaces_tamper(
     from PySide6.QtWidgets import QApplication
 
     from artemis.channels.desktop.voice_model_manager import VoiceModelManagerWidget
-    from artemis.channels.voice import ema_addon, ema_pin
+    from artemis.channels.voice import ema_pin
     from artemis.channels.voice.model_health import EMA_ENTRY_ID
     from artemis.config.paths import ema_addon_version_file, ema_sidecar_executable
 
@@ -955,7 +955,7 @@ def test_trigger_verify_all_hashes_ema_tree_once_and_surfaces_tamper(
     internal.write_bytes(b"ema-dll-bytes")
     ema_addon_version_file(addon_dir).write_text("0.2.9\n", encoding="utf-8")
 
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.9")
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.9")
     monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", ema_pin.sha256_file(exe))
     monkeypatch.setattr(ema_pin, "EMA_TREE_SHA256", ema_pin.tree_digest(addon_dir))
 

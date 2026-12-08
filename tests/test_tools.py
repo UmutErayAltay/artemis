@@ -406,6 +406,53 @@ def test_search_parser_handles_nested_title_and_redirect() -> None:
     assert parser.results == [{"title": "Türkçe sonuç", "url": "https://example.org"}]
 
 
+def test_search_parser_extracts_snippets() -> None:
+    parser = SearchParser()
+    long_snippet = "Anadolu rock " + ("detay " * 80)
+    parser.feed(
+        '<div class="result">'
+        '<a class="result__a" href="https://tr.wikipedia.org/wiki/Anadolu_rock">Anadolu rock</a>'
+        '<a class="result__snippet" href="https://tr.wikipedia.org/wiki/Anadolu_rock">'
+        "1960'larda <b>Cem Karaca</b> ve Barış Manço ile gelişti.</a>"
+        "</div>"
+        '<div class="result">'
+        '<a class="result__a" href="https://example.org/2">İkinci</a>'
+        f'<div class="result__snippet"><span>{long_snippet}</span></div>'
+        "</div>"
+    )
+    assert parser.results[0] == {
+        "title": "Anadolu rock",
+        "url": "https://tr.wikipedia.org/wiki/Anadolu_rock",
+        "snippet": "1960'larda Cem Karaca ve Barış Manço ile gelişti.",
+    }
+    assert len(parser.results[1]["snippet"]) <= 300
+
+
+def test_search_parser_does_not_attach_skipped_result_snippet_to_previous() -> None:
+    parser = SearchParser()
+    parser.feed(
+        '<div class="result">'
+        '<a class="result__a" href="https://example.org/first">İlk Sonuç</a>'
+        "</div>"
+        '<div class="result">'
+        '<a class="result__a" href="javascript:alert(1)">Geçersiz</a>'
+        '<a class="result__snippet">Geçersiz sonucun özeti</a>'
+        "</div>"
+        '<div class="result">'
+        '<a class="result__a" href="https://example.org/second">İkinci Sonuç</a>'
+        '<div class="result__snippet">İkinci sonucun özeti</div>'
+        "</div>"
+    )
+    assert parser.results == [
+        {"title": "İlk Sonuç", "url": "https://example.org/first"},
+        {
+            "title": "İkinci Sonuç",
+            "url": "https://example.org/second",
+            "snippet": "İkinci sonucun özeti",
+        },
+    ]
+
+
 def test_child_environment_excludes_provider_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UNRELATED_TEST_VALUE", "should-not-propagate")
     monkeypatch.setenv("ARTEMIS_TEST_TOKEN", "synthetic-sentinel")
@@ -652,9 +699,11 @@ def test_only_network_tools_declare_outbound() -> None:
     # open_url outbound kalır; lekeli turda her adres sorulur, otomatik onayda sorulmaz (ADR 0077).
     # computer_use ekran görüntüsünü buluta gönderebilir (ADR 0039).
     # mail_send ve calendar_create_event açık onayla dışa veri yazar (ADR 0084).
+    # web_fetch dış siteye HTTP isteği açar (ADR 0063 ek kararı).
     assert outbound == {
         "open_url",
         "web_search",
+        "web_fetch",
         "notify_telegram",
         "computer_use",
         "mail_send",
