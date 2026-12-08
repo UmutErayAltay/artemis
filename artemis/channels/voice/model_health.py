@@ -16,8 +16,9 @@ import httpx as httpx  # noqa: F401  (testler `model_health.httpx` yamalar)
 
 from artemis.channels.voice import ema_pin, silero, stt_catalog
 from artemis.channels.voice.ema_addon import (
-    addon_matches_running_version,
+    addon_matches_target_version,
     remove_ema_addon,
+    target_addon_version,
 )
 from artemis.channels.voice.model_download import (
     MAX_DOWNLOAD_BYTES as MAX_DOWNLOAD_BYTES,
@@ -129,8 +130,11 @@ def _ema_mismatch_result(
     bad_exe_digest: str | None = None,
 ) -> tuple[ModelStatus, str, str]:
     """EMA özet uyuşmazlığını sürüm işaretçisine göre eski sürüm veya bozuk olarak ayırır."""
-    if not addon_matches_running_version(resolved_dir):
-        detail = "Önceki bir Artemis sürümü için kurulmuş; güncelleme gerekli."
+    if not addon_matches_target_version(resolved_dir):
+        detail = (
+            f"Önceki bir EMA eklenti sürümü için kurulmuş "
+            f"(gerekli: {target_addon_version()}); güncelleme gerekli."
+        )
         if active:
             detail = f"Etkin · {detail}"
         return "outdated", "version_mismatch", detail

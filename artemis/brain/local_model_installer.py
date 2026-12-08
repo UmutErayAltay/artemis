@@ -1,0 +1,402 @@
+"""Yerel artemis-4b GGUF model indirme, SHA-256 doğrulama ve Ollama kurulumu."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
+import yaml
+
+from artemis.config.paths import local_models_dir
+from artemis.config.settings import Settings, load_settings
+from artemis.i18n import t
+
+ARTEMIS_4B_MODEL_NAME = "artemis-4b"
+ARTEMIS_4B_REPO = "ArtemisUmut/artemis-4b-GGUF"
+ARTEMIS_4B_FILENAME = "artemis-4b.Q4_K_M.gguf"
+ARTEMIS_4B_URL = (
+    "https://huggingface.co/ArtemisUmut/artemis-4b-GGUF/resolve/main/artemis-4b.Q4_K_M.gguf"
+)
+ARTEMIS_4B_SHA256 = "19c6bf21bfe288a6e295d67c9f42a0ac3eaf175dcb387d65d76efd3d7682bdd2"
+ARTEMIS_4B_SIZE_BYTES = 2_497_281_120
+ARTEMIS_4B_MAX_BYTES = 4 * 1024**3
+OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434"
+
+_ALLOWED_HF_HOSTS = ("huggingface.co", "hf.co")
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_OLLAMA_START_LOCK = threading.Lock()
+_CHUNK_BYTES = 1024 * 1024
+
+ProgressFn = Callable[[int, int | None], None]
+CancelFn = Callable[[], bool]
+PhaseFn = Callable[[str], None]
+
+
+def _require_https_hf_request(request: httpx.Request) -> None:
+    """Yalnız HTTPS ve izinli Hugging Face alan adlarına giden isteklere izin verir."""
+    if request.url.scheme != "https":
+        raise ValueError("Yalnız HTTPS adresleri indirilebilir (yönlendirme reddedildi).")
+    host = (request.url.host or "").lower().rstrip(".")
+    if not any(host == allowed or host.endswith("." + allowed) for allowed in _ALLOWED_HF_HOSTS):
+        raise ValueError(f"İndirme bu sunucuya yönlendirilemez: {host}")
+
+
+def _format_origin(url: str) -> str | None:
+    try:
+        parsed = urlsplit(url.strip())
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
+        return None
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return None
+    netloc_host = f"[{host}]" if ":" in host else host
+    return f"{parsed.scheme}://{netloc_host}:{port}" if port is not None else f"{parsed.scheme}://{netloc_host}"
+
+
+def is_local_ollama_url(url: str) -> bool:
+    """Adres yerel Ollama varsayılan portunu (11434) gösteriyorsa True döner."""
+    try:
+        parsed = urlsplit(url.strip())
+        port = parsed.port
+    except ValueError:
+        return False
+    if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
+        return False
+    host = (parsed.hostname or "").lower()
+    return host in _LOCAL_HOSTS and port == 11434
+
+
+def _local_ollama_origin(url: str) -> str | None:
+    if not is_local_ollama_url(url):
+        return None
+    return _format_origin(url)
+
+
+def is_ollama_running(base_url: str = OLLAMA_DEFAULT_BASE_URL, timeout: float = 1.0) -> bool:
+    """Ollama sunucusu `/api/tags` yanıtı 200 veriyorsa True döner."""
+    origin = _format_origin(base_url)
+    if origin is None:
+        return False
+    try:
+        response = httpx.get(f"{origin}/api/tags", timeout=timeout, follow_redirects=False)
+    except httpx.HTTPError:
+        return False
+    return response.status_code == 200
+
+
+def find_ollama_executable() -> Path | None:
+    """Kurulu `ollama` ikilisini PATH ve standart Windows kurulum yollarında arar."""
+    found = shutil.which("ollama")
+    if found:
+        return Path(found)
+    if sys.platform == "win32":
+        candidates: list[Path] = []
+        localappdata = os.environ.get("LOCALAPPDATA")
+        if localappdata:
+            candidates.append(Path(localappdata) / "Programs" / "Ollama" / "ollama.exe")
+        candidates.append(Path.home() / "AppData" / "Local" / "Programs" / "Ollama" / "ollama.exe")
+        program_files = os.environ.get("PROGRAMFILES")
+        if program_files:
+            candidates.append(Path(program_files) / "Ollama" / "ollama.exe")
+        candidates.append(Path(r"C:\Program Files\Ollama\ollama.exe"))
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def ensure_ollama_running(
+    base_url: str = OLLAMA_DEFAULT_BASE_URL, timeout_s: float = 8.0
+) -> bool:
+    """Yerel Ollama çalışmıyorsa arka planda `ollama serve` başlatır ve hazır olmasını bekler."""
+    origin = _local_ollama_origin(base_url)
+    if origin is None:
+        return False
+    if is_ollama_running(origin):
+        return True
+    with _OLLAMA_START_LOCK:
+        if is_ollama_running(origin):
+            return True
+        exe = find_ollama_executable()
+        if exe is None:
+            return False
+        spawn_kwargs: dict[str, Any] = (
+            {
+                "creationflags": (
+                    getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                    | getattr(subprocess, "DETACHED_PROCESS", 0)
+                )
+            }
+            if os.name == "nt"
+            else {"start_new_session": True}
+        )
+        try:
+            subprocess.Popen(
+                [str(exe), "serve"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                **spawn_kwargs,
+            )
+        except OSError:
+            return False
+        deadline = time.monotonic() + max(0.0, timeout_s)
+        while True:
+            if is_ollama_running(origin):
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(0.25, remaining))
+
+
+def is_artemis_4b_installed_in_ollama(base_url: str = OLLAMA_DEFAULT_BASE_URL) -> bool:
+    """Ollama `/api/tags` listesinde `artemis-4b` modeli kayıtlıysa True döner."""
+    origin = _format_origin(base_url)
+    if origin is None:
+        return False
+    try:
+        response = httpx.get(f"{origin}/api/tags", timeout=2.0, follow_redirects=False)
+        if response.status_code != 200:
+            return False
+        payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        return False
+    models = payload.get("models") if isinstance(payload, dict) else None
+    if not isinstance(models, list):
+        return False
+    expected = {ARTEMIS_4B_MODEL_NAME, f"{ARTEMIS_4B_MODEL_NAME}:latest"}
+    for item in models:
+        if not isinstance(item, dict):
+            continue
+        for key in ("name", "model"):
+            val = item.get(key)
+            if isinstance(val, str) and val.strip() in expected:
+                return True
+    return False
+
+
+def render_modelfile(gguf_path: Path) -> str:
+    """`artemis-4b` GGUF dosyası için Ollama Modelfile içeriğini üretir."""
+    resolved = Path(gguf_path).resolve()
+    posix_path = resolved.as_posix()
+    if "\n" in posix_path or "\r" in posix_path:
+        raise ValueError("Model dosya yolunda geçersiz satır sonu karakteri var.")
+    escaped = posix_path.replace("\\", "\\\\").replace('"', '\\"')
+    return "\n".join(
+        [
+            f'FROM "{escaped}"',
+            'TEMPLATE "{{ .Prompt }}"',
+            "PARAMETER temperature 0.25",
+            "PARAMETER top_p 0.9",
+            "PARAMETER num_ctx 6144",
+            'PARAMETER stop "<|im_end|>"',
+            "",
+        ]
+    )
+
+
+def _parse_content_length(value: str | None) -> int | None:
+    if not value:
+        return None
+    stripped = value.strip()
+    if not stripped.isdecimal():
+        return None
+    parsed = int(stripped)
+    return parsed if parsed > 0 else None
+
+
+def _file_sha256(path: Path, *, cancelled: CancelFn | None = None) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(_CHUNK_BYTES):
+            if cancelled is not None and cancelled():
+                raise ValueError("Model indirmesi iptal edildi.")
+            hasher.update(chunk)
+    return hasher.hexdigest().lower()
+
+
+def download_artemis_4b_gguf(
+    dest_dir: Path | None = None,
+    *,
+    progress: ProgressFn | None = None,
+    cancelled: CancelFn | None = None,
+) -> Path:
+    """`artemis-4b` GGUF dosyasını indirir, SHA-256 ile doğrular ve hedef klasöre yazar."""
+    if cancelled is not None and cancelled():
+        raise ValueError("Model indirmesi iptal edildi.")
+    target_dir = (
+        Path(dest_dir) if dest_dir is not None else local_models_dir() / ARTEMIS_4B_MODEL_NAME
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+    dest_path = target_dir / ARTEMIS_4B_FILENAME
+    expected_sha = ARTEMIS_4B_SHA256.lower()
+    if dest_path.is_file() and _file_sha256(dest_path, cancelled=cancelled) == expected_sha:
+        if progress is not None:
+            size = dest_path.stat().st_size
+            progress(size, size)
+        return dest_path
+
+    tmp_path = target_dir / f".{ARTEMIS_4B_FILENAME}.tmp"
+    hasher = hashlib.sha256()
+    downloaded = 0
+    try:
+        try:
+            with (
+                httpx.Client(
+                    follow_redirects=True,
+                    timeout=httpx.Timeout(30.0, read=120.0),
+                    event_hooks={"request": [_require_https_hf_request]},
+                ) as client,
+                client.stream("GET", ARTEMIS_4B_URL) as response,
+            ):
+                response.raise_for_status()
+                total = _parse_content_length(response.headers.get("content-length"))
+                if total is not None and total > ARTEMIS_4B_MAX_BYTES:
+                    raise OSError("Model dosyası izin verilen boyut sınırını aştı.")
+                with tmp_path.open("wb") as handle:
+                    for chunk in response.iter_bytes(_CHUNK_BYTES):
+                        if cancelled is not None and cancelled():
+                            raise ValueError("Model indirmesi iptal edildi.")
+                        if not chunk:
+                            continue
+                        downloaded += len(chunk)
+                        if downloaded > ARTEMIS_4B_MAX_BYTES:
+                            raise OSError("Model dosyası izin verilen boyut sınırını aştı.")
+                        handle.write(chunk)
+                        hasher.update(chunk)
+                        if progress is not None:
+                            progress(downloaded, total)
+        except httpx.HTTPError as exc:
+            raise OSError(f"Model indirilemedi (ağ hatası): {type(exc).__name__}") from exc
+
+        actual = hasher.hexdigest().lower()
+        if actual != expected_sha:
+            raise ValueError("İndirilen model dosyasının SHA-256 doğrulaması başarısız.")
+        os.replace(tmp_path, dest_path)
+        return dest_path
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def install_artemis_4b(
+    dest_dir: Path | None = None,
+    *,
+    base_url: str = OLLAMA_DEFAULT_BASE_URL,
+    progress: ProgressFn | None = None,
+    cancelled: CancelFn | None = None,
+    status: PhaseFn | None = None,
+) -> Path:
+    """`artemis-4b` modelini indirir, Ollama'yı başlatır ve `ollama create` ile kaydeder."""
+    if cancelled is not None and cancelled():
+        raise ValueError("Kurulum iptal edildi.")
+    if status is not None:
+        status(t("Model indiriliyor..."))
+    gguf_path = download_artemis_4b_gguf(dest_dir, progress=progress, cancelled=cancelled)
+    if cancelled is not None and cancelled():
+        raise ValueError("Kurulum iptal edildi.")
+    exe = find_ollama_executable()
+    if exe is None:
+        raise RuntimeError(
+            t("Ollama kurulu değil. İndirmek için: https://ollama.com/download")
+        )
+    if not ensure_ollama_running(base_url):
+        raise RuntimeError(
+            t("Ollama başlatılamadı; lütfen Ollama'yı açıp tekrar deneyin.")
+        )
+    if status is not None:
+        status(t("Ollama'ya kaydediliyor..."))
+    modelfile_path = gguf_path.parent / "Modelfile"
+    modelfile_path.write_text(render_modelfile(gguf_path), encoding="utf-8")
+    run_kwargs: dict[str, Any] = (
+        {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+    )
+    try:
+        subprocess.run(
+            [str(exe), "create", ARTEMIS_4B_MODEL_NAME, "-f", str(modelfile_path)],
+            shell=False,
+            check=True,
+            capture_output=True,
+            text=True,
+            **run_kwargs,
+        )
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(
+            t("Ollama modeli kaydedemedi (çıkış kodu {code}).").format(code=exc.returncode)
+        ) from exc
+    return gguf_path
+
+
+def register_artemis_4b_in_config(config_path: Path, *, set_primary: bool = True) -> None:
+    """`artemis-4b` modelini ve yerel Ollama ucunu config.yaml dosyasına doğrulanmış yazar."""
+    raw: dict[str, Any] = {}
+    if config_path.exists():
+        loaded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            raw = loaded
+    endpoints = raw.get("endpoints")
+    if not isinstance(endpoints, dict):
+        endpoints = {}
+        raw["endpoints"] = endpoints
+    endpoints["ollama"] = {
+        "base_url": f"{OLLAMA_DEFAULT_BASE_URL}/v1",
+        "api_key": False,
+    }
+    models = raw.get("models")
+    if not isinstance(models, dict):
+        models = {}
+        raw["models"] = models
+    models[ARTEMIS_4B_MODEL_NAME] = {
+        "provider": "openai_compatible",
+        "endpoint": "ollama",
+        "model": f"{ARTEMIS_4B_MODEL_NAME}:latest",
+        "input_per_million": "0",
+        "output_per_million": "0",
+    }
+    if set_primary or not str(raw.get("primary_model") or "").strip():
+        raw["primary_model"] = ARTEMIS_4B_MODEL_NAME
+    Settings.model_validate(raw)
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=".settings-", suffix=".yaml", dir=config_path.parent
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            yaml.safe_dump(raw, stream, allow_unicode=True, sort_keys=False)
+        load_settings(Path(temporary))
+        os.replace(temporary, config_path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def local_ollama_startup_url(config_path: Path) -> str | None:
+    """Config içinde yerel Ollama kullanan model varsa başlangıçta uyandırılacak adresi döner."""
+    try:
+        settings = load_settings(config_path)
+    except (OSError, ValueError, yaml.YAMLError):
+        return None
+    for model in settings.models.values():
+        if model.provider == "ollama" and is_local_ollama_url(str(settings.ollama_base_url)):
+            return str(settings.ollama_base_url)
+        if model.endpoint:
+            endpoint = settings.endpoints.get(model.endpoint)
+            if endpoint is not None and is_local_ollama_url(endpoint.base_url):
+                return endpoint.base_url
+    return None

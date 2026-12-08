@@ -76,82 +76,10 @@ jobs:
           )
           "signpath=$($signpath.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      - name: Build EMA sidecar add-on
+      - name: Apply pinned EMA add-on manifest
         shell: pwsh
         run: |
-          python -m venv .venv-ema
-          & ".venv-ema/Scripts/python.exe" -m pip install --upgrade pip
-          & ".venv-ema/Scripts/python.exe" -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
-          & ".venv-ema/Scripts/python.exe" -m pip install ema-lightning==1.1.2 pyinstaller==6.11.1
-          & ".venv-ema/Scripts/python.exe" -m PyInstaller packaging/ema_sidecar.spec --noconfirm --clean --distpath dist --workpath build/pyinstaller-ema
-
-      - name: Pre-download EMA model files and verify licenses
-        shell: pwsh
-        env:
-          HF_HOME: ${{ github.workspace }}/dist/artemis-ema/hf
-          HF_HUB_DISABLE_SYMLINKS_WARNING: '1'
-        run: |
-          New-Item -ItemType Directory -Force -Path "dist/artemis-ema/hf" | Out-Null
-          & ".venv-ema/Scripts/python.exe" -c "from huggingface_hub import hf_hub_download; [hf_hub_download('canberkkkkkk/ema-lightning', f) for f in ('config.json', 'ema.pt', 'decoder.pt')]"
-          # K9-9: model sürümü sabit. Çalışma anı çevrimdışı `main` ref'ini okur, bu yüzden
-          # sha ile indirmek yerine indirilen `main`'in sabit commit olduğu doğrulanır.
-          $pinnedRevision = "e7c96f2fc0ba843cd0f86e02786655bb56f50df8"
-          $mainRef = (Get-Content -Raw "dist/artemis-ema/hf/hub/models--canberkkkkkk--ema-lightning/refs/main").Trim()
-          if ($mainRef -ne $pinnedRevision) {
-            throw "EMA model sürümü değişti: $mainRef (beklenen $pinnedRevision). İnceleyip sabiti güncelleyin."
-          }
-          if (-not (Test-Path "dist/artemis-ema/licenses") -and (Test-Path "dist/artemis-ema/_internal/licenses")) {
-            Copy-Item -Recurse -Force "dist/artemis-ema/_internal/licenses" "dist/artemis-ema/licenses"
-          }
-          foreach ($lic in @("ema-lightning-LICENSE.txt", "normalizer-tr-LICENSE.txt", "torch-LICENSE.txt")) {
-            if (-not (Test-Path (Join-Path "dist/artemis-ema/licenses" $lic))) {
-              throw "Eksik EMA eklenti lisansı: $lic"
-            }
-          }
-
-      - name: Smoke test EMA sidecar
-        shell: pwsh
-        run: |
-          python scripts/smoke_test_ema_sidecar.py dist/artemis-ema/artemis-ema.exe
-
-      - name: Upload unsigned EMA sidecar for SignPath
-        id: upload_unsigned_ema
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: artemis-ema-unsigned-${{ env.APP_VERSION }}
-          path: dist/artemis-ema/artemis-ema.exe
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Sign EMA sidecar via SignPath
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: default
-          connector-url: https://githubactions.signpath.io
-          github-artifact-id: ${{ steps.upload_unsigned_ema.outputs.artifact-id }}
-          output-artifact-directory: dist/artemis-ema
-          wait-for-completion: true
-
-      - name: Smoke test signed EMA sidecar
-        # #63: imza exe'yi değiştirir; paketlenen imzalı exe de açılıp ses üretmeli.
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        shell: pwsh
-        run: |
-          # SignPath'ten dönen exe çalıştırılmadan önce geçerli kod imzası taşımalı.
-          $sig = Get-AuthenticodeSignature "dist/artemis-ema/artemis-ema.exe"
-          if ($sig.Status -ne "Valid") { throw "İmzalı EMA exe imzası geçersiz: $($sig.Status)" }
-          python scripts/smoke_test_ema_sidecar.py dist/artemis-ema/artemis-ema.exe
-
-      - name: Package EMA sidecar archive
-        shell: pwsh
-        run: |
-          python scripts/package_ema_addon.py dist/artemis-ema dist/installer $env:APP_VERSION --pin artemis/channels/voice/ema_pin.py
+          python scripts/package_ema_addon.py --apply-pin packaging/ema_addon_pin.json artemis/channels/voice/ema_pin.py
 
       - name: Build PyInstaller bundle
         shell: pwsh
@@ -253,17 +181,13 @@ jobs:
         shell: pwsh
         run: |
           $installerName = "Artemis-Setup-$env:APP_VERSION.exe"
-          $emaName = "Artemis-EMA-$env:APP_VERSION.zip"
-          $lines = foreach ($name in @($installerName, $emaName)) {
-            $assetPath = Join-Path "dist/installer" $name
-            if (-not (Test-Path -Path $assetPath)) {
-              throw "Sürüm varlığı bulunamadı: $assetPath"
-            }
-            $hash = (Get-FileHash -Path $assetPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $name"
+          $assetPath = Join-Path "dist/installer" $installerName
+          if (-not (Test-Path -Path $assetPath)) {
+            throw "Sürüm varlığı bulunamadı: $assetPath"
           }
+          $hash = (Get-FileHash -Path $assetPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $manifestPath = "dist/installer/SHA256SUMS.txt"
-          [IO.File]::WriteAllText($manifestPath, (($lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+          [IO.File]::WriteAllText($manifestPath, "$hash  $installerName`n", [Text.UTF8Encoding]::new($false))
           Get-Content -Path $manifestPath
 
       - name: Upload installer artifacts
@@ -272,7 +196,6 @@ jobs:
           name: artemis-windows-${{ env.APP_VERSION }}
           path: |
             dist/installer/Artemis-Setup-*.exe
-            dist/installer/Artemis-EMA-*.zip
             dist/installer/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -297,7 +220,6 @@ jobs:
           name: Artemis ${{ needs.build.outputs.version }}
           files: |
             release-assets/Artemis-Setup-*.exe
-            release-assets/Artemis-EMA-*.zip
             release-assets/SHA256SUMS.txt
           generate_release_notes: true
           body: |

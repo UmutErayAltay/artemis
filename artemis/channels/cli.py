@@ -208,6 +208,33 @@ def autostart(config_path: Path, action: str) -> int:
     return 0 if result.success else 1
 
 
+def install_local_model(config_path: Path, target: str = "artemis-4b") -> int:
+    """Yerel modeli indirir, Ollama'ya kaydeder ve config.yaml içine yazar."""
+    from artemis.brain import local_model_installer
+
+    if target != local_model_installer.ARTEMIS_4B_MODEL_NAME:
+        print(t("Bilinmeyen model: {target}").format(target=target), file=sys.stderr)
+        return 2
+    last_pct = -1
+
+    def on_progress(done: int, total: int | None) -> None:
+        nonlocal last_pct
+        if total and total > 0:
+            pct = int(done * 100 // total)
+            if pct >= last_pct + 10 or pct == 100:
+                last_pct = pct
+                print(f"  %{pct} ({done // (1024 * 1024)} / {total // (1024 * 1024)} MB)")
+
+    try:
+        local_model_installer.install_artemis_4b(progress=on_progress, status=print)
+        local_model_installer.register_artemis_4b_in_config(config_path, set_primary=True)
+    except (OSError, ValueError, RuntimeError, ValidationError, yaml.YAMLError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    print(t("artemis-4b kuruldu ve yapılandırmaya eklendi."))
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Türkçe güvenli masaüstü asistanı")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -242,6 +269,15 @@ def main() -> None:
         "telegram", help="Telegram kanalını başlat (yalnız yapılandırılmış özel sohbet, ADR 0016)"
     )
     telegram_parser.add_argument("--config", type=Path, default=None)
+    model_parser = commands.add_parser("model", help="Yerel modelleri yönet")
+    model_commands = model_parser.add_subparsers(dest="model_command", required=True)
+    model_install_parser = model_commands.add_parser(
+        "install", help="Yerel artemis-4b modelini indir ve Ollama'ya kaydet"
+    )
+    model_install_parser.add_argument(
+        "target", nargs="?", default="artemis-4b", choices=["artemis-4b"]
+    )
+    model_install_parser.add_argument("--config", type=Path, default=None)
     args = parser.parse_args()
     from artemis.tools.credentials import load_into_environment
 
@@ -281,6 +317,9 @@ def main() -> None:
             from artemis.channels.telegram.channel import run_telegram
 
             raise SystemExit(asyncio.run(run_telegram(config)))
+        elif args.command == "model":
+            if args.model_command == "install":
+                raise SystemExit(install_local_model(config, args.target))
         else:
             asyncio.run(chat(config))
     except (OSError, ValueError, ValidationError, yaml.YAMLError, ProviderError) as error:

@@ -54,15 +54,15 @@ _DARK = {
     "error": "#ff9d8f",
     "success": "#8fd7ae",
 }
-_WARM_NAV = {"nav": "#2b231d", "nav_text": "#f4ece1", "nav_muted": "#cdbfae",
-             "nav_selected": "#43382f"}
-_CREAM_NAV = {k: _LIGHT[k] for k in ("nav", "nav_text", "nav_muted", "nav_selected")}
+_NAV_KEYS = ("nav", "nav_text", "nav_muted", "nav_selected")
+_DARK_NAV = {k: _DARK[k] for k in _NAV_KEYS}
+_LIGHT_NAV = {k: _LIGHT[k] for k in _NAV_KEYS}
 
 THEMES: dict[str, dict[str, str]] = {
     "light": _LIGHT,
     "dark": _DARK,
-    "light-mixed": {**_LIGHT, **_WARM_NAV},
-    "dark-mixed": {**_DARK, **_CREAM_NAV},
+    "light-mixed": {**_LIGHT, **_DARK_NAV},
+    "dark-mixed": {**_DARK, **_LIGHT_NAV},
 }
 
 THEME_LABELS: dict[str, str] = {

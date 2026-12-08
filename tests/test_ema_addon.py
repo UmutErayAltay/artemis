@@ -45,7 +45,9 @@ def _exe_name() -> str:
     return "artemis-ema.exe" if sys.platform == "win32" else "artemis-ema"
 
 
-def test_ema_release_urls_fixed_repo_and_version_validation() -> None:
+def test_ema_release_urls_fixed_repo_and_version_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     name, zip_url, manifest_url = ema_addon.ema_release_urls("0.2.7")
     assert name == "Artemis-EMA-0.2.7.zip"
     assert (
@@ -58,6 +60,22 @@ def test_ema_release_urls_fixed_repo_and_version_validation() -> None:
     )
 
     assert ema_addon.ema_release_urls("v1.2.3")[0] == "Artemis-EMA-1.2.3.zip"
+
+    # Varsayılan sürüm ve etiket ema_pin üzerinden bağımsız yönetilir (örn. ema-v0.2.13).
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.13")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "ema-v0.2.13")
+    t_name, t_zip, t_manifest = ema_addon.ema_release_urls()
+    assert t_name == "Artemis-EMA-0.2.13.zip"
+    assert (
+        t_zip
+        == "https://github.com/UmutErayAltay/artemis/releases/download/ema-v0.2.13/Artemis-EMA-0.2.13.zip"
+    )
+    assert (
+        t_manifest
+        == "https://github.com/UmutErayAltay/artemis/releases/download/ema-v0.2.13/SHA256SUMS.txt"
+    )
+    # Açık farklı sürüm yine kendi v<sürüm> etiketine çözülür.
+    assert ema_addon.ema_release_urls("0.2.7")[1].endswith("/v0.2.7/Artemis-EMA-0.2.7.zip")
 
     for bad in ("0.0.0", "", "invalid", "1"):
         with pytest.raises(ValueError, match="sürüm"):
@@ -509,7 +527,8 @@ def test_widget_ema_outdated_badge_and_one_click_update(
     (stage / exe_name).write_bytes(new_exe)
     new_tree_sha = ema_pin.tree_digest(stage)
 
-    monkeypatch.setattr(ema_addon, "running_version", lambda: "0.2.9")
+    monkeypatch.setattr(ema_pin, "EMA_ADDON_VERSION", "0.2.9")
+    monkeypatch.setattr(ema_pin, "EMA_RELEASE_TAG", "v0.2.9")
     monkeypatch.setattr(ema_pin, "EMA_ZIP_SHA256", hashlib.sha256(new_zip).hexdigest())
     monkeypatch.setattr(ema_pin, "EMA_EXE_SHA256", hashlib.sha256(new_exe).hexdigest())
     monkeypatch.setattr(ema_pin, "EMA_TREE_SHA256", new_tree_sha)

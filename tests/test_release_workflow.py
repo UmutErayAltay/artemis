@@ -12,6 +12,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "release-windows.yml"
+EMA_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "release-ema-addon.yml"
+EMA_PIN_MANIFEST_PATH = ROOT / "packaging" / "ema_addon_pin.json"
 ISS_PATH = ROOT / "packaging" / "artemis.iss"
 PRIVACY_TXT_PATH = ROOT / "packaging" / "PRIVACY.txt"
 PYPROJECT_PATH = ROOT / "pyproject.toml"
@@ -205,8 +207,52 @@ def test_installer_removes_stale_internal_files_before_install() -> None:
     assert "DisableDirPage=yes" in iss  # {app} kullanıcı seçimi değil; silme güvenli
 
 
-def test_release_workflow_builds_smoke_tests_signs_and_packages_ema_sidecar() -> None:
-    data = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+def test_release_windows_applies_ema_pin_manifest_and_omits_ema_build() -> None:
+    raw = WORKFLOW_PATH.read_text(encoding="utf-8")
+    data = yaml.safe_load(raw)
+    steps = data["jobs"]["build"]["steps"]
+    names = [s.get("name", "") for s in steps]
+
+    pin_idx = names.index("Apply pinned EMA add-on manifest")
+    app_idx = names.index("Build PyInstaller bundle")
+    verify_idx = names.index("Verify EMA digest embedded in app")
+    sha_idx = names.index("Generate SHA256SUMS.txt manifest")
+
+    assert pin_idx < app_idx < verify_idx
+    pin_run = str(steps[pin_idx]["run"])
+    assert (
+        "scripts/package_ema_addon.py --apply-pin packaging/ema_addon_pin.json "
+        "artemis/channels/voice/ema_pin.py"
+    ) in pin_run
+    assert "artemis.channels.voice.ema_pin" in str(steps[verify_idx]["run"])
+
+    # EMA derleme ve dağıtımı bağımsız iş akışına taşındı.
+    assert ".venv-ema" not in raw
+    assert "packaging/ema_sidecar.spec" not in raw
+    assert "Artemis-EMA-" not in str(steps[sha_idx]["run"])
+
+    upload_all = steps[names.index("Upload installer artifacts")]
+    assert "Artemis-EMA-" not in str(upload_all["with"]["path"])
+
+    release_steps = data["jobs"]["release"]["steps"]
+    gh_release = next(
+        s
+        for s in release_steps
+        if str(s.get("uses", "")).startswith("softprops/action-gh-release")
+    )
+    assert "Artemis-EMA-" not in str(gh_release["with"]["files"])
+
+
+def test_release_ema_addon_workflow_builds_smoke_tests_signs_and_writes_manifest() -> None:
+    assert EMA_WORKFLOW_PATH.is_file()
+    raw = EMA_WORKFLOW_PATH.read_text(encoding="utf-8")
+    data = yaml.safe_load(raw)
+    triggers = data.get("on") if "on" in data else data.get(True)
+    assert isinstance(triggers, dict)
+    assert "workflow_dispatch" in triggers
+    assert "ema_version" in triggers["workflow_dispatch"]["inputs"]
+    assert "ema-v*" in triggers["push"]["tags"]
+
     steps = data["jobs"]["build"]["steps"]
     names = [s.get("name", "") for s in steps]
 
@@ -215,33 +261,36 @@ def test_release_workflow_builds_smoke_tests_signs_and_packages_ema_sidecar() ->
     smoke_idx = names.index("Smoke test EMA sidecar")
     upload_ema_idx = names.index("Upload unsigned EMA sidecar for SignPath")
     sign_ema_idx = names.index("Sign EMA sidecar via SignPath")
+    signed_smoke_idx = names.index("Smoke test signed EMA sidecar")
     pkg_idx = names.index("Package EMA sidecar archive")
     sha_idx = names.index("Generate SHA256SUMS.txt manifest")
 
-    assert build_idx < dl_idx < smoke_idx < upload_ema_idx < sign_ema_idx < pkg_idx < sha_idx
-    signed_smoke_idx = names.index("Smoke test signed EMA sidecar")
-    assert sign_ema_idx < signed_smoke_idx < pkg_idx
+    assert (
+        build_idx
+        < dl_idx
+        < smoke_idx
+        < upload_ema_idx
+        < sign_ema_idx
+        < signed_smoke_idx
+        < pkg_idx
+        < sha_idx
+    )
     assert "steps.signing.outputs.signpath == 'true'" in str(steps[signed_smoke_idx]["if"])
-    verify_inst = names.index("Verify signed installer")
-    assert names.index("Sign installer via SignPath") < verify_inst < sha_idx
-    assert "Get-AuthenticodeSignature" in str(steps[verify_inst]["run"])
     signed_run = str(steps[signed_smoke_idx]["run"])
     assert signed_run.index("Get-AuthenticodeSignature") < signed_run.index("smoke_test_ema")
 
     build_run = str(steps[build_idx]["run"])
     assert "https://download.pytorch.org/whl/cpu" in build_run
-    # K9-9: torch ve HF model sürümü sabit; sürüm yeniden üretilebilir kalır.
     assert "torch==" in build_run
-    dl_run = str(steps[dl_idx]["run"])
-    assert re.search(r'\$pinnedRevision = "[0-9a-f]{40}"', dl_run)
-    assert "refs/main" in dl_run
     assert "ema-lightning==1.1.2" in build_run
     assert "packaging/ema_sidecar.spec" in build_run
 
-    dl_step = steps[dl_idx]
-    assert "dist/artemis-ema/hf" in str(dl_step.get("env", {}).get("HF_HOME", ""))
+    dl_run = str(steps[dl_idx]["run"])
+    assert re.search(r'\$pinnedRevision = "[0-9a-f]{40}"', dl_run)
+    assert "refs/main" in dl_run
+    assert "dist/artemis-ema/hf" in str(steps[dl_idx].get("env", {}).get("HF_HOME", ""))
     for fname in ("config.json", "ema.pt", "decoder.pt"):
-        assert fname in str(dl_step["run"])
+        assert fname in dl_run
 
     assert "scripts/smoke_test_ema_sidecar.py" in str(steps[smoke_idx]["run"])
     assert "dist/artemis-ema/artemis-ema.exe" in str(steps[smoke_idx]["run"])
@@ -252,27 +301,27 @@ def test_release_workflow_builds_smoke_tests_signs_and_packages_ema_sidecar() ->
     assert "steps.upload_unsigned_ema.outputs.artifact-id" in str(
         sign_ema["with"]["github-artifact-id"]
     )
-
-    assert "scripts/package_ema_addon.py" in str(steps[pkg_idx]["run"])
-    # K9-5: EMA özeti ana uygulamaya gömülür; EMA paketi uygulamadan önce hazırlanmalı.
-    assert "--pin artemis/channels/voice/ema_pin.py" in str(steps[pkg_idx]["run"])
     assert names.index("Resolve signing mode") < sign_ema_idx
-    app_idx = names.index("Build PyInstaller bundle")
-    verify_idx = names.index("Verify EMA digest embedded in app")
-    assert pkg_idx < app_idx < verify_idx
-    assert "artemis.channels.voice.ema_pin" in str(steps[verify_idx]["run"])
+
+    pkg_run = str(steps[pkg_idx]["run"])
+    assert "scripts/package_ema_addon.py" in pkg_run
+    assert "--release-tag" in pkg_run
+    assert "--write-manifest dist/installer/ema_addon_pin.json" in pkg_run
     assert "Artemis-EMA-" in str(steps[sha_idx]["run"])
 
-    upload_all = steps[names.index("Upload installer artifacts")]
+    upload_all = steps[names.index("Upload EMA artifacts")]
     assert "Artemis-EMA-*.zip" in str(upload_all["with"]["path"])
+    assert "ema_addon_pin.json" in str(upload_all["with"]["path"])
 
-    release_steps = data["jobs"]["release"]["steps"]
+    release_job = data["jobs"]["release"]
+    assert "refs/tags/ema-v" in str(release_job.get("if", ""))
     gh_release = next(
         s
-        for s in release_steps
+        for s in release_job["steps"]
         if str(s.get("uses", "")).startswith("softprops/action-gh-release")
     )
     assert "release-assets/Artemis-EMA-*.zip" in str(gh_release["with"]["files"])
+    assert "release-assets/ema_addon_pin.json" in str(gh_release["with"]["files"])
 
 
 def test_smoke_test_ema_sidecar_passes_and_rejects_zero_pcm(tmp_path: Path) -> None:
@@ -309,12 +358,13 @@ def test_smoke_test_ema_sidecar_passes_and_rejects_zero_pcm(tmp_path: Path) -> N
 
 def test_pwsh_steps_have_no_escaped_quotes_in_inline_python() -> None:
     # pwsh, `python -c "...\"..."` içindeki \" kaçışını bölüyor (Karne 9 K9-1: sürüm düştü).
-    data = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
-    for job in data["jobs"].values():
-        for step in job.get("steps", []):
-            run = str(step.get("run", ""))
-            if step.get("shell") == "pwsh" and "python -c" in run:
-                assert '\\"' not in run, step.get("name")
+    for path in (WORKFLOW_PATH, EMA_WORKFLOW_PATH):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for job in data["jobs"].values():
+            for step in job.get("steps", []):
+                run = str(step.get("run", ""))
+                if step.get("shell") == "pwsh" and "python -c" in run:
+                    assert '\\"' not in run, f"{path.name}: {step.get('name')}"
 
 
 def test_package_ema_addon_zips_tree_with_versioned_name(tmp_path: Path) -> None:
@@ -357,8 +407,75 @@ def test_package_ema_addon_pin_writes_digests(tmp_path: Path) -> None:
     assert module.main([str(src), str(tmp_path / "out"), "1.2.3", "--pin", str(pin)]) == 0
     zip_sha = hashlib.sha256((tmp_path / "out" / "Artemis-EMA-1.2.3.zip").read_bytes())
     text = pin.read_text(encoding="utf-8")
+    assert 'EMA_ADDON_VERSION: str = "1.2.3"' in text
+    assert 'EMA_RELEASE_TAG: str = "v1.2.3"' in text
     assert f'EMA_ZIP_SHA256: str | None = "{zip_sha.hexdigest()}"' in text
     assert f'EMA_EXE_SHA256: str | None = "{hashlib.sha256(b"exe").hexdigest()}"' in text
     from artemis.channels.voice import ema_pin
 
     assert f'EMA_TREE_SHA256: str | None = "{ema_pin.tree_digest(src)}"' in text
+
+
+def test_package_ema_addon_write_manifest_and_apply_pin(tmp_path: Path) -> None:
+    import hashlib
+    import importlib.util
+    import json
+    import shutil
+    import subprocess
+
+    spec = importlib.util.spec_from_file_location(
+        "package_ema_addon", ROOT / "scripts" / "package_ema_addon.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    src = tmp_path / "artemis-ema"
+    src.mkdir()
+    (src / "artemis-ema.exe").write_bytes(b"exe")
+    manifest_path = tmp_path / "out" / "ema_addon_pin.json"
+    assert (
+        module.main(
+            [
+                str(src),
+                str(tmp_path / "out"),
+                "0.3.0",
+                "--release-tag",
+                "ema-v0.3.0",
+                "--write-manifest",
+                str(manifest_path),
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert payload["addon_version"] == "0.3.0"
+    assert payload["release_tag"] == "ema-v0.3.0"
+    assert payload["zip_sha256"] == hashlib.sha256(
+        (tmp_path / "out" / "Artemis-EMA-0.3.0.zip").read_bytes()
+    ).hexdigest()
+    assert payload["exe_sha256"] == hashlib.sha256(b"exe").hexdigest()
+
+    # Gerçek repo manifesti geçici ema_pin.py kopyasına uygulandığında betik çıkışı 0 olmalı.
+    assert EMA_PIN_MANIFEST_PATH.is_file()
+    pin = tmp_path / "ema_pin.py"
+    shutil.copy(ROOT / "artemis" / "channels" / "voice" / "ema_pin.py", pin)
+    assert module.main(["--apply-pin", str(EMA_PIN_MANIFEST_PATH), str(pin)]) == 0
+    applied_text = pin.read_text(encoding="utf-8")
+    repo_manifest = json.loads(EMA_PIN_MANIFEST_PATH.read_text(encoding="utf-8"))
+    assert f'EMA_ADDON_VERSION: str = "{repo_manifest["addon_version"]}"' in applied_text
+    assert f'EMA_RELEASE_TAG: str = "{repo_manifest["release_tag"]}"' in applied_text
+    assert f'EMA_ZIP_SHA256: str | None = "{repo_manifest["zip_sha256"]}"' in applied_text
+    assert f'EMA_EXE_SHA256: str | None = "{repo_manifest["exe_sha256"]}"' in applied_text
+    assert f'EMA_TREE_SHA256: str | None = "{repo_manifest["tree_sha256"]}"' in applied_text
+    proc = subprocess.run([sys.executable, str(pin)], check=False)
+    assert proc.returncode == 0
+
+    # Geçersiz SHA-256 reddedilmeli.
+    bad_manifest = tmp_path / "bad.json"
+    bad_manifest.write_text(
+        json.dumps({**repo_manifest, "zip_sha256": "not-a-sha"}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="SHA-256"):
+        module.main(["--apply-pin", str(bad_manifest), str(pin)])

@@ -26,7 +26,6 @@ from artemis.config.paths import (
     ema_addon_version_file,
     ema_sidecar_executable,
 )
-from artemis.update_check import current_version
 
 EMA_ADDON_REPO = "UmutErayAltay/artemis"
 EMA_RELEASE_BASE_URL = f"https://github.com/{EMA_ADDON_REPO}/releases/download"
@@ -62,16 +61,34 @@ PhaseFn = Callable[[str], None]
 CancelFn = Callable[[], bool]
 
 
-def running_version() -> str:
-    """Çalışan Artemis sürümünü döndürür."""
-    return current_version()
+def target_addon_version() -> str:
+    """Bu Artemis derlemesinin hedeflediği EMA eklenti sürümünü döndürür."""
+    return ema_pin.EMA_ADDON_VERSION
+
+
+def target_release_tag() -> str:
+    """Bu Artemis derlemesinin hedeflediği EMA GitHub Release etiketini döndürür."""
+    return ema_pin.EMA_RELEASE_TAG
 
 
 def _normalize_version(version: str | None = None) -> str:
-    raw = running_version() if version is None else version
+    raw = target_addon_version() if version is None else version
     cleaned = raw.strip().lstrip("vV")
     if not cleaned or cleaned == "0.0.0" or _VERSION_RE.fullmatch(cleaned) is None:
-        raise ValueError(f"Geçersiz uygulama sürümü: {raw!r}")
+        raise ValueError(f"Geçersiz EMA eklenti sürümü: {raw!r}")
+    return cleaned
+
+
+def _normalize_release_tag(tag: str) -> str:
+    cleaned = tag.strip()
+    if (
+        not cleaned
+        or "/" in cleaned
+        or "\\" in cleaned
+        or ".." in cleaned
+        or any(ch.isspace() for ch in cleaned)
+    ):
+        raise ValueError(f"Geçersiz EMA sürüm etiketi: {tag!r}")
     return cleaned
 
 
@@ -90,13 +107,13 @@ def installed_version(addon_dir: Path | None = None) -> str | None:
     return cleaned
 
 
-def addon_matches_running_version(addon_dir: Path | None = None) -> bool:
-    """Sürüm işaretçisi mevcutsa ve çalışan Artemis sürümüyle eşleşiyorsa True döner."""
+def addon_matches_target_version(addon_dir: Path | None = None) -> bool:
+    """Sürüm işaretçisi mevcutsa ve hedef EMA eklenti sürümüyle eşleşiyorsa True döner."""
     installed = installed_version(addon_dir)
     if installed is None:
         return False
-    running = running_version().strip().lstrip("vV")
-    return bool(running) and running != "0.0.0" and installed == running
+    target = target_addon_version().strip().lstrip("vV")
+    return bool(target) and target != "0.0.0" and installed == target
 
 
 def _write_version_marker(addon_dir: Path, version: str) -> None:
@@ -231,11 +248,26 @@ def write_cached_ema_size(addon_dir: Path, size_bytes: int) -> None:
         return
 
 
-def ema_release_urls(version: str | None = None) -> tuple[str, str, str]:
-    """Çalışan sürüme kilitli EMA eklenti zip ve SHA256SUMS.txt adreslerini döndürür."""
+def ema_release_urls(
+    version: str | None = None,
+    *,
+    release_tag: str | None = None,
+) -> tuple[str, str, str]:
+    """Hedef eklenti sürümüne kilitli EMA zip ve SHA256SUMS.txt adreslerini döndürür."""
     cleaned = _normalize_version(version)
+    if release_tag is not None:
+        tag = _normalize_release_tag(release_tag)
+    elif version is None:
+        tag = _normalize_release_tag(target_release_tag())
+    else:
+        target_ver = _normalize_version(target_addon_version())
+        tag = (
+            _normalize_release_tag(target_release_tag())
+            if cleaned == target_ver
+            else f"v{cleaned}"
+        )
     asset_name = f"Artemis-EMA-{cleaned}.zip"
-    release_prefix = f"{EMA_RELEASE_BASE_URL}/v{cleaned}"
+    release_prefix = f"{EMA_RELEASE_BASE_URL}/{tag}"
     return (
         asset_name,
         f"{release_prefix}/{asset_name}",
@@ -632,7 +664,7 @@ def _swap_directory_atomic(staging_dir: Path, target_dir: Path) -> None:
 
 
 def _pinned_zip_sha(asset_name: str) -> str | None:
-    """Gömülü özet yalnız çalışan sürümün kendi eklentisi için geçerlidir (K9-5)."""
+    """Gömülü özet yalnız hedeflenen EMA eklentisi sürümü için geçerlidir (K9-5)."""
     if not ema_pin.EMA_ZIP_SHA256 or asset_name != ema_release_urls()[0]:
         return None
     return ema_pin.EMA_ZIP_SHA256.lower()
@@ -642,6 +674,7 @@ def install_ema_addon(
     addon_dir: Path | None = None,
     *,
     version: str | None = None,
+    release_tag: str | None = None,
     url_fetcher: UrlFetchFn | None = None,
     stream_fetcher: StreamFetchFn | None = None,
     progress: ProgressFn | None = None,
@@ -656,7 +689,10 @@ def install_ema_addon(
         raise ValueError("Kök klasöre eklenti kurulamaz.")
 
     cleaned_version = _normalize_version(version)
-    asset_name, zip_url, manifest_url = ema_release_urls(cleaned_version)
+    asset_name, zip_url, manifest_url = ema_release_urls(
+        cleaned_version if version is not None else None,
+        release_tag=release_tag,
+    )
 
     with _ema_install_lock(resolved_target):
         cleanup_stale_ema_temps(resolved_target.parent, target_name=resolved_target.name)

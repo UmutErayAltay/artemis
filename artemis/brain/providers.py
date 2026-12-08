@@ -32,6 +32,7 @@ from artemis.brain.errors import (
     ProviderError as ProviderError,
 )
 from artemis.brain.light_mode import LOCAL_MIN_OUTPUT_TOKENS, is_local_model
+from artemis.brain.local_model_installer import ensure_ollama_running, is_local_ollama_url
 from artemis.brain.models import Completion, Message, ToolCall, Usage
 from artemis.brain.streaming import TextStream
 from artemis.config.settings import ModelConfig, Settings
@@ -252,6 +253,10 @@ def _chat_calls(value: Any) -> list[ToolCall]:
     return calls
 
 
+async def _maybe_start_ollama(url: str) -> bool:
+    return is_local_ollama_url(url) and await asyncio.to_thread(ensure_ollama_running, url)
+
+
 async def _post(
     url: str, payload: dict[str, Any], headers: dict[str, str], *, timeout: float
 ) -> dict[str, Any]:
@@ -259,14 +264,19 @@ async def _post(
         raise RetryableProviderError("Sağlayıcı için ayrılan süre doldu.")
     # Hata metnine URL, yanıt veya HTTP nesnesi koymak sır sızdırabileceğinden
     # istisna zinciri de dışarı taşınmaz. Redirect yeni bir sunucuya anahtar taşıyamaz.
-    network_failed = False
     response: httpx.Response | None = None
-    try:
-        async with httpx.AsyncClient(follow_redirects=False, timeout=timeout) as client:
-            response = await client.post(url, json=payload, headers=headers)
-    except httpx.RequestError:
-        network_failed = True
-    if network_failed or response is None:
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(follow_redirects=False, timeout=timeout) as client:
+                response = await client.post(url, json=payload, headers=headers)
+            break
+        except httpx.ConnectError:
+            if attempt == 0 and await _maybe_start_ollama(url):
+                continue
+            break
+        except httpx.RequestError:
+            break
+    if response is None:
         raise RetryableProviderError("Sağlayıcıya bağlanılamadı veya yanıt süresi doldu.")
     _check_status(response)
     try:
@@ -444,24 +454,30 @@ async def _post_lines(
     """
     if timeout <= 0:
         raise RetryableProviderError("Sağlayıcı için ayrılan süre doldu.")
-    network_failed = False
-    try:
-        async with (
-            httpx.AsyncClient(follow_redirects=False, timeout=timeout) as client,
-            client.stream("POST", url, json=payload, headers=headers) as response,
-        ):
-            if response.status_code in _MEDIA_REJECT_STATUS_CODES:
-                # Akış yanıtında gövde okunmazsa response.text ResponseNotRead yükseltir.
-                with suppress(httpx.HTTPError):
-                    await response.aread()
-            _check_status(response)
-            async for line in response.aiter_lines():
-                if line:
-                    on_line(line)
-    except httpx.RequestError:
-        network_failed = True
-    if network_failed:
-        raise RetryableProviderError("Sağlayıcıya bağlanılamadı veya yanıt süresi doldu.")
+    for attempt in range(2):
+        saw_response = False
+        try:
+            async with (
+                httpx.AsyncClient(follow_redirects=False, timeout=timeout) as client,
+                client.stream("POST", url, json=payload, headers=headers) as response,
+            ):
+                saw_response = True
+                if response.status_code in _MEDIA_REJECT_STATUS_CODES:
+                    # Akış yanıtında gövde okunmazsa response.text ResponseNotRead yükseltir.
+                    with suppress(httpx.HTTPError):
+                        await response.aread()
+                _check_status(response)
+                async for line in response.aiter_lines():
+                    if line:
+                        on_line(line)
+                return
+        except httpx.ConnectError:
+            if attempt == 0 and not saw_response and await _maybe_start_ollama(url):
+                continue
+            break
+        except httpx.RequestError:
+            break
+    raise RetryableProviderError("Sağlayıcıya bağlanılamadı veya yanıt süresi doldu.")
 
 
 def _check_status(response: httpx.Response) -> None:

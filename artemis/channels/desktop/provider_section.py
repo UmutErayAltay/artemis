@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from artemis.brain.local_model_installer import register_artemis_4b_in_config
 from artemis.brain.model_report import merge_retry, report_summary, suggest_layout
 from artemis.brain.providers import (
     credential_prefix,
@@ -54,6 +55,7 @@ from artemis.brain.providers import (
     stored_endpoint_key,
 )
 from artemis.channels.desktop import provider_staging, themes
+from artemis.channels.desktop.local_model_box import LocalModelBox
 from artemis.channels.desktop.provider_helpers import (
     CLI_NAME,
     ModelRow,
@@ -173,10 +175,12 @@ class ProviderSection(QWidget):
     delete_button: QPushButton
     tabs: QTabWidget
     status: QLabel
+    local_model_box: LocalModelBox
 
     def __init__(self, config_path: Path, *, demo: bool = False) -> None:
         super().__init__()
         self.config_path = config_path
+        self._demo = demo
         self._button_tips: dict[QPushButton, QWidget] = {}
         self._test: ConnectionTest | None = None
         self._fetch: ConnectionTest | None = None
@@ -206,6 +210,7 @@ class ProviderSection(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(24)
         build_provider_tabs(self, layout)
+        self.local_model_box.installed.connect(self._on_local_model_installed)
         self._sync_cli_button()
         self._sync_model_field()
         if demo:
@@ -915,6 +920,7 @@ class ProviderSection(QWidget):
 
     def shutdown(self) -> None:
         """Panel kapanırken test iş parçacıklarını ve alt süreci sınırlı sürede durdurur."""
+        self.local_model_box.shutdown()
         threads: tuple[tuple[str, Callable[..., None]], ...] = (
             ("_test", self._connection_test_done),
             ("_fetch", self._fetch_done),
@@ -1249,6 +1255,16 @@ class ProviderSection(QWidget):
         self._render_test_list()
         self.reload()
         self.status.setText(f"{alias}: {report_summary(report)}. {report.get('summary', '')}")
+
+    def _on_local_model_installed(self) -> None:
+        try:
+            register_artemis_4b_in_config(self.config_path, set_primary=False)
+        except (OSError, ValueError, yaml.YAMLError):
+            self.status.setText(t("Kaydedilemedi; mevcut ayarlar korunuyor."))
+            return
+        self.reload()
+        self.status.setText(t("artemis-4b kuruldu ve eklendi."))
+        self.changed.emit()
 
     def _apply_layout(self) -> None:
         provider_staging.apply_layout(self)
