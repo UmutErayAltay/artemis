@@ -608,3 +608,43 @@ def test_connect_wizard_and_provider_section_wiring(
     assert "artemis-4b" in sec_settings.models
     section.shutdown()
     section.deleteLater()
+
+
+def test_ollama_subprocesses_do_not_inherit_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#88: `ollama serve` ve `ollama create` sağlayıcı/bot sırlarını devralmaz."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sahte-or")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "sahte-tg")
+    monkeypatch.setenv("OLLAMA_API_KEY", "sahte-ollama")
+    monkeypatch.setenv("OLLAMA_MODELS", str(tmp_path / "models"))
+    exe = tmp_path / "ollama.exe"
+    exe.write_bytes(b"exe")
+    monkeypatch.setattr(installer, "find_ollama_executable", lambda: exe)
+    envs: list[dict[str, str]] = []
+
+    def fake_popen(_cmd: list[str], **kwargs: Any) -> object:
+        envs.append(kwargs["env"])
+        return object()
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        envs.append(kwargs["env"])
+        return subprocess.CompletedProcess(cmd, 0)
+
+    checks = iter([False, False, False, True])
+    monkeypatch.setattr(installer, "is_ollama_running", lambda _url: next(checks, True))
+    monkeypatch.setattr(installer.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(installer.subprocess, "Popen", fake_popen)
+    assert ensure_ollama_running(OLLAMA_DEFAULT_BASE_URL, timeout_s=2.0) is True
+
+    gguf = tmp_path / ARTEMIS_4B_FILENAME
+    gguf.write_bytes(b"gguf")
+    monkeypatch.setattr(installer, "download_artemis_4b_gguf", lambda *_a, **_kw: gguf)
+    monkeypatch.setattr(installer, "ensure_ollama_running", lambda _url: True)
+    monkeypatch.setattr(installer.subprocess, "run", fake_run)
+    install_artemis_4b(tmp_path)
+
+    assert len(envs) == 2
+    for env in envs:
+        assert not {"OPENROUTER_API_KEY", "TELEGRAM_BOT_TOKEN", "OLLAMA_API_KEY"} & set(env)
+        assert env["OLLAMA_MODELS"] == str(tmp_path / "models")

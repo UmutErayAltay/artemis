@@ -22,6 +22,7 @@ import yaml
 from artemis.config.paths import local_models_dir
 from artemis.config.settings import Settings, load_settings
 from artemis.i18n import t
+from artemis.tools.platform import child_environment
 
 ARTEMIS_4B_MODEL_NAME = "artemis-4b"
 ARTEMIS_4B_REPO = "ArtemisUmut/artemis-4b-GGUF"
@@ -85,6 +86,20 @@ def _local_ollama_origin(url: str) -> str | None:
     if not is_local_ollama_url(url):
         return None
     return _format_origin(url)
+
+
+def _ollama_environment() -> dict[str, str]:
+    """Ollama'ya sağlayıcı/bot sırları gitmez (#88); yalnız OS değişkenleri ve kullanıcının
+    `OLLAMA_*` ayarları (model klasörü, adres, bağlam) geçer. Adı sır gibi duran `OLLAMA_*`
+    değişkeni de geçmez."""
+    env = child_environment()
+    for name, value in os.environ.items():
+        upper = name.upper()
+        if upper.startswith("OLLAMA_") and not any(
+            word in upper for word in ("KEY", "TOKEN", "SECRET", "PASSWORD")
+        ):
+            env[name] = value
+    return env
 
 
 def is_ollama_running(base_url: str = OLLAMA_DEFAULT_BASE_URL, timeout: float = 1.0) -> bool:
@@ -151,6 +166,7 @@ def ensure_ollama_running(
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                env=_ollama_environment(),
                 **spawn_kwargs,
             )
         except OSError:
@@ -335,6 +351,7 @@ def install_artemis_4b(
             check=True,
             capture_output=True,
             text=True,
+            env=_ollama_environment(),
             **run_kwargs,
         )
     except subprocess.CalledProcessError as exc:
