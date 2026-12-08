@@ -9,7 +9,6 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QProgressBar,
@@ -22,6 +21,7 @@ from artemis.brain.local_model_installer import (
     OLLAMA_DEFAULT_BASE_URL,
     install_artemis_4b,
 )
+from artemis.channels.desktop.form_kit import _HeightForWidthBox, group
 from artemis.channels.desktop.thread_shutdown import DETACHED, shutdown_thread
 from artemis.i18n import t
 
@@ -87,7 +87,7 @@ class Artemis4BInstallThread(QThread):
         self.finished_ok.emit()
 
 
-class LocalModelBox(QGroupBox):
+class LocalModelBox(_HeightForWidthBox):
     """Ayarlar ve ilk kurulum sihirbazında tek tıkla `artemis-4b` kurulumu."""
 
     installed = Signal()
@@ -99,14 +99,16 @@ class LocalModelBox(QGroupBox):
         installer: Callable[..., Path] | None = None,
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(t("Yerel model: artemis-4b"), parent)
+        super().__init__(parent)
         self._demo = demo
         self._installer: Callable[..., Path] = installer or install_artemis_4b
         self._thread: Artemis4BInstallThread | None = None
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(8)
+        box, inner = group(t("Yerel model: artemis-4b"))
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(box)
 
         self.info_label = QLabel(
             t(
@@ -116,18 +118,18 @@ class LocalModelBox(QGroupBox):
         )
         self.info_label.setObjectName("muted")
         self.info_label.setWordWrap(True)
-        layout.addWidget(self.info_label)
+        inner.addWidget(self.info_label)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setVisible(False)
-        layout.addWidget(self.progress_bar)
+        inner.addWidget(self.progress_bar)
 
         self.status_label = QLabel()
         self.status_label.setObjectName("hint")
         self.status_label.setWordWrap(True)
-        layout.addWidget(self.status_label)
+        inner.addWidget(self.status_label)
 
         actions = QHBoxLayout()
         actions.setSpacing(8)
@@ -143,12 +145,16 @@ class LocalModelBox(QGroupBox):
         self.cancel_button.clicked.connect(self.cancel_install)
         actions.addWidget(self.cancel_button)
         actions.addStretch(1)
-        layout.addLayout(actions)
+        inner.addLayout(actions)
 
         if demo:
             self.install_button.setEnabled(False)
             self.status_label.setText(t("Demo modunda yerel model indirilemez."))
             self.setEnabled(False)
+
+    def hasHeightForWidth(self) -> bool:
+        """Sarılan etiketlerin yüksekliği genişliğe bağlıdır; üst yerleşim bunu sormalıdır."""
+        return True
 
     def start_install(self) -> None:
         if self._demo or (self._thread is not None and self._thread.isRunning()):
