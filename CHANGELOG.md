@@ -6,7 +6,11 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+## 0.2.14 (2026-12-09)
+
 - Güncelleme: sürüm güncellemesinde yalnız değişen dosyalar indiriliyor (fark güncellemesi, ADR 0094); paket SHA-256 ile doğrulanıp ayrı klasörde hazırlanıyor, yeni sürüm açılamazsa eski sürüme dönülüyor. Fark paketi yoksa ya da uygulanamazsa tam kurucu iner. İlk fark paketi 0.2.14'ten sonraki sürümde kullanılabilir.
+- Araştırma: model aynı aramayı tekrarlayıp döngü erken durursa iş artık hata ile bitmiyor; toplanan arama ve sayfa verisinden rapor yazılıyor (veri yoksa rapor uydurulmuyor).
+- Düzeltme (yerel model / hafif kip): önceki turlardaki uzun araç çıktıları kısaltılıyor; büyük bir pano çıktısı sonraki turda küçük bağlamlı modeli taşırmıyor.
 
 ## 0.2.13 (2026-12-09)
 
