@@ -87,7 +87,7 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
     }),
     "system_media": frozenset({
         "system_info", "current_time", "volume_set", "brightness_set", "power",
-        "voice_continuous", "read_clipboard", "write_clipboard",
+        "voice_continuous", "read_clipboard", "write_clipboard", "media_control",
     }),
     "screen_computer": frozenset({"computer_use", "screen_read"}),
     "code_agent": frozenset({
@@ -132,7 +132,9 @@ _KEYWORDS: dict[str, str] = {
     "system_media": r"(?:ses|sesi)(?!\w)|volume|parlaklık|parlak\w*|brightness|"
     r"yeniden başlat|uyut|kilitle|"
     r"bilgisayar\w* kapat|shutdown|restart|sleep|lock|pil(?!\w)|battery|cpu|ram(?!\w)|disk|"
-    r"sistem|system|saat|zaman|tarih|time|date|pano|clipboard|mute|sessiz",
+    r"sistem|system|saat|zaman|tarih|time|date|pano|clipboard|mute|sessiz|"
+    r"müzik\w*|şarkı\w*|spotify|duraklat\w*|durdur\w*|sonraki|önceki|"
+    r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
     r"görüntü",
     "code_agent": r"kod(?!\w)|kodu|kodla|code|codex|proje|project|ajan|agent|commit|repo|"

@@ -19,6 +19,7 @@ import json
 import subprocess
 import sys
 import unicodedata
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, get_args
@@ -46,6 +47,19 @@ MAX_SHUTDOWN_DELAY = 600
 _WINDOW_ACTIONS = get_args(WindowAction)
 _POWER_ACTIONS = get_args(PowerAction)
 _UNAVAILABLE_MESSAGE = "Sistem kontrolü yalnız Windows'ta çalışır."
+_MEDIA_KEYS: dict[str, int] = {
+    "play_pause": 0xB3,
+    "next": 0xB0,
+    "previous": 0xB1,
+    "stop": 0xB2,
+}
+_MEDIA_LABELS: dict[str, str] = {
+    "play_pause": "Oynatma/duraklatma",
+    "next": "Sonraki parça",
+    "previous": "Önceki parça",
+    "stop": "Durdurma",
+}
+_SPOTIFY_QUERY_LIMIT = 200
 
 # Neden: /c metni kullanıcıya Windows'un kapanma penceresinde gösterilir. Sabit bir şablondur,
 # yalnız doğrulanmış tamsayı gecikme girer; böylece argv'ye serbest metin sızamaz.
@@ -633,6 +647,29 @@ def _encoded_command(script: str) -> list[str]:
     ]
 
 
+def _send_media_key(vk: int) -> None:
+    # Neden: ctypes.windll yalnız Windows'ta vardır; erişim çağrı anına bırakılır, böylece
+    # modül Linux'ta da içe aktarılır. Önce tuş basılır, sonra KEYEVENTF_KEYUP ile bırakılır.
+    import ctypes
+
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        raise OSError("ctypes.windll bulunamadı.")
+    user32 = windll.user32
+    user32.keybd_event(vk, 0, 0, 0)
+    user32.keybd_event(vk, 0, 0x0002, 0)
+
+
+def _open_uri(uri: str) -> None:
+    # Neden: os.startfile yalnız Windows'ta vardır; erişim çağrı anına bırakılır.
+    import os
+
+    startfile = getattr(os, "startfile", None)
+    if startfile is None:
+        raise OSError("os.startfile bulunamadı.")
+    startfile(uri)
+
+
 class SystemControl:
     def __init__(
         self,
@@ -640,10 +677,14 @@ class SystemControl:
         runner: Runner = subprocess.run,
         platform: str | None = None,
         timeout: float = 15.0,
+        key_sender: Callable[[int], None] | None = None,
+        uri_opener: Callable[[str], None] | None = None,
     ) -> None:
         self._runner = runner
         self._platform = sys.platform if platform is None else platform
         self._timeout = timeout
+        self._key_sender = _send_media_key if key_sender is None else key_sender
+        self._uri_opener = _open_uri if uri_opener is None else uri_opener
 
     def _available(self) -> bool:
         return self._platform == "win32"
@@ -844,6 +885,39 @@ class SystemControl:
         if action == "cancel_shutdown":
             return self._cancel_shutdown()
         return self._schedule_shutdown(action, delay_seconds)
+
+    def media_key(self, action: str) -> SystemOutcome:
+        if action not in _MEDIA_KEYS:
+            raise ValueError(f"Geçersiz medya işlemi: {action!r}")
+        if not self._available():
+            return self._unavailable()
+        try:
+            self._key_sender(_MEDIA_KEYS[action])
+        except OSError:
+            return SystemOutcome("error", "Medya komutu gönderilemedi.")
+        label = _MEDIA_LABELS[action]
+        return SystemOutcome(
+            "sent",
+            f"{label} için komut gönderildi; çalarda etkisi doğrulanamadı.",
+        )
+
+    def spotify_search(self, query: str) -> SystemOutcome:
+        cleaned = query.strip()
+        if not cleaned or len(cleaned) > _SPOTIFY_QUERY_LIMIT:
+            raise ValueError(f"Geçersiz Spotify arama metni: {query!r}")
+        if not self._available():
+            return self._unavailable()
+        uri = f"spotify:search:{urllib.parse.quote(cleaned)}"
+        try:
+            self._uri_opener(uri)
+        except OSError:
+            return SystemOutcome(
+                "error", "Spotify açılamadı; uygulama kurulu olmayabilir."
+            )
+        return SystemOutcome(
+            "sent",
+            f"Spotify'da '{cleaned}' araması açıldı; çalma doğrulanamadı.",
+        )
 
     def _lock_or_sleep(self, script: str, label: str, sent_message: str) -> SystemOutcome:
         completed = self._run_script(script, {}, label)

@@ -40,6 +40,7 @@ _TOOLS: dict[str, tuple[str, str]] = {
     "list_undo_records": ("Geri alma kayıtları", "Silme günlüğündeki kayıtları listeler."),
     "mail_send": ("E-posta gönder", "Onaylanan alıcıya e-posta gönderir."),
     "mail_unread": ("Okunmamış postalar", "Okunmamış e-postaların başlıklarını listeler."),
+    "media_control": ("Medyayı denetle", "Medya tuşlarıyla çalan müziği denetler ya da Spotify'da arama açar."),
     "memory_change_undo": ("Hafıza değişikliğini geri al", "Bir hafıza yazımını geri alır."),
     "memory_changes": ("Hafıza değişiklikleri", "Son hafıza yazımlarını listeler."),
     "memory_forget": ("Notu unut", "Kayıtlı bir hafıza notunu siler."),

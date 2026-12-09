@@ -233,3 +233,44 @@ class Power(BaseTool):
             status=outcome.status,
         )
         return _result(outcome, {"action": args.action})
+
+
+class MediaArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["play_pause", "next", "previous", "stop", "spotify_search"]
+    query: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _query_matches_action(self) -> MediaArguments:
+        if self.action == "spotify_search":
+            if self.query is None or not self.query.strip():
+                raise ValueError("spotify_search için query verilmeli")
+        elif self.query is not None:
+            raise ValueError("query yalnız spotify_search işleminde kullanılabilir")
+        return self
+
+
+@register_tool
+class MediaControl(BaseTool):
+    name = "media_control"
+    label = "Medyayı denetle"
+    done_label = "Medya komutu gönderildi"
+    description = (
+        "Şu an çalan müziği (Spotify, tarayıcı vb.) medya tuşlarıyla oynatır/duraklatır "
+        "(play_pause), sonraki parçaya geçirir (next), önceki parçaya döndürür (previous) "
+        "ya da durdurur (stop). spotify_search, verilen query ile Spotify'da arama açar; "
+        "parçanın çalacağını garanti etmez."
+    )
+    args_model = MediaArguments
+    risk = Risk.SIDE_EFFECT
+
+    async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
+        args = cast(MediaArguments, arguments)
+        service = _service(context)
+        if args.action == "spotify_search":
+            query = args.query or ""
+            outcome = await run_blocking(service.spotify_search, query)
+            return _result(outcome, {"action": args.action, "query": query})
+        outcome = await run_blocking(service.media_key, args.action)
+        return _result(outcome, {"action": args.action})
