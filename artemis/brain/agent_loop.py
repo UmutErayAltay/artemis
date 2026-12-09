@@ -13,6 +13,7 @@ from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field, ValidationError
 
+from artemis.brain import prompts_en
 from artemis.brain.context_budget import fit_tools_to_context
 from artemis.brain.conversation import (
     HISTORY_PREFIX,
@@ -27,19 +28,19 @@ from artemis.brain.conversation import (
 from artemis.brain.emotion import emotion_tags_active
 from artemis.brain.errors import BudgetExceeded, ProviderError
 from artemis.brain.light_mode import (
-    COMPLETION_CHECK_MESSAGE,
     FILE_MUTATING_TOOLS,
     MAX_REPAIRS,
-    NUDGE_MESSAGE,
-    REPEAT_HINT,
     LightState,
+    completion_check_message,
     intercept,
     last_turns,
     light_head,
     narrowed_definitions,
     needs_completion_check,
     needs_nudge,
+    nudge_message,
     repair_tool_calls,
+    repeat_hint,
     start_light,
     validation_hint,
     wants_apps,
@@ -409,6 +410,14 @@ def is_directive(text: str) -> bool:
 
 def memory_hint(text: str) -> str:
     """Kalıcı talimat/bilgi kalıbı varsa o tura özel kısa hatırlatma (geçmişe yazılmaz)."""
+    if prompts_en.is_english():
+        if is_directive(text) or (
+            prompts_en.DIRECTIVE.search(text) and not _QUESTION.search(text)
+        ):
+            return prompts_en.DIRECTIVE_HINT
+        if _SELF_FACT.search(text) or prompts_en.SELF_FACT.search(text):
+            return prompts_en.SELF_FACT_HINT
+        return ""
     if is_directive(text):
         return (
             "\nBu mesaj kalıcı bir talimat olabilir: yalnız \"tamam\" deme; kalıcıysa "
@@ -438,6 +447,20 @@ ACTION_CLAIM_CHECK_MESSAGE = (
 UNDONE_ACTION_NOTE = "(Not: bu turda hiçbir işlem çalıştırılmadı.)"
 
 
+def _action_claim_check_message() -> str:
+    """Yapılmamış iş iddiası için düzeltme mesajı; dil kipine göre seçilir."""
+    return (
+        prompts_en.ACTION_CLAIM_CHECK_MESSAGE
+        if prompts_en.is_english()
+        else ACTION_CLAIM_CHECK_MESSAGE
+    )
+
+
+def _undone_action_note() -> str:
+    """Çalıştırılmamış işlem notu; dil kipine göre seçilir."""
+    return prompts_en.UNDONE_ACTION_NOTE if prompts_en.is_english() else UNDONE_ACTION_NOTE
+
+
 def unbacked_action_claim(answer: str, succeeded_tools: list[str], user_text: str) -> bool:
     """Turda başarılı araç yokken cevap bir işi yapılmış/başlatılmış gösteriyor mu.
 
@@ -446,7 +469,9 @@ def unbacked_action_claim(answer: str, succeeded_tools: list[str], user_text: st
     """
     if succeeded_tools or _QUESTION.search(user_text):
         return False
-    return bool(_ACTION_CLAIM.search(answer))
+    if _ACTION_CLAIM.search(answer):
+        return True
+    return bool(prompts_en.is_english() and prompts_en.ACTION_CLAIM.search(answer))
 
 
 def honest_memory_claim(answer: str, saved: bool, user_text: str = "") -> str:
@@ -458,10 +483,23 @@ def honest_memory_claim(answer: str, saved: bool, user_text: str = "") -> str:
     """
     if saved:
         return answer
-    if _SAVE_CLAIM.search(answer):
-        return f"{answer}\n{UNSAVED_NOTE}"
-    if is_directive(user_text) and _PROMISE.search(answer):
-        return f"{answer}\n{UNSAVED_RULE_NOTE}"
+    english = prompts_en.is_english()
+    if _SAVE_CLAIM.search(answer) or (
+        english and prompts_en.SAVE_CLAIM.search(answer)
+    ):
+        note = prompts_en.UNSAVED_NOTE if english else UNSAVED_NOTE
+        return f"{answer}\n{note}"
+    directive = is_directive(user_text) or (
+        english
+        and bool(prompts_en.DIRECTIVE.search(user_text))
+        and not _QUESTION.search(user_text)
+    )
+    promise = bool(_PROMISE.search(answer)) or (
+        english and bool(prompts_en.PROMISE.search(answer))
+    )
+    if directive and promise:
+        note = prompts_en.UNSAVED_RULE_NOTE if english else UNSAVED_RULE_NOTE
+        return f"{answer}\n{note}"
     return answer
 
 
@@ -608,7 +646,7 @@ class AgentLoop:
         language_instruction = (
             "\n\nArayüz dili İngilizce: kullanıcıya İngilizce yanıt ver "
             "(kullanıcı başka dilde yazarsa onun dilini kullan)."
-            if settings.language == "en"
+            if settings.language == "en" and not prompts_en.is_english()
             else ""
         )
         audio_note = (
@@ -663,7 +701,7 @@ class AgentLoop:
             )
         else:
             system_content = (
-                SYSTEM_PROMPT
+                (prompts_en.SYSTEM_PROMPT if prompts_en.is_english() else SYSTEM_PROMPT)
                 + (
                     "\n" + STRICT_CHAT_RULES
                     if any(
@@ -1056,7 +1094,7 @@ class AgentLoop:
                 turn.messages.append(
                     Message(role="assistant", content=completion.content, private=turn.private_seen)
                 )
-                turn.messages.append(Message(role="user", content=NUDGE_MESSAGE))
+                turn.messages.append(Message(role="user", content=nudge_message()))
                 return None
             if turn.light is not None and needs_completion_check(
                 turn.light,
@@ -1074,7 +1112,7 @@ class AgentLoop:
                 turn.messages.append(
                     Message(role="assistant", content=completion.content, private=turn.private_seen)
                 )
-                turn.messages.append(Message(role="user", content=COMPLETION_CHECK_MESSAGE))
+                turn.messages.append(Message(role="user", content=completion_check_message()))
                 return None
             answer = (
                 completion.content if completion.content.strip() else "Model boş yanıt döndürdü."
@@ -1087,10 +1125,12 @@ class AgentLoop:
                     turn.messages.append(
                         Message(role="assistant", content=answer, private=turn.private_seen)
                     )
-                    turn.messages.append(Message(role="user", content=ACTION_CLAIM_CHECK_MESSAGE))
+                    turn.messages.append(
+                        Message(role="user", content=_action_claim_check_message())
+                    )
                     return None
                 audit.emit("action_claim_note", turn_id=state.turn_id)
-                answer = f"{answer}\n{UNDONE_ACTION_NOTE}"
+                answer = f"{answer}\n{_undone_action_note()}"
             return "completed", honest_memory_claim(answer, turn.memory_saved, turn.text)
         assistant_message = Message(
             role="assistant",
@@ -1172,7 +1212,7 @@ class AgentLoop:
                 # ADR 0093: hafif kipte ilk tekrar çalışmaz, model uyarılır; ikinci durur.
                 turn.repeat_hinted.add(fingerprint)
                 audit.emit("light_mode_repeat_hint", turn_id=state.turn_id, tool=call.name)
-                self._append_result(turn, call, ToolResult(message=REPEAT_HINT))
+                self._append_result(turn, call, ToolResult(message=repeat_hint()))
                 return None
             return "repeated_call", "Aynı araç çağrısı tekrar istendi; durduruldu."
         if completion.local_fallback and turn.local_calls >= 1:
