@@ -84,6 +84,9 @@ jobs:
       - name: Build PyInstaller bundle
         shell: pwsh
         run: |
+          # ADR 0094 Faz 0: aynı commit aynı baytları üretsin (fark güncellemesi dosya özetlerine dayanır).
+          $env:PYTHONHASHSEED = '0'
+          $env:SOURCE_DATE_EPOCH = (git log -1 --format=%ct).Trim()
           python -m PyInstaller packaging/artemis.spec --noconfirm --clean --distpath dist --workpath build/pyinstaller
 
       - name: Smoke test packaged desktop imports
