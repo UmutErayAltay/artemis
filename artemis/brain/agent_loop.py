@@ -22,6 +22,7 @@ from artemis.brain.conversation import (
     TurnRecord,
     frame_history,
     local_stamp,
+    shorten_history_outputs,
 )
 from artemis.brain.emotion import emotion_tags_active
 from artemis.brain.errors import BudgetExceeded, ProviderError
@@ -785,7 +786,7 @@ class AgentLoop:
         light = None if isolated else start_light(text, settings, tier[0])
         full_past_private = any(message.private for message in past)
         if light is not None:
-            past = last_turns(past)
+            past = shorten_history_outputs(last_turns(past))
         history_texts = tuple(
             message.content
             for message in past

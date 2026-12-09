@@ -85,6 +85,32 @@ def frame_history(result: ToolResult, limit: int) -> str:
     return HISTORY_PREFIX + body + HISTORY_SUFFIX
 
 
+def shorten_history_outputs(
+    messages: Sequence[Message], limit: int = SHORT_OUTPUT_CHARS
+) -> list[Message]:
+    """Çerçeveli eski araç çıktılarını kısa sınıra indirir; çerçeve aynen korunur.
+
+    Küçük pencereli yerel modelde (hafif kip) önceki turun 4000 karakterlik pano/web çıktısı
+    tek başına bağlamı taşırıyordu (2026-12-09, 6186 > 6144). Tur bölünmez, yalnız gövde kısalır.
+    """
+    shortened: list[Message] = []
+    for message in messages:
+        content = message.content
+        if (
+            message.role == "tool"
+            and content.startswith(HISTORY_PREFIX)
+            and content.endswith(HISTORY_SUFFIX)
+        ):
+            body = content[len(HISTORY_PREFIX) : len(content) - len(HISTORY_SUFFIX)]
+            if len(body) > limit:
+                body = body[: max(0, limit - len(TRUNCATION_MARKER))] + TRUNCATION_MARKER
+                message = message.model_copy(
+                    update={"content": HISTORY_PREFIX + body + HISTORY_SUFFIX}
+                )
+        shortened.append(message)
+    return shortened
+
+
 def _message_chars(message: Message) -> int:
     total = len(message.content)
     for call in message.tool_calls:
