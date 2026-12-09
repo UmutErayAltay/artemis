@@ -639,3 +639,28 @@ def test_past_user_turn_carries_local_timestamp_and_store_restores_it(tmp_path: 
     first = window.messages[0].content
     assert re.match(r"\[\d{4}-\d\d-\d\d \d\d:\d\d\] kapat$", first)
     assert window.messages[1].content == "tamam"
+    window = ConversationContext(5, 10_000, store).render()
+    first = window.messages[0].content
+    assert re.match(r"\[\d{4}-\d\d-\d\d \d\d:\d\d\] kapat$", first)
+    assert window.messages[1].content == "tamam"
+
+
+def test_shorten_history_outputs_keeps_frame_and_shortens_body() -> None:
+    """Hafif kipte eski uzun araç çıktısı kısa sınıra iner; VERİDİR çerçevesi korunur."""
+    from artemis.brain.conversation import (
+        HISTORY_PREFIX,
+        HISTORY_SUFFIX,
+        SHORT_OUTPUT_CHARS,
+        shorten_history_outputs,
+    )
+    from artemis.brain.models import Message
+
+    long_tool = Message(
+        role="tool", content=HISTORY_PREFIX + "x" * 4000 + HISTORY_SUFFIX, tool_call_id="c1"
+    )
+    user = Message(role="user", content="y" * 5000)
+    short, kept_user = shorten_history_outputs([long_tool, user])
+    assert short.content.startswith(HISTORY_PREFIX) and short.content.endswith(HISTORY_SUFFIX)
+    body = short.content[len(HISTORY_PREFIX) : -len(HISTORY_SUFFIX)]
+    assert len(body) == SHORT_OUTPUT_CHARS and short.tool_call_id == "c1"
+    assert kept_user == user  # araç dışı mesaj değişmez

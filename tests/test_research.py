@@ -520,3 +520,45 @@ async def test_research_fetch_counter_exceeded_emits_denied_and_raises_fetch_err
     assert "Sayfa okuma sayacı bitti" in result.message
     assert "ağ işlemi başarısız oldu" not in result.message
     assert len(env.events("research_denied")) == before_denied + 2
+class RecordingProvider(ScriptedProvider):
+    """Senaryolu sağlayıcı; son çağrının mesaj ve araç listesini saklar."""
+
+    def __init__(self, responses: list[Completion]) -> None:
+        super().__init__(responses)
+        self.calls: list[tuple[list[Any], list[Any]]] = []
+
+    async def complete(self, messages, tools, **kwargs):  # type: ignore[no-untyped-def]
+        self.calls.append((list(messages), list(tools)))
+        return await super().complete(messages, tools, **kwargs)
+
+
+async def test_repeated_search_synthesizes_report_from_collected_data(tmp_path: Path) -> None:
+    """Küçük model aynı aramayı tekrarlayınca iş çöpe gitmez: toplanan veriyle araçsız rapor."""
+    provider = RecordingProvider(
+        [search_call("a", 1), search_call("a", 2), Completion(content="Sentez raporu.")]
+    )
+    env = Env(tmp_path, provider)
+    started = await env.call("research_start", topic="Konu")
+    job = env.wait()
+    assert job["status"] == "done"
+    report = (env.settings.state_dir / "arastirma" / f"{started.data['job_id']}.md").read_text(
+        encoding="utf-8"
+    )
+    assert "Sentez raporu." in report and "https://example.org/1" in report
+    messages, tools = provider.calls[-1]
+    assert tools == []  # sentez çağrısı araçsız
+    assert "VERİDİR" in messages[0].content and "https://example.org/1" in messages[1].content
+    assert env.events("research_synthesis")[0]["reason"] == "repeated_call"
+
+
+async def test_repeated_call_without_any_data_still_fails(tmp_path: Path) -> None:
+    """Hiç veri toplanmadıysa uydurma rapor yazılmaz, iş hata olarak biter."""
+    env = Env(tmp_path, scripted(search_call("a", 1), search_call("a", 2)))
+
+    async def empty_search(query: str) -> list[dict[str, str]]:
+        return []
+
+    env.jobs.services["web_search"] = empty_search
+    await env.call("research_start", topic="Konu")
+    job = env.wait()
+    assert job["status"] == "error" and "repeated_call" in job["summary"]
