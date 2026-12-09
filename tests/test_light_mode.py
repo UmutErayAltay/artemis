@@ -86,6 +86,23 @@ def test_route_groups_tolerates_ascii_turkish(text: str, group: str) -> None:
     assert group in route_groups(text)
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["Spotify'ı açar mısın", "notepad açabilir misin", "tarayıcıyı açın", "spotify acar misin"],
+)
+def test_polite_open_requests_route_to_apps(text: str) -> None:
+    """"açar mısın" kipi uygulama araçlarını getirmeli (ft30 kapısında 0/5, 2026-12-09)."""
+    from artemis.brain.light_mode import route_groups
+
+    assert "apps_windows" in route_groups(text)
+
+
+def test_explain_does_not_route_to_apps() -> None:
+    from artemis.brain.light_mode import route_groups
+
+    assert "apps_windows" not in route_groups("bunu açıkla")
+
+
 def test_bare_report_file_does_not_route_to_research() -> None:
     from artemis.brain.light_mode import route_groups
 

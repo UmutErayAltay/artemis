@@ -115,7 +115,9 @@ _KEYWORDS: dict[str, str] = {
     rf"director|document|desktop|downloads|rename|{_EXT}",
     "web": r"web|internet|google|http|www\.|(?:url|site)(?!\w)|siteye|siteyi|tarayıcı|browser|"
     r"youtube|ara(?:ştırma)? yap",
-    "apps_windows": r"(?:aç|açsana|kapat\w*|başlat\w*|open|close|launch|quit)(?!\w)|pencere|"
+    # "açar mısın", "açabilir misin", "açın": istek kipleri; "açıkla"/"açık" eşleşmez.
+    "apps_windows": r"(?:aç|açsana|kapat\w*|başlat\w*|open|close|launch|quit)(?!\w)|"
+    r"aç(?:ar|abil|ın|ıver|alım|ayım|mak|man|tır)\w*|pencere|"
     r"uygulama|program|window|app(?:lication)?s?(?!\w)|küçült|büyüt|öne getir|minimi|maximi",
     "reminders_calendar_mail": r"hatırlat|alarm|takvim|randevu|toplantı|etkinlik|e-?posta|"
     r"mail|posta|gelen kutusu|remind|calendar|meeting|event|appointment|inbox|email",
