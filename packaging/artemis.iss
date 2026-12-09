@@ -61,4 +61,6 @@ Filename: "{app}\Artemis.exe"; Description: "{cm:LaunchProgram,Artemis}"; Flags:
 [UninstallDelete]
 ; Kurulan dosyaları Inno kendisi kaldırır; burada yalnız boş kalan klasör silinir. filesandordirs
 ; /DIR= ile seçilmiş bir klasörü (ör. Belgeler) tümüyle silebilirdi. Kullanıcı verisi %APPDATA%\Artemis.
+; Fark güncellemesi (ADR 0094) Inno kaydında olmayan dosyalar ekleyebilir; _internal yalnız uygulamanındır.
+Type: filesandordirs; Name: "{app}\_internal"
 Type: dirifempty; Name: "{app}"

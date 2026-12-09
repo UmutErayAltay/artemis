@@ -17,7 +17,7 @@ import tomllib
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import httpx
 
@@ -27,9 +27,13 @@ _INSTALLER_URL_PREFIX = "https://github.com/UmutErayAltay/artemis/releases/downl
 _MAX_INSTALLER_SIZE = 1_500_000_000
 _DIGEST_RE = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
 _SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_SAFE_ASSET_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 FetchCallable = Callable[[str, dict[str, str], float], tuple[int, object]]
 StreamCallable = Callable[[str, float], Iterable[bytes]]
+
+if TYPE_CHECKING:
+    from artemis.delta_update_client import DeltaPlan
 
 
 def current_version() -> str:
@@ -91,6 +95,7 @@ class UpdateResult:
     installer_name: str = ""
     installer_size: int = 0
     installer_sha256: str = ""
+    delta: DeltaPlan | None = None
 
 
 class UpdateDownloadError(Exception):
@@ -117,6 +122,8 @@ def check_latest(
 
     fetch: (url, headers, timeout) -> (status_code, json_body) çağrılabilir nesnesi.
     """
+    from artemis.delta_update_client import pick_delta_plan
+
     url = f"https://api.github.com/repos/{repo}/releases/latest"
     headers = {"Accept": "application/vnd.github+json"}
     actual_fetch = fetch if fetch is not None else _default_fetch
@@ -186,6 +193,7 @@ def check_latest(
             installer_name=installer_name,
             installer_size=installer_size,
             installer_sha256=installer_sha256,
+            delta=pick_delta_plan(body.get("assets"), current, tag_name),
         )
 
     return UpdateResult(
@@ -233,6 +241,95 @@ def _default_stream(url: str, timeout: float = 30.0) -> Iterable[bytes]:
         yield from response.iter_bytes()
 
 
+def download_verified_asset(
+    url: str,
+    name: str,
+    size: int,
+    sha256: str,
+    dest_dir: Path | None = None,
+    *,
+    stream: StreamCallable | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> Path:
+    """Varlığı geçici parçaya indirir, boyut ve SHA-256 doğrulayıp taşır."""
+    if (
+        not isinstance(url, str)
+        or not url.startswith(_INSTALLER_URL_PREFIX)
+        or not isinstance(name, str)
+        or name in {".", ".."}
+        or "/" in name
+        or "\\" in name
+        or not _SAFE_ASSET_NAME_RE.fullmatch(name)
+        or isinstance(size, bool)
+        or not isinstance(size, int)
+        or not (1 <= size <= _MAX_INSTALLER_SIZE)
+        or not isinstance(sha256, str)
+        or not _SHA256_HEX_RE.fullmatch(sha256)
+    ):
+        raise UpdateDownloadError("Dosya bilgisi eksik.")
+
+    target_dir = (
+        dest_dir if dest_dir is not None else Path(tempfile.gettempdir()) / "artemis-update"
+    )
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise UpdateDownloadError("İndirme başarısız: dosya yazılamadı.") from exc
+
+    part_path = target_dir / f"{name}.part"
+    final_path = target_dir / name
+    actual_stream = stream if stream is not None else _default_stream
+
+    hasher = hashlib.sha256()
+    downloaded = 0
+    completed = False
+
+    try:
+        try:
+            with open(part_path, "wb") as handle:
+                for chunk in actual_stream(url, 30.0):
+                    if cancelled is not None and cancelled():
+                        raise UpdateDownloadError("İndirme iptal edildi.")
+                    if not chunk:
+                        continue
+                    if downloaded + len(chunk) > size:
+                        raise UpdateDownloadError(
+                            "İndirme başarısız: dosya boyutu beklenenden farklı."
+                        )
+                    handle.write(chunk)
+                    hasher.update(chunk)
+                    downloaded += len(chunk)
+                    if progress is not None:
+                        progress(downloaded, size)
+        except httpx.HTTPError as exc:
+            raise UpdateDownloadError("İndirme başarısız: bağlantı hatası.") from exc
+        except OSError as exc:
+            raise UpdateDownloadError("İndirme başarısız: dosya yazılamadı.") from exc
+
+        if downloaded != size:
+            raise UpdateDownloadError(
+                "İndirme başarısız: dosya boyutu beklenenden farklı."
+            )
+        if hasher.hexdigest().lower() != sha256.lower():
+            raise UpdateDownloadError(
+                "Kurulum dosyası doğrulanamadı (SHA-256 uyuşmuyor)."
+            )
+
+        try:
+            os.replace(part_path, final_path)
+        except OSError as exc:
+            raise UpdateDownloadError("İndirme başarısız: dosya yazılamadı.") from exc
+
+        completed = True
+        return final_path
+    finally:
+        # Yarım veya doğrulanmamış dosya asla diskte bırakılmaz.
+        if not completed:
+            with contextlib.suppress(OSError):
+                part_path.unlink(missing_ok=True)
+
+
 def download_installer(
     result: UpdateResult,
     dest_dir: Path | None = None,
@@ -252,63 +349,13 @@ def download_installer(
         or not _SHA256_HEX_RE.match(result.installer_sha256)
     ):
         raise UpdateDownloadError("Kurulum dosyası bilgisi eksik.")
-
-    target_dir = (
-        dest_dir if dest_dir is not None else Path(tempfile.gettempdir()) / "artemis-update"
+    return download_verified_asset(
+        result.installer_url,
+        result.installer_name,
+        result.installer_size,
+        result.installer_sha256,
+        dest_dir,
+        stream=stream,
+        progress=progress,
+        cancelled=cancelled,
     )
-    try:
-        target_dir.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise UpdateDownloadError("İndirme başarısız: dosya yazılamadı.") from exc
-
-    part_path = target_dir / f"{result.installer_name}.part"
-    final_path = target_dir / result.installer_name
-    actual_stream = stream if stream is not None else _default_stream
-
-    hasher = hashlib.sha256()
-    downloaded = 0
-    completed = False
-
-    try:
-        try:
-            with open(part_path, "wb") as handle:
-                for chunk in actual_stream(result.installer_url, 30.0):
-                    if cancelled is not None and cancelled():
-                        raise UpdateDownloadError("İndirme iptal edildi.")
-                    if not chunk:
-                        continue
-                    if downloaded + len(chunk) > result.installer_size:
-                        raise UpdateDownloadError(
-                            "İndirme başarısız: dosya boyutu beklenenden farklı."
-                        )
-                    handle.write(chunk)
-                    hasher.update(chunk)
-                    downloaded += len(chunk)
-                    if progress is not None:
-                        progress(downloaded, result.installer_size)
-        except httpx.HTTPError as exc:
-            raise UpdateDownloadError("İndirme başarısız: bağlantı hatası.") from exc
-        except OSError as exc:
-            raise UpdateDownloadError("İndirme başarısız: dosya yazılamadı.") from exc
-
-        if downloaded != result.installer_size:
-            raise UpdateDownloadError(
-                "İndirme başarısız: dosya boyutu beklenenden farklı."
-            )
-        if hasher.hexdigest().lower() != result.installer_sha256.lower():
-            raise UpdateDownloadError(
-                "Kurulum dosyası doğrulanamadı (SHA-256 uyuşmuyor)."
-            )
-
-        try:
-            os.replace(part_path, final_path)
-        except OSError as exc:
-            raise UpdateDownloadError("İndirme başarısız: dosya yazılamadı.") from exc
-
-        completed = True
-        return final_path
-    finally:
-        # Yarım veya doğrulanmamış dosya asla diskte bırakılmaz.
-        if not completed:
-            with contextlib.suppress(OSError):
-                part_path.unlink(missing_ok=True)

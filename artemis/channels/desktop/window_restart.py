@@ -22,6 +22,7 @@ from artemis.channels.desktop.retranslate import retranslate_widgets
 from artemis.channels.desktop.settings_io import save_choices
 from artemis.channels.desktop.thread_shutdown import drain_threads
 from artemis.config.settings import load_settings
+from artemis.delta_update_client import PreparedLaunch
 from artemis.i18n import current_language, set_language, t
 
 if TYPE_CHECKING:
@@ -253,7 +254,11 @@ def install_update(window: DesktopWindow, path: object) -> None:
     """
     if not leave_settings(window):
         return
-    if not QProcess.startDetached(str(path), []):
+    if isinstance(path, PreparedLaunch):
+        started = QProcess.startDetached(str(path.program), path.args)
+    else:
+        started = QProcess.startDetached(str(path), [])
+    if not started:
         window.settings_panel.update_section.result_label.setText(t("Kurucu başlatılamadı."))
         return
     window._request_exit()

@@ -24,6 +24,9 @@ if ($installed.Trim() -ne $version) {
     throw "Kurulu paket sürümü ($installed) pyproject sürümüyle ($version) aynı değil."
 }
 
+# ADR 0094 Faz 0: yeniden üretilebilir derleme (CI ile aynı ayarlar).
+$env:PYTHONHASHSEED = '0'
+$env:SOURCE_DATE_EPOCH = (git log -1 --format=%ct).Trim()
 .venv\Scripts\python.exe -m PyInstaller packaging\artemis.spec --noconfirm --clean --distpath dist --workpath build\pyinstaller
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller derlemesi başarısız oldu."

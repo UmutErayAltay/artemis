@@ -84,7 +84,13 @@ jobs:
       - name: Build PyInstaller bundle
         shell: pwsh
         run: |
+          # ADR 0094 Faz 0: aynı commit aynı baytları üretsin (fark güncellemesi dosya özetlerine dayanır).
+          $env:PYTHONHASHSEED = '0'
+          $env:SOURCE_DATE_EPOCH = (git log -1 --format=%ct).Trim()
           python -m PyInstaller packaging/artemis.spec --noconfirm --clean --distpath dist --workpath build/pyinstaller
+          # ADR 0094: fark güncellemesini uygulayan tek dosyalık güncelleyici kurulum klasörüne girer.
+          python -m PyInstaller packaging/updater.spec --noconfirm --clean --distpath build/updater-dist --workpath build/pyinstaller-updater
+          Copy-Item build/updater-dist/artemis-updater.exe dist/Artemis/artemis-updater.exe
 
       - name: Smoke test packaged desktop imports
         # v0.2.5 paketinde numpy alt modülü eksikti ve masaüstü hiç açılmıyordu; testler kaynaktan
@@ -187,6 +193,23 @@ jobs:
           Write-Host $msg
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Signing Status`n- $msg"
 
+      - name: Build delta update assets
+        # ADR 0094 Faz 1: dosya manifesti + son 3 sürümün manifestlerinden fark paketleri. Manifesti
+        # olmayan eski sürümler tam kurucuyla güncellenir; indirilemeyen manifest yalnız atlanır.
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force -Path build/prev-manifests | Out-Null
+          $tags = gh release list --repo $env:GITHUB_REPOSITORY --limit 10 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName' | Where-Object { $_ -ne "v$env:APP_VERSION" } | Select-Object -First 3
+          foreach ($tag in $tags) {
+            gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "Artemis-Manifest-*.json" --dir build/prev-manifests --clobber
+            if ($LASTEXITCODE -ne 0) { Write-Host "Manifest yok: $tag (tam kurucuyla güncellenir)"; $global:LASTEXITCODE = 0 }
+          }
+          $previous = @(Get-ChildItem build/prev-manifests -Filter "Artemis-Manifest-*.json" | ForEach-Object { $_.FullName })
+          python scripts/make_update_assets.py dist/Artemis dist/installer $env:APP_VERSION @previous
+          if ($LASTEXITCODE -ne 0) { throw "Fark güncellemesi varlıkları üretilemedi." }
+
       - name: Generate SHA256SUMS.txt manifest
         shell: pwsh
         run: |
@@ -195,9 +218,11 @@ jobs:
           if (-not (Test-Path -Path $assetPath)) {
             throw "Sürüm varlığı bulunamadı: $assetPath"
           }
-          $hash = (Get-FileHash -Path $assetPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $lines = foreach ($file in Get-ChildItem dist/installer -File | Where-Object { $_.Name -match '^Artemis-(Setup-.*\.exe|Manifest-.*\.json|Delta-.*\.zip)$' } | Sort-Object Name) {
+            "$((Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($file.Name)"
+          }
           $manifestPath = "dist/installer/SHA256SUMS.txt"
-          [IO.File]::WriteAllText($manifestPath, "$hash  $installerName`n", [Text.UTF8Encoding]::new($false))
+          [IO.File]::WriteAllText($manifestPath, (($lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
           Get-Content -Path $manifestPath
 
       - name: Upload installer artifacts
@@ -206,6 +231,8 @@ jobs:
           name: artemis-windows-${{ env.APP_VERSION }}
           path: |
             dist/installer/Artemis-Setup-*.exe
+            dist/installer/Artemis-Manifest-*.json
+            dist/installer/Artemis-Delta-*.zip
             dist/installer/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -230,6 +257,8 @@ jobs:
           name: Artemis ${{ needs.build.outputs.version }}
           files: |
             release-assets/Artemis-Setup-*.exe
+            release-assets/Artemis-Manifest-*.json
+            release-assets/Artemis-Delta-*.zip
             release-assets/SHA256SUMS.txt
           generate_release_notes: true
           body: |

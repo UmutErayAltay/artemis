@@ -6,6 +6,8 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+- Güncelleme: sürüm güncellemesinde yalnız değişen dosyalar indiriliyor (fark güncellemesi, ADR 0094); paket SHA-256 ile doğrulanıp ayrı klasörde hazırlanıyor, yeni sürüm açılamazsa eski sürüme dönülüyor. Fark paketi yoksa ya da uygulanamazsa tam kurucu iner. İlk fark paketi 0.2.14'ten sonraki sürümde kullanılabilir.
+
 ## 0.2.13 (2026-12-09)
 
 - Yerel model: `artemis-4b` uygulama içinden indirilip kurulabiliyor (bağlantı sihirbazı, Ayarlar ve `artemis model install`); indirilen dosya SHA-256 ile doğrulanıyor. Kurulum iptal edilebiliyor ve süre sınırlı.
