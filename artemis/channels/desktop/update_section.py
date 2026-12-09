@@ -11,7 +11,6 @@ from __future__ import annotations
 import sys
 import threading
 from collections.abc import Callable
-from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices
@@ -22,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from artemis import update_delta
 from artemis.channels.desktop.form_kit import button_row
 from artemis.channels.desktop.thread_shutdown import (
     DETACHED,
@@ -29,13 +29,13 @@ from artemis.channels.desktop.thread_shutdown import (
     shutdown_thread,
     start_unparented,
 )
+from artemis.delta_update_client import download_update
 from artemis.i18n import t
 from artemis.update_check import (
     UpdateDownloadError,
     UpdateResult,
     check_latest,
     current_version,
-    download_installer,
 )
 
 # Süresi dolunca ayrılan iş parçacığı bitene dek GC tarafından toplanmasın diye tutulur.
@@ -66,7 +66,7 @@ class UpdateDownloadThread(QThread):
     def __init__(
         self,
         result: UpdateResult,
-        download: Callable[..., Path],
+        download: Callable[..., object],
         cancel: threading.Event,
         parent: QWidget | None = None,
     ) -> None:
@@ -82,7 +82,7 @@ class UpdateDownloadThread(QThread):
                 progress=self.progress.emit,
                 cancelled=self._cancel.is_set,
             )
-        except UpdateDownloadError as exc:
+        except (UpdateDownloadError, update_delta.DeltaError) as exc:
             self.failed.emit(str(exc))
             return
         self.done.emit(path)
@@ -96,7 +96,7 @@ class UpdateSection(QWidget):
         parent: QWidget | None = None,
         *,
         check: Callable[[], UpdateResult] = check_latest,
-        download: Callable[..., Path] = download_installer,
+        download: Callable[..., object] = download_update,
         frozen: bool | None = None,
     ) -> None:
         super().__init__(parent)
@@ -249,7 +249,8 @@ class UpdateSection(QWidget):
             )
         )
 
-    def _on_download_done(self, path: Path) -> None:
+    def _on_download_done(self, path: object) -> None:
+        # Kurucu (Path) ya da fark güncelleyicisi (PreparedLaunch): ikisinde de uygulama kapanır.
         self.result_label.setText(
             t("İndirildi ve doğrulandı (SHA-256). Kurulum için Artemis kapanacak.")
         )

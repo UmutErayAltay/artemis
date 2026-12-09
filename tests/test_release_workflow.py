@@ -85,9 +85,7 @@ def test_release_windows_workflow_structure_and_signing_fallback() -> None:
     assert not re.search(r"secrets\.\w*(pfx|cert|codesign)", lowered)
 
     # SignPath imzalama: imzasız kurucu yükleme adımı SignPath adımından önce gelmeli
-    upload_unsigned_idx = next(
-        i for i, s in enumerate(steps) if s.get("id") == "upload_unsigned"
-    )
+    upload_unsigned_idx = next(i for i, s in enumerate(steps) if s.get("id") == "upload_unsigned")
     upload_unsigned_step = steps[upload_unsigned_idx]
     assert str(upload_unsigned_step.get("uses", "")).startswith("actions/upload-artifact")
     assert "steps.signing.outputs.signpath == 'true'" in str(upload_unsigned_step.get("if", ""))
@@ -106,9 +104,7 @@ def test_release_windows_workflow_structure_and_signing_fallback() -> None:
     assert "steps.signing.outputs.signpath == 'true'" in signpath_if
     signpath_with = signpath_step["with"]
     assert signpath_with["connector-url"] == "https://githubactions.signpath.io"
-    assert "steps.upload_unsigned.outputs.artifact-id" in str(
-        signpath_with["github-artifact-id"]
-    )
+    assert "steps.upload_unsigned.outputs.artifact-id" in str(signpath_with["github-artifact-id"])
     assert signpath_with["output-artifact-directory"] == "dist/installer"
     assert signpath_with["wait-for-completion"] is True
     assert "input-artifact-directory" not in signpath_with
@@ -130,9 +126,7 @@ def test_release_windows_workflow_structure_and_signing_fallback() -> None:
 
     assert any("SHA256SUMS.txt" in name for name in step_names)
     assert "SHA256SUMS.txt" in joined_runs
-    assert any(
-        str(s.get("uses", "")).startswith("actions/upload-artifact") for s in steps
-    )
+    assert any(str(s.get("uses", "")).startswith("actions/upload-artifact") for s in steps)
 
     release_job = jobs["release"]
     assert "refs/tags/v" in str(release_job.get("if", ""))
@@ -236,9 +230,7 @@ def test_release_windows_applies_ema_pin_manifest_and_omits_ema_build() -> None:
 
     release_steps = data["jobs"]["release"]["steps"]
     gh_release = next(
-        s
-        for s in release_steps
-        if str(s.get("uses", "")).startswith("softprops/action-gh-release")
+        s for s in release_steps if str(s.get("uses", "")).startswith("softprops/action-gh-release")
     )
     assert "Artemis-EMA-" not in str(gh_release["with"]["files"])
 
@@ -459,9 +451,10 @@ def test_package_ema_addon_write_manifest_and_apply_pin(tmp_path: Path) -> None:
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert payload["addon_version"] == "0.3.0"
     assert payload["release_tag"] == "ema-v0.3.0"
-    assert payload["zip_sha256"] == hashlib.sha256(
-        (tmp_path / "out" / "Artemis-EMA-0.3.0.zip").read_bytes()
-    ).hexdigest()
+    assert (
+        payload["zip_sha256"]
+        == hashlib.sha256((tmp_path / "out" / "Artemis-EMA-0.3.0.zip").read_bytes()).hexdigest()
+    )
     assert payload["exe_sha256"] == hashlib.sha256(b"exe").hexdigest()
 
     # Gerçek repo manifesti geçici ema_pin.py kopyasına uygulandığında betik çıkışı 0 olmalı.
@@ -487,3 +480,14 @@ def test_package_ema_addon_write_manifest_and_apply_pin(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="SHA-256"):
         module.main(["--apply-pin", str(bad_manifest), str(pin)])
+
+
+def test_release_windows_ships_updater_and_delta_assets() -> None:
+    """ADR 0094: güncelleyici pakete girer; manifest ve fark paketleri SHA256SUMS ile yayımlanır."""
+    text = Path(".github/workflows/release-windows.yml").read_text(encoding="utf-8")
+    assert "packaging/updater.spec" in text
+    assert "dist/Artemis/artemis-updater.exe" in text
+    assert "scripts/make_update_assets.py" in text
+    for pattern in ("Artemis-Manifest-*.json", "Artemis-Delta-*.zip"):
+        assert f"dist/installer/{pattern}" in text
+        assert f"release-assets/{pattern}" in text

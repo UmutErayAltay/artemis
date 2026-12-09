@@ -420,3 +420,35 @@ def test_stage_update_prunes_stray_internal_files(tmp_path: Path) -> None:
     assert not (staging / "_internal" / "stale.dist-info").exists()
     assert (staging / "unins000.dat").read_bytes() == b"inno"
     assert (staging / "Artemis.exe").read_bytes() == b"exe-new"
+
+
+def test_make_update_assets_script_builds_manifest_and_delta(tmp_path: Path) -> None:
+    """CI betiği manifesti yazar, yalnız eski sürümler için fark paketi üretir."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "make_update_assets",
+        Path(__file__).resolve().parent.parent / "scripts/make_update_assets.py",
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    old_root, new_root = tmp_path / "old", tmp_path / "new"
+    for root, body in ((old_root, b"a"), (new_root, b"b")):
+        (root / "_internal").mkdir(parents=True)
+        (root / "Artemis.exe").write_bytes(body)
+        (root / "_internal" / "same.pyd").write_bytes(b"same")
+    old_path = tmp_path / "old.json"
+    old_path.write_text(
+        json.dumps(update_delta.build_manifest(old_root, "1.0.0")), encoding="utf-8"
+    )
+    newer_path = tmp_path / "newer.json"
+    newer_path.write_text(
+        json.dumps(update_delta.build_manifest(old_root, "2.0.0")), encoding="utf-8"
+    )
+    out = tmp_path / "out"
+    assert module.main([str(new_root), str(out), "1.1.0", str(old_path), str(newer_path)]) == 0
+    assert update_delta.load_manifest(out / "Artemis-Manifest-1.1.0.json")["version"] == "1.1.0"
+    assert sorted(p.name for p in out.glob("Artemis-Delta-*")) == [
+        "Artemis-Delta-1.0.0-to-1.1.0.zip"
+    ]

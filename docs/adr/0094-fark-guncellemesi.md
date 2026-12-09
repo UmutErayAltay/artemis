@@ -1,7 +1,7 @@
 # ADR 0094 — Fark (delta) güncellemesi
 
 - Tarih: 2026-12-06
-- Durum: Önerildi
+- Durum: Kabul edildi; Faz 0 ve Faz 1 uygulandı (2026-12-09)
 - İlgili: [ADR 0075](0075-urunlestirme-plani.md) (ürünleştirme), [ADR 0081](0081-uygulama-ici-guncelleme.md) (uygulama içi güncelleme), [ADR 0091](0091-ses-motoru-eklentisi-ema.md) (EMA eklentisi ve ağaç özeti), [Fark güncelleme araştırma notu](../FARK_GUNCELLEME_ARASTIRMA.md)
 
 ## Bağlam
@@ -167,3 +167,20 @@ Temel gerekçeler:
 5. **SignPath derin imzalama zamanlaması:** SignPath Foundation onayı gelene dek fark güncellemesi
    imzasız + SHA-256 doğrulamalı mı açılacak, yoksa onay sonrası derin imzalamayla birlikte mi
    yayına alınacak?
+
+## Uygulama notu (2026-12-09)
+
+- Faz 0: UPX kapalı, `PYTHONHASHSEED=0` ve `SOURCE_DATE_EPOCH` (commit zamanı) sabit. Aynı ağacın iki
+  yerel derlemesinde 2650 dosyanın tümü birebir aynı çıktı.
+- Faz 1: `artemis/safe_archive.py` (ortak güvenli zip), `artemis/update_delta.py` (manifest, fark
+  paketi, hazırlık klasörü, değişim ve geri alma), `artemis/updater_main.py` (tek dosyalık
+  `artemis-updater.exe`), `artemis/delta_update_client.py` (varlık seçimi, indirme, kurucuya geri
+  düşme), `scripts/make_update_assets.py` ve release iş akışı adımları.
+- Manifest kurulum klasörünün tamamını değil PyInstaller ağacını kapsar; Inno'nun `unins000.*`
+  dosyaları yönetilmez ve korunur. `_internal` altındaki manifest dışı dosyalar kurucudaki
+  `[InstallDelete]` kuralı gibi temizlenir; kaldırıcı da `_internal`'i tümüyle siler.
+- İlk fark paketi, manifest yayımlayan ilk sürümden (0.2.14) sonraki sürümde oluşur; daha eski
+  kurulumlar tam kurucuyla güncellenir. Kurucu imzalanırken iç exe'ler imzalanmıyor; derin imzalama
+  gelirse manifest imzalamadan sonra üretilmelidir.
+- Sağlık denetimi: yeni `Artemis.exe` 20 sn içinde sıfır dışı kodla çıkarsa eski sürüme dönülür.
+- Uninstall kaydındaki `DisplayVersion` güncelleyici tarafından (yalnız anahtar varsa) yazılır.
