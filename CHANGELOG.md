@@ -6,6 +6,15 @@ her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 
 ## Yayımlanmamış (Unreleased)
 
+## 0.2.13 (2026-12-09)
+
+- Yerel model: `artemis-4b` uygulama içinden indirilip kurulabiliyor (bağlantı sihirbazı, Ayarlar ve `artemis model install`); indirilen dosya SHA-256 ile doğrulanıyor. Kurulum iptal edilebiliyor ve süre sınırlı.
+- Yerel model: Ollama kapalıysa istek sırasında kendiliğinden başlatılıyor; Ollama alt süreçleri ortam sırlarını devralmıyor.
+- Araştırma: arama sonuçları özetleriyle geliyor ve rapor için sayfa içerikleri güvenli biçimde okunuyor (yerel/özel adresler reddedilir, boyut ve sayfa sayısı sınırlı); her araştırma işi kendi yalıtılmış durum klasörünü kullanıyor.
+- EMA ses eklentisi ana uygulamadan bağımsız sürümleniyor; EMA değişmeyen sürümde önceki paket korunuyor.
+- Görünüm: "Açık ağırlıklı" temanın gezinme çubuğu koyu grafit tona çekildi.
+- Sertleştirme: yapılandırma hataları sır sızdırmayan genel iletiyle bildiriliyor; sürüm etiketleri izin listesiyle doğrulanıyor; CI eylemleri commit SHA'larına sabitlendi; Edge sesi ve Piper yedeği geçişindeki hata işleme düzeltildi.
+
 ## 0.2.12 (2026-12-07)
 
 - Düzeltme (yerel model / hafif kip): araç grubu eşleşmeyen düz sohbet iletilerinde (ör. "merhaba", "nasılsın") artık tüm araç tanımları değil yalnızca temel araç ve `need_more_tools` gönderiliyor; küçük bağlamlı yerel modeller düz sohbette bağlam taşmasıyla `HTTP 400` vermiyor.
