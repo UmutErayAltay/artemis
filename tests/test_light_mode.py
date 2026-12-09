@@ -67,3 +67,26 @@ def test_missing_model_is_off() -> None:
 )
 def test_is_local_endpoint(url: str, expected: bool) -> None:
     assert is_local_endpoint(url) is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "group"),
+    [
+        ("osmanlida kahve kulturunu arastir", "routines_research"),
+        ("renk duzeltme icin kapsamli bi rapor cikar", "routines_research"),
+        ("kargo raporu hazır mı", "routines_research"),
+        ("visual studio code ac", "apps_windows"),
+        ("ekran cok parlak biraz kis", "system_media"),
+    ],
+)
+def test_route_groups_tolerates_ascii_turkish(text: str, group: str) -> None:
+    """Sesle/karaktersiz yazan kullanıcı doğru araç grubunu almalı (2026-12-09)."""
+    from artemis.brain.light_mode import route_groups
+
+    assert group in route_groups(text)
+
+
+def test_bare_report_file_does_not_route_to_research() -> None:
+    from artemis.brain.light_mode import route_groups
+
+    assert "routines_research" not in route_groups("rapor.txt dosyasını taşı")
