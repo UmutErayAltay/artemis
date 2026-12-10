@@ -261,6 +261,10 @@ QFrame#composer {{ background: {t['surface']}; border: 1px solid {t['border']};
 QFrame#composer QPlainTextEdit {{ background: transparent; border: none; padding: 4px 8px; }}
 QLabel#approvalNotice {{ background: transparent; color: {t['warning']};
  border: 1px solid {t['warning']}; border-radius: 8px; font-size: 13px; padding: 8px 12px; }}
+QLabel#approvalDanger {{ background: transparent; color: {t['error']}; font-weight: 600;
+ border: 2px solid {t['error']}; border-radius: 8px; font-size: 13px; padding: 8px 12px; }}
+QDialog QPushButton#danger {{ background: {t['error']}; color: {t['bg']};
+ border-color: {t['error']}; }}
 /* wave2-settings */
 QFrame#divider {{ background: {t['border']}; border: none; }}
 QWidget#group {{ background: transparent; }}

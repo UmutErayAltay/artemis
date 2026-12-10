@@ -118,6 +118,16 @@ class ApprovalDialog(QDialog):
         # Geçit iki ayrı iletiyi ". " ile birleştirir (dış içerik/onay notu + aracın açıklaması);
         # tek paragrafta okunmaz, bu yüzden uyarı kutusu ile açıklama ayrı satırlara bölünür.
         warning_text, tool_note = split_approval_notice(item.notice)
+        self.danger_label: QLabel | None = None
+        if item.risky:
+            # Rutin onaylar alışkanlık yapar; geri dönülmez işlem görsel olarak ayrışmalı.
+            self.danger_label = QLabel(
+                t("Dikkat: bu işlem geri alınamayabilir. Ayrıntıları okuyup öyle onaylayın.")
+            )
+            self.danger_label.setObjectName("approvalDanger")
+            self.danger_label.setTextFormat(Qt.TextFormat.PlainText)
+            self.danger_label.setWordWrap(True)
+            body_layout.addWidget(self.danger_label)
         notice = QLabel(warning_text)
         notice.setObjectName("approvalNotice")
         notice.setTextFormat(Qt.TextFormat.PlainText)
@@ -166,7 +176,8 @@ class ApprovalDialog(QDialog):
         self.no_button.setDefault(True)
         self.no_button.setAutoDefault(True)
         self.yes_button = QPushButton(t("Evet, onayla"))
-        self.yes_button.setObjectName("primary")
+        # Evet riskli işlemde kırmızıdır ama hiçbir zaman pasif/gecikmeli değildir (ADR 0095).
+        self.yes_button.setObjectName("danger" if item.risky else "primary")
         self.yes_button.setMinimumWidth(88)
         self.yes_button.setDefault(False)
         self.yes_button.setAutoDefault(False)

@@ -96,3 +96,4 @@ Bu dizin Artemis'in mimari kararlarını numaralı kayıtlar olarak tutar; aşa�
 - [0092 — Hafif model kipi: niyet yönlendirme, dar araç seti, araç çağrısı onarımı](0092-hafif-model-kipi.md)
 - [0093 — Dosya işleri: kopyalama, toplu taşıma, yol kuralı ve tekrar uyarısı](0093-dosya-isleri-kopya-toplu-tasima.md)
 - [0094 — Fark (delta) güncellemesi](0094-fark-guncellemesi.md)
+- [0095 — Onay yorgunluğu: riskli onayın görsel ayrımı](0095-onay-yorgunlugu.md)

@@ -14,6 +14,7 @@
   "Bu işlem onay gerektirir": "This action requires approval",
   "Bu işlem onay gerektirir.": "This action requires approval.",
   "Bütçe sınırı": "Budget limit",
+  "Dikkat: bu işlem geri alınamayabilir. Ayrıntıları okuyup öyle onaylayın.": "Warning: this action may not be reversible. Read the details before approving.",
   "Doğrulanmış araç argümanları": "Validated tool arguments",
   "Evet, onayla": "Yes, approve",
   "Evet, {site} için bir daha sorma": "Yes, don't ask again for {site}",
@@ -38,6 +39,7 @@
   "Yerel model sınırı": "Local model limit",
   "Zor işler modeli kullanılamadı; ana modelle sürdü": "Complex tasks model unavailable; continued with the main model",
   "Zor işler modeli: {model}{suffix}": "Complex tasks model: {model}{suffix}",
+  "mail::Konu": "Subject",
   "verildi": "granted",
   "verilmedi": "not granted",
   "{display} başarısız ✗": "{display} failed ✗",
@@ -51,6 +53,5 @@
   "{key}: {shown}": "{key}: {shown}",
   "Önceki işlem temizleniyor": "Cleaning up previous operation",
   "İstek alındı": "Request received",
-  "İşlem iptal edildi": "Operation cancelled",
-  "mail::Konu": "Subject"
+  "İşlem iptal edildi": "Operation cancelled"
 }
