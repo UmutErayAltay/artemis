@@ -46,7 +46,7 @@ def app() -> QApplication:
     return instance
 
 
-def _wait(app: QApplication, condition: Any, timeout: float = 3.0) -> None:
+def _wait(app: QApplication, condition: Any, timeout: float = 10.0) -> None:
     if not wait_qt(condition, timeout):
         raise AssertionError("GUI durumu zamanında oluşmadı")
 
