@@ -148,6 +148,7 @@ def test_media_control_tool_is_registered() -> None:
     tool = discover_tools().get("media_control")
     assert tool is not None
     assert getattr(tool, "auto_mode_ok", False) is False
+    assert tool.outbound is True
 
 
 def test_media_arguments_query_rules() -> None:

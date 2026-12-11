@@ -264,6 +264,8 @@ class MediaControl(BaseTool):
     )
     args_model = MediaArguments
     risk = Risk.SIDE_EFFECT
+    # spotify_search arama metnini Spotify'a (ağa) gönderir; dış içerik bağlamdayken sorulsun.
+    outbound = True
 
     async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
         args = cast(MediaArguments, arguments)
