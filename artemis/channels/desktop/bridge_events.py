@@ -61,6 +61,9 @@ class Approval:
     tool_label: str = ""
     # Doluysa pencere "bu site için bir daha sorma" seçeneğini de sunar (ADR 0036).
     site: str = ""
+    # Riskli (CONFIRM_REQUIRED) işlem: pencere kırmızı uyarı ve kırmızı Evet düğmesiyle
+    # ayrışır; Evet hiçbir zaman pasif tutulmaz (ADR 0095).
+    risky: bool = False
 
 
 @dataclass(frozen=True)
@@ -154,6 +157,7 @@ class _ApprovalBroker:
             self.pending = item
             notice = runtime.gate.pending_notice
             site = runtime.gate.pending_site
+            risky = runtime.gate.pending_risk == "CONFIRM_REQUIRED"
             deadline = runtime.context.deadline
             tool = runtime.registry.get(tool_name)
             tool_label = tool.label if tool is not None else ""
@@ -168,6 +172,7 @@ class _ApprovalBroker:
                     deadline,
                     tool_label,
                     site,
+                    risky,
                 )
             )
         timeout = (

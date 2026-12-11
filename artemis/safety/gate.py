@@ -172,6 +172,8 @@ class SafetyGate:
         self.pending_notice = ""
         # Onay penceresindeki "bu site için bir daha sorma" seçeneği için okunan host.
         self.pending_site = ""
+        # Onay penceresinin riskli (CONFIRM_REQUIRED) görünümü için okunan risk (ADR 0095).
+        self.pending_risk = ""
 
     def _request_approval(
         self,
@@ -184,6 +186,7 @@ class SafetyGate:
         approve: ApprovalCallback,
         plan: _ApprovalPlan,
     ) -> bool:
+        self.pending_risk = risk.value
         if plan.site is not None and not plan.fills and risk is not Risk.CONFIRM_REQUIRED:
             self.pending_site = plan.site
         if state.tainted:
@@ -228,6 +231,7 @@ class SafetyGate:
         )
         self.pending_notice = ""
         self.pending_site = ""
+        self.pending_risk = ""
         context.audit.emit(
             "tool_requested", turn_id=state.turn_id, tool=call.name, arguments=call.arguments
         )

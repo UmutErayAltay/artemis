@@ -850,3 +850,30 @@ async def test_disabled_feature_tool_returns_reason_without_approval(
         and record["result"]["message"] == reason
         for record in records
     )
+
+
+@pytest.mark.parametrize(
+    ("tool", "state", "expected"),
+    [
+        ("confirm_test", TurnState(), "CONFIRM_REQUIRED"),
+        ("write_test", TurnState(tainted=True), "SIDE_EFFECT"),
+    ],
+)
+async def test_pending_risk_is_exposed_only_while_asking(
+    setup_gate: tuple[SafetyGate, ToolContext, TurnState],
+    tool: str,
+    state: TurnState,
+    expected: str,
+) -> None:
+    """Onay penceresi riskli işlemi `pending_risk` ile ayırt eder (ADR 0095)."""
+    gate, context, _ = setup_gate
+    seen: list[str] = []
+
+    def approve(name: str, arguments: dict[str, Any]) -> bool:
+        seen.append(gate.pending_risk)
+        return False
+
+    await gate.dispatch(call(tool, path="new.txt"), context, state, approve)
+    assert seen == [expected]
+    await gate.dispatch(call("read_test", path="x.txt"), context, TurnState(), approve)
+    assert gate.pending_risk == ""
