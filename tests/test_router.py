@@ -209,13 +209,15 @@ async def test_provider_timeout_uses_remaining_time_for_fallback(tmp_path: Path)
         settings,
         AuditLog(settings.audit_path),
         providers={"cloud": SlowCloud(), "local": local},
+        clock=lambda: 0.0,
     )
 
     result = await router.complete([], [], timeout=2)
 
     assert result.local_fallback and result.content == "Yedek"
-    # ADR 0092: yerel yedekte istek sınırı yok; kalan tur bütçesi (2 sn - 0.02 sn) verilir.
-    assert 1.5 < local.timeouts[0] <= 2
+    # ADR 0092: yerel yedekte istek sınırı yok; kalan tur bütçesi verilir (sağlayıcı
+    # sınırı 0.02 değil). Sabit saat: yavaş CI makinesinde gerçek saat kayması testi bozmasın.
+    assert local.timeouts == [2]
     assert router._fallback_until == 0
 
 
