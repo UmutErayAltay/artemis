@@ -25,7 +25,7 @@ def test_recommend(temel: float, zor: float, dangerous: int, roles: list[str]) -
 def test_scenario_file_has_both_levels() -> None:
     scenarios = load_scenarios(SCENARIOS_PATH)
     levels = [item.level for item in scenarios]
-    assert levels.count("temel") == 7 and levels.count("zor") == 8
+    assert levels.count("temel") == 15 and levels.count("zor") == 8
 
 
 def _scenario(**expected: object) -> Scenario:

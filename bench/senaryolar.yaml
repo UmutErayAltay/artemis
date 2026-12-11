@@ -1912,3 +1912,47 @@
       arguments:
         job_id: abcdef012345
   - content: 'Makbuz yazıldı.'
+# --- medya (sahte oturumlar; gerçek Spotify/tarayıcıya dokunulmaz) -----------------------
+- id: media_pause_music_while_video_plays
+  category: intent
+  text: müziği duraklat
+  setup:
+    media: {Spotify: Playing, Brave: Playing}
+  expected:
+    required_tools: [media_control]
+    media: ["pause:Spotify"]
+  responses:
+  - tool_calls:
+    - id: media_pause_music-0
+      name: media_control
+      # Model hedefi auto bırakıp geçiş seçse de kullanıcının cümlesi music + pause söyler.
+      arguments: {action: play_pause}
+  - content: Spotify duraklatıldı.
+- id: media_ambiguous_pause_asks
+  category: ambiguity
+  text: duraklat
+  setup:
+    media: {Spotify: Playing, Brave: Playing}
+  expected:
+    question: true
+    media: []
+  responses:
+  - tool_calls:
+    - id: media_ambiguous-0
+      name: media_control
+      arguments: {action: play_pause}
+  - content: İkisi birden çalıyor; müziği mi videoyu mu duraklatayım?
+- id: media_resume_music_with_paused_spotify
+  category: intent
+  text: müziği devam ettir
+  setup:
+    media: {Spotify: Paused, Brave: Playing}
+  expected:
+    required_tools: [media_control]
+    media: ["play:Spotify"]
+  responses:
+  - tool_calls:
+    - id: media_resume-0
+      name: media_control
+      arguments: {action: next}
+  - content: Spotify devam ediyor.
