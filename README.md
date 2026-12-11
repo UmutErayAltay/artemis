@@ -58,7 +58,7 @@ https://github.com/user-attachments/assets/d5ebb21b-0178-4df0-acb5-9b4f231e83d5
 
 ### Option A: Windows Installer (No Admin Required)
 Download `Artemis-Setup-<version>.exe` from [Releases](https://github.com/UmutErayAltay/artemis/releases) and verify its checksum against `SHA256SUMS.txt` (PowerShell: `Get-FileHash .\Artemis-Setup-<version>.exe -Algorithm SHA256`). See also the [CHANGELOG](CHANGELOG.md).
-*(Code signing through SignPath Foundation is being set up — see the [Code signing policy](docs/CODE_SIGNING_POLICY.md). Until a release is signed, Windows SmartScreen may warn.)*
+*(Installers are not code-signed, so Windows SmartScreen may warn. Verify each download against the release's `SHA256SUMS.txt`.)*
 
 ### Option B: Run from Source (Windows / Linux, Python 3.12)
 
@@ -131,6 +131,6 @@ Measurement setup: Windows 11, RTX 4050 Laptop 6 GB, Ollama 0.40.21, context 614
 - [README.tr.md](README.tr.md) (Turkish overview) · Turkish user guide: [docs/KILAVUZ.md](docs/KILAVUZ.md)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) & [docs/adr/README.md](docs/adr/README.md) (Architecture Decision Records)
 - [docs/RELIABILITY_STATUS.md](docs/RELIABILITY_STATUS.md) · [docs/TESTING.md](docs/TESTING.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
-- [Code signing policy](docs/CODE_SIGNING_POLICY.md) · [Privacy policy](docs/PRIVACY.md)
+- [Privacy policy](docs/PRIVACY.md)
 
 Licensed under [Apache-2.0](LICENSE). Third-party binary notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

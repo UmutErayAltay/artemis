@@ -291,7 +291,7 @@ Son değişiklik ve doğrulamalar [konuşma raporunda](SPEECH_ACCURACY_REPORT.md
 ## Windows paketi ve ilk açılış
 
 Hazır kurucu [Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır
-(`Artemis-Setup-<sürüm>.exe` ve sağlama toplamı için `SHA256SUMS.txt`; doğrulama: `Get-FileHash .\Artemis-Setup-<sürüm>.exe -Algorithm SHA256` çıktısını dosyadakiyle karşılaştırın, ayrıca [CHANGELOG](../CHANGELOG.md)). Kurucu henüz imzasızdır (SignPath başvurusu beklemede). Kendin
+(`Artemis-Setup-<sürüm>.exe` ve sağlama toplamı için `SHA256SUMS.txt`; doğrulama: `Get-FileHash .\Artemis-Setup-<sürüm>.exe -Algorithm SHA256` çıktısını dosyadakiyle karşılaştırın, ayrıca [CHANGELOG](../CHANGELOG.md)). Kurucu imzasızdır (ADR 0096). Kendin
 derlemek için (PyInstaller + Inno Setup, [ADR 0075](adr/0075-urunlestirme-plani.md),
 ayrıntı [docs/PACKAGING.md](PACKAGING.md)):
 
@@ -302,10 +302,10 @@ powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
 
 Kurucu yönetici izni istemez (`%LOCALAPPDATA%\Programs\Artemis`). Ayarlar ve hafıza kullanıcı
 başına `%APPDATA%\Artemis` altında durur; ilk açılışta örnek ayar kopyalanır, kaldırma kullanıcı
-verisine dokunmaz. Kurucu henüz imzasız olduğu için Windows SmartScreen uyarısı görülebilir
-(SignPath başvurusu beklemede).
+verisine dokunmaz. Kurucu imzasız olduğu için Windows SmartScreen uyarısı görülebilir;
+indirilen dosyayı `SHA256SUMS.txt` ile doğrulayın.
 
-[Kod imzalama politikası](CODE_SIGNING_POLICY.md) · [Gizlilik politikası](PRIVACY.md)
+[Gizlilik politikası](PRIVACY.md)
 
 İlk açılışta **"Artemis'i bir beyne bağla"** sihirbazı dört kart sunar: OpenRouter ile
 anahtar görmeden giriş (OAuth PKCE; kota ve ücret kullanıcının kendi hesabında), Google hesabıyla

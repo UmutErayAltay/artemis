@@ -23,7 +23,6 @@ jobs:
     outputs:
       ema_version: ${{ steps.version.outputs.ema_version }}
       release_tag: ${{ steps.version.outputs.release_tag }}
-      signed: ${{ steps.signing.outputs.signpath }}
     steps:
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -56,23 +55,6 @@ jobs:
           "EMA_RELEASE_TAG=$releaseTag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "ema_version=$emaVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "release_tag=$releaseTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
-      - name: Resolve signing mode
-        id: signing
-        shell: pwsh
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
-          SIGNPATH_SIGNING_POLICY_SLUG: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
-        run: |
-          $signpath = (
-            -not [string]::IsNullOrEmpty($env:SIGNPATH_API_TOKEN) -and
-            -not [string]::IsNullOrEmpty($env:SIGNPATH_ORGANIZATION_ID) -and
-            -not [string]::IsNullOrEmpty($env:SIGNPATH_PROJECT_SLUG) -and
-            -not [string]::IsNullOrEmpty($env:SIGNPATH_SIGNING_POLICY_SLUG)
-          )
-          "signpath=$($signpath.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Build EMA sidecar add-on
         shell: pwsh
@@ -111,48 +93,6 @@ jobs:
         shell: pwsh
         run: |
           python scripts/smoke_test_ema_sidecar.py dist/artemis-ema/artemis-ema.exe
-
-      - name: Upload unsigned EMA sidecar for SignPath
-        id: upload_unsigned_ema
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: artemis-ema-unsigned-${{ env.EMA_VERSION }}
-          path: dist/artemis-ema/artemis-ema.exe
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Sign EMA sidecar via SignPath
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: default
-          connector-url: https://githubactions.signpath.io
-          github-artifact-id: ${{ steps.upload_unsigned_ema.outputs.artifact-id }}
-          output-artifact-directory: dist/artemis-ema
-          wait-for-completion: true
-
-      - name: Smoke test signed EMA sidecar
-        # #63: imza exe'yi değiştirir; paketlenen imzalı exe de açılıp ses üretmeli.
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        shell: pwsh
-        run: |
-          # SignPath'ten dönen exe çalıştırılmadan önce geçerli kod imzası taşımalı.
-          $sig = Get-AuthenticodeSignature "dist/artemis-ema/artemis-ema.exe"
-          if ($sig.Status -ne "Valid") { throw "İmzalı EMA exe imzası geçersiz: $($sig.Status)" }
-          python scripts/smoke_test_ema_sidecar.py dist/artemis-ema/artemis-ema.exe
-
-      - name: Unsigned build fallback notice
-        if: ${{ steps.signing.outputs.signpath != 'true' }}
-        shell: pwsh
-        run: |
-          $msg = "SignPath secrets are not configured; continuing with unsigned EMA add-on build and SHA256SUMS.txt manifest."
-          Write-Host $msg
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Signing Status`n- $msg"
 
       - name: Package EMA sidecar archive
         shell: pwsh
@@ -207,6 +147,6 @@ jobs:
             release-assets/ema_addon_pin.json
           generate_release_notes: true
           body: |
-            ${{ needs.build.outputs.signed == 'true' && 'EMA yan süreç yürütücüsü SignPath ile imzalanmıştır (certificate by SignPath Foundation).' || 'EMA yan süreç yürütücüsü henüz imzasızdır (SignPath başvurusu beklemede).' }}
+            EMA yan süreç yürütücüsü imzasızdır.
 
             Ana uygulama sürümüne bağlamak için `packaging/ema_addon_pin.json` dosyasını bu sürümdeki `ema_addon_pin.json` ile güncelleyin.

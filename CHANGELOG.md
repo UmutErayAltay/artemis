@@ -1,7 +1,6 @@
 # Değişiklik günlüğü
 
-Kullanıcıya dönük özet. Kurucular henüz imzasızdır (SignPath başvurusu beklemede);
-her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
+Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır.
 
 ## Yayımlanmamış (Unreleased)

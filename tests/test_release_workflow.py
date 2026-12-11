@@ -59,66 +59,13 @@ def test_release_windows_workflow_structure_and_signing_fallback() -> None:
     assert "${{ github.ref_name }}" not in version_run
     assert "$env:GITHUB_REF_NAME" in version_run
 
-    # SignPath kancası (`Resolve signing mode` çıktıları; `secrets.` yok)
-    signing_steps = [s for s in steps if s.get("id") == "signing"]
-    assert signing_steps
-    signing_env = signing_steps[0].get("env", {})
-    signing_run = str(signing_steps[0].get("run", ""))
-    assert isinstance(signing_env, dict)
-    for secret_name in (
-        "SIGNPATH_API_TOKEN",
-        "SIGNPATH_ORGANIZATION_ID",
-        "SIGNPATH_PROJECT_SLUG",
-        "SIGNPATH_SIGNING_POLICY_SLUG",
-    ):
-        assert secret_name in signing_env
-    assert "GITHUB_OUTPUT" in signing_run
-    assert "signpath" in signing_run
-    # ADR 0088: tek imza yolu SignPath; yerel PFX imzalama yolu kaldırıldı (doğrulama serbest)
-    assert "WINDOWS_CERT_PFX" not in raw
+    # ADR 0096: imza yolu yok (SignPath onaylanmadı); kurucu imzasız, SHA256SUMS ile doğrulanır.
     lowered = raw.casefold()
+    assert "signpath" not in lowered and "WINDOWS_CERT_PFX" not in raw
     for tool in ("set-authenticodesignature", "signtool", "osslsigncode", "jsign"):
         assert tool not in lowered
-    # Authenticode'a yalnız doğrulama için dokunulur.
-    assert set(re.findall(r"[\w-]*authenticode\w*", lowered)) <= {"get-authenticodesignature"}
     assert not re.search(r"pfx|importpfxcertificate|new-selfsignedcertificate", lowered)
-    assert not re.search(r"secrets\.\w*(pfx|cert|codesign)", lowered)
-
-    # SignPath imzalama: imzasız kurucu yükleme adımı SignPath adımından önce gelmeli
-    upload_unsigned_idx = next(i for i, s in enumerate(steps) if s.get("id") == "upload_unsigned")
-    upload_unsigned_step = steps[upload_unsigned_idx]
-    assert str(upload_unsigned_step.get("uses", "")).startswith("actions/upload-artifact")
-    assert "steps.signing.outputs.signpath == 'true'" in str(upload_unsigned_step.get("if", ""))
-    assert upload_unsigned_step["with"]["retention-days"] == 1
-    assert "Artemis-Setup-${{ env.APP_VERSION }}.exe" in str(upload_unsigned_step["with"]["path"])
-
-    signpath_idx = next(
-        i
-        for i, s in enumerate(steps)
-        if str(s.get("uses", "")).startswith("signpath/github-action-submit-signing-request")
-        and s["with"]["output-artifact-directory"] == "dist/installer"
-    )
-    assert upload_unsigned_idx < signpath_idx
-    signpath_step = steps[signpath_idx]
-    signpath_if = str(signpath_step.get("if", ""))
-    assert "steps.signing.outputs.signpath == 'true'" in signpath_if
-    signpath_with = signpath_step["with"]
-    assert signpath_with["connector-url"] == "https://githubactions.signpath.io"
-    assert "steps.upload_unsigned.outputs.artifact-id" in str(signpath_with["github-artifact-id"])
-    assert signpath_with["output-artifact-directory"] == "dist/installer"
-    assert signpath_with["wait-for-completion"] is True
-    assert "input-artifact-directory" not in signpath_with
-
-    signing_idx = next(i for i, s in enumerate(steps) if s.get("id") == "signing")
-    iscc_indices = [
-        i for i, s in enumerate(steps) if "packaging\\artemis.iss" in str(s.get("run", ""))
-    ]
-    assert iscc_indices and all(signing_idx < i for i in iscc_indices)
-
-    fallback_steps = [s for s in steps if "Unsigned" in s.get("name", "")]
-    assert fallback_steps
-    fallback_if = str(fallback_steps[0].get("if", ""))
-    assert "steps.signing.outputs.signpath != 'true'" in fallback_if
+    assert not re.search(r"secrets\.\w*(pfx|cert|codesign|sign)", lowered)
 
     for job in jobs.values():
         for step in job.get("steps", []):
@@ -138,7 +85,7 @@ def test_release_windows_workflow_structure_and_signing_fallback() -> None:
     ]
     assert gh_release_steps
     release_body = str(gh_release_steps[0]["with"].get("body", ""))
-    assert "docs/CODE_SIGNING_POLICY.md" in release_body
+    assert "CODE_SIGNING_POLICY" not in release_body
     assert "docs/PRIVACY.md" in release_body
     assert "CHANGELOG.md" in release_body
     assert "blob/v${{ needs.build.outputs.version }}/" in release_body
@@ -184,13 +131,12 @@ def test_release_smoke_tests_packaged_desktop_imports() -> None:
     assert "artemis-cli.exe" in wf[smoke:] and "artemis.channels.desktop.app" in wf[smoke:]
 
 
-def test_installer_has_no_second_signing_hook_and_body_follows_signpath() -> None:
-    # Karne 8: imza yalnız SignPath üzerinden; release notu imza durumuna göre yazılır.
+def test_installer_has_no_signing_hook() -> None:
+    # ADR 0096: imza yok; kurucuda ya da workflow'da imza kancası kalmaz.
     iss = (ROOT / "packaging/artemis.iss").read_text(encoding="utf-8")
     assert "SignTool" not in iss
     wf = (ROOT / ".github/workflows/release-windows.yml").read_text(encoding="utf-8")
-    assert "signed: ${{ steps.signing.outputs.signpath }}" in wf
-    assert "needs.build.outputs.signed == 'true'" in wf
+    assert "steps.signing" not in wf and "outputs.signed" not in wf
 
 
 def test_installer_removes_stale_internal_files_before_install() -> None:
@@ -235,7 +181,7 @@ def test_release_windows_applies_ema_pin_manifest_and_omits_ema_build() -> None:
     assert "Artemis-EMA-" not in str(gh_release["with"]["files"])
 
 
-def test_release_ema_addon_workflow_builds_smoke_tests_signs_and_writes_manifest() -> None:
+def test_release_ema_addon_workflow_builds_smoke_tests_and_writes_manifest() -> None:
     assert EMA_WORKFLOW_PATH.is_file()
     raw = EMA_WORKFLOW_PATH.read_text(encoding="utf-8")
     data = yaml.safe_load(raw)
@@ -251,9 +197,6 @@ def test_release_ema_addon_workflow_builds_smoke_tests_signs_and_writes_manifest
     build_idx = names.index("Build EMA sidecar add-on")
     dl_idx = names.index("Pre-download EMA model files and verify licenses")
     smoke_idx = names.index("Smoke test EMA sidecar")
-    upload_ema_idx = names.index("Upload unsigned EMA sidecar for SignPath")
-    sign_ema_idx = names.index("Sign EMA sidecar via SignPath")
-    signed_smoke_idx = names.index("Smoke test signed EMA sidecar")
     pkg_idx = names.index("Package EMA sidecar archive")
     sha_idx = names.index("Generate SHA256SUMS.txt manifest")
 
@@ -261,15 +204,10 @@ def test_release_ema_addon_workflow_builds_smoke_tests_signs_and_writes_manifest
         build_idx
         < dl_idx
         < smoke_idx
-        < upload_ema_idx
-        < sign_ema_idx
-        < signed_smoke_idx
         < pkg_idx
         < sha_idx
     )
-    assert "steps.signing.outputs.signpath == 'true'" in str(steps[signed_smoke_idx]["if"])
-    signed_run = str(steps[signed_smoke_idx]["run"])
-    assert signed_run.index("Get-AuthenticodeSignature") < signed_run.index("smoke_test_ema")
+    assert "signpath" not in raw.casefold()
 
     build_run = str(steps[build_idx]["run"])
     assert "https://download.pytorch.org/whl/cpu" in build_run
@@ -286,14 +224,6 @@ def test_release_ema_addon_workflow_builds_smoke_tests_signs_and_writes_manifest
 
     assert "scripts/smoke_test_ema_sidecar.py" in str(steps[smoke_idx]["run"])
     assert "dist/artemis-ema/artemis-ema.exe" in str(steps[smoke_idx]["run"])
-
-    sign_ema = steps[sign_ema_idx]
-    assert "steps.signing.outputs.signpath == 'true'" in str(sign_ema.get("if", ""))
-    assert sign_ema["with"]["output-artifact-directory"] == "dist/artemis-ema"
-    assert "steps.upload_unsigned_ema.outputs.artifact-id" in str(
-        sign_ema["with"]["github-artifact-id"]
-    )
-    assert names.index("Resolve signing mode") < sign_ema_idx
 
     pkg_run = str(steps[pkg_idx]["run"])
     assert "scripts/package_ema_addon.py" in pkg_run
@@ -406,14 +336,6 @@ def test_package_ema_addon_pin_writes_digests(tmp_path: Path) -> None:
     from artemis.channels.voice import ema_pin
 
     assert f'EMA_TREE_SHA256: str | None = "{ema_pin.tree_digest(src)}"' in text
-
-
-def test_release_windows_verifies_signer_thumbprint_when_configured() -> None:
-    """İmzalayan parmak izi tanımlıysa denetlenir; vars kullanılır (sır değil), boşsa atlanır."""
-    text = Path(".github/workflows/release-windows.yml").read_text(encoding="utf-8")
-    assert "vars.SIGNING_CERT_THUMBPRINT" in text
-    assert "SignerCertificate.Thumbprint" in text
-    assert "IsNullOrEmpty($env:EXPECTED_THUMBPRINT)" in text
 
 
 def test_package_ema_addon_write_manifest_and_apply_pin(tmp_path: Path) -> None:

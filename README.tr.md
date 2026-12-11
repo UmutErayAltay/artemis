@@ -58,7 +58,7 @@ https://github.com/user-attachments/assets/128ab8b5-8de0-44db-a152-582a5348aa72
 
 ### Seçenek A: Windows kurucusu (yönetici izni gerekmez)
 [Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasından `Artemis-Setup-<sürüm>.exe` dosyasını indirin ve sağlama toplamını `SHA256SUMS.txt` ile doğrulayın (PowerShell: `Get-FileHash .\Artemis-Setup-<sürüm>.exe -Algorithm SHA256`). Ayrıca [CHANGELOG](CHANGELOG.md) dosyasına bakın.
-*(SignPath Foundation üzerinden kod imzalama süreci kurulmaktadır — bkz. [Kod imzalama politikası](docs/CODE_SIGNING_POLICY.md). Bir sürüm imzalanana kadar Windows SmartScreen uyarısı görülebilir.)*
+*(Kurucular kod imzalı değildir; Windows SmartScreen uyarısı görülebilir. İndirdiğiniz dosyayı sürümdeki `SHA256SUMS.txt` ile doğrulayın.)*
 
 ### Seçenek B: Kaynaktan çalıştırma (Windows / Linux, Python 3.12)
 
@@ -132,6 +132,6 @@ Ollama kuruluysa ve henüz çalışmıyorsa Artemis yerel `ollama serve` örneğ
 - [README.md](README.md) — İngilizce genel bakış
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ve [docs/adr/README.md](docs/adr/README.md) (Mimari Karar Kayıtları)
 - [docs/RELIABILITY_STATUS.md](docs/RELIABILITY_STATUS.md) · [docs/TESTING.md](docs/TESTING.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
-- [Kod imzalama politikası](docs/CODE_SIGNING_POLICY.md) · [Gizlilik politikası](docs/PRIVACY.md)
+- [Gizlilik politikası](docs/PRIVACY.md)
 
 [Apache-2.0](LICENSE) altında lisanslıdır. Üçüncü taraf ikili bildirimleri: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

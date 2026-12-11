@@ -671,8 +671,7 @@ def test_f6_to_f8_and_adj2_preserved(tmp_path: Path) -> None:
         )
 
     wf = (ROOT / ".github/workflows/release-windows.yml").read_text(encoding="utf-8")
-    assert wf.index("Resolve signing mode") < wf.index("Build Inno Setup installer")
-    # Karne 7 O1: imza yalnız SignPath üzerinden; eski PFX/signtool yolu yok.
+    # Karne 7 O1 / ADR 0096: imza yolu yok; eski PFX/signtool yolu da geri gelmez.
     assert "WINDOWS_CERT_PFX" not in wf and "/DSignToolCmd=signtool" not in wf
 
     # Adj-2 narrowed by ADR 0090 (#37, Umut 2026-11-26): tainted auto turn now asks;
