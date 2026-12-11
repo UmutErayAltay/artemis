@@ -2,8 +2,8 @@
 
 Kullanıcı isteğiyle GitHub release sürümünü denetler; arka plan iş parçacığı
 arayüzü kilitlemez. İndirme yalnızca kullanıcının açık tıklamasıyla başlar ve
-GitHub API'sinden gelen SHA-256 özetiyle doğrulanır; henüz Authenticode imzası
-yoktur (SignPath bekleniyor).
+GitHub API'sinden gelen SHA-256 özetiyle doğrulanır; Authenticode imzası
+yoktur (ADR 0096).
 """
 
 from __future__ import annotations

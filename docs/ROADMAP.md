@@ -199,7 +199,7 @@ sunucusu yeni araç yazılmadan bağlanır ve URL doğrulaması her isteğe uygu
 
 ### Faz 7 sonrası ve v0.2.x (ADR 0033–0090)
 
-Durum: güncel sürüm için [CHANGELOG](../CHANGELOG.md) ve [Releases](https://github.com/UmutErayAltay/artemis/releases); `v0.2.4`'ten beri sürümler CI ile yayımlanır (kurucu + `SHA256SUMS.txt`, SignPath onayına dek imzasız); otomatik testler ve `scripts/kabul_masaustu.py` ilk ekran kontrolleri geçti, tam Windows insan kabulü sürüyor ([RELIABILITY_STATUS.md](RELIABILITY_STATUS.md), [YENI_OZELLIKLER_KABUL.md](YENI_OZELLIKLER_KABUL.md), [KABUL_OTURUMLARI.md](KABUL_OTURUMLARI.md), [adr/README.md](adr/README.md)).
+Durum: güncel sürüm için [CHANGELOG](../CHANGELOG.md) ve [Releases](https://github.com/UmutErayAltay/artemis/releases); `v0.2.4`'ten beri sürümler CI ile yayımlanır (kurucu + `SHA256SUMS.txt`, imzasız, ADR 0096); otomatik testler ve `scripts/kabul_masaustu.py` ilk ekran kontrolleri geçti, tam Windows insan kabulü sürüyor ([RELIABILITY_STATUS.md](RELIABILITY_STATUS.md), [YENI_OZELLIKLER_KABUL.md](YENI_OZELLIKLER_KABUL.md), [KABUL_OTURUMLARI.md](KABUL_OTURUMLARI.md), [adr/README.md](adr/README.md)).
 
 - **Sağlayıcı arayüzü ve Claude CLI:** `ADR 0033–0035`.
 - **Ses hattı (DFN3, AEC3, Silero VAD, Smart Turn, oyun modu, bulut TTS, karma tanıma, İngilizce ses):** `ADR 0037–0044`, `0047`, `0050`, `0067–0069`, `0071–0072`, `0074`, `0079–0080`, `0082`.

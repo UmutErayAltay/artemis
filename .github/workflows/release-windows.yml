@@ -17,7 +17,6 @@ jobs:
       PYTHONUTF8: '1'
     outputs:
       version: ${{ steps.version.outputs.version }}
-      signed: ${{ steps.signing.outputs.signpath }}
     steps:
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -58,23 +57,6 @@ jobs:
           }
           "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
-      - name: Resolve signing mode
-        id: signing
-        shell: pwsh
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
-          SIGNPATH_SIGNING_POLICY_SLUG: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
-        run: |
-          $signpath = (
-            -not [string]::IsNullOrEmpty($env:SIGNPATH_API_TOKEN) -and
-            -not [string]::IsNullOrEmpty($env:SIGNPATH_ORGANIZATION_ID) -and
-            -not [string]::IsNullOrEmpty($env:SIGNPATH_PROJECT_SLUG) -and
-            -not [string]::IsNullOrEmpty($env:SIGNPATH_SIGNING_POLICY_SLUG)
-          )
-          "signpath=$($signpath.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Apply pinned EMA add-on manifest
         shell: pwsh
@@ -142,56 +124,6 @@ jobs:
         shell: pwsh
         run: |
           & "$env:ISCC_PATH" "/DMyAppVersion=$env:APP_VERSION" "packaging\artemis.iss"
-
-      - name: Upload unsigned installer for SignPath
-        id: upload_unsigned
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: artemis-unsigned-${{ env.APP_VERSION }}
-          path: dist/installer/Artemis-Setup-${{ env.APP_VERSION }}.exe
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Sign installer via SignPath
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        uses: signpath/github-action-submit-signing-request@ced31329c0317e779dad2eec2a7c3bb46ea1343e # v1
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: default
-          connector-url: https://githubactions.signpath.io
-          github-artifact-id: ${{ steps.upload_unsigned.outputs.artifact-id }}
-          output-artifact-directory: dist/installer
-          wait-for-completion: true
-
-      - name: Verify signed installer
-        # SignPath'ten dönen kurucu, özet listesine girmeden önce geçerli imza taşımalı.
-        if: ${{ steps.signing.outputs.signpath == 'true' }}
-        shell: pwsh
-        env:
-          # Thumbprint herkese açık bilgidir: sır değil, depo değişkeni (vars) kullanılır.
-          EXPECTED_THUMBPRINT: ${{ vars.SIGNING_CERT_THUMBPRINT }}
-        run: |
-          $sig = Get-AuthenticodeSignature "dist/installer/Artemis-Setup-$env:APP_VERSION.exe"
-          if ($sig.Status -ne "Valid") { throw "İmzalı kurucu imzası geçersiz: $($sig.Status)" }
-          # Beklenen sertifika parmak izi tanımlıysa imzalayan o olmalı (boşsa denetim atlanır).
-          if (-not [string]::IsNullOrEmpty($env:EXPECTED_THUMBPRINT)) {
-            $actual = $sig.SignerCertificate.Thumbprint
-            if ($actual -ne $env:EXPECTED_THUMBPRINT.Trim()) {
-              throw "İmzalayan sertifika parmak izi beklenenle eşleşmiyor: $actual"
-            }
-          }
-
-      - name: Unsigned build fallback notice
-        if: ${{ steps.signing.outputs.signpath != 'true' }}
-        shell: pwsh
-        run: |
-          $msg = "SignPath secrets are not configured; continuing with unsigned build and SHA256SUMS.txt manifest."
-          Write-Host $msg
-          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### Signing Status`n- $msg"
 
       - name: Build delta update assets
         # ADR 0094 Faz 1: dosya manifesti + son 3 sürümün manifestlerinden fark paketleri. Manifesti
@@ -262,10 +194,9 @@ jobs:
             release-assets/SHA256SUMS.txt
           generate_release_notes: true
           body: |
-            ${{ needs.build.outputs.signed == 'true' && 'Kurucu SignPath ile imzalanmıştır (certificate by SignPath Foundation).' || 'Kurucu henüz imzasızdır (SignPath başvurusu beklemede; SmartScreen uyarabilir).' }}
+            Kurucu imzasızdır; Windows SmartScreen uyarabilir.
 
             Doğrulama (PowerShell): `Get-FileHash .\Artemis-Setup-${{ needs.build.outputs.version }}.exe -Algorithm SHA256` çıktısını `SHA256SUMS.txt` ile karşılaştırın.
 
             - [Değişiklik günlüğü](https://github.com/UmutErayAltay/artemis/blob/v${{ needs.build.outputs.version }}/CHANGELOG.md)
-            - [Code signing policy](https://github.com/UmutErayAltay/artemis/blob/v${{ needs.build.outputs.version }}/docs/CODE_SIGNING_POLICY.md)
             - [Privacy policy](https://github.com/UmutErayAltay/artemis/blob/v${{ needs.build.outputs.version }}/docs/PRIVACY.md)

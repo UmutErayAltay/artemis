@@ -1,10 +1,19 @@
 # Değişiklik günlüğü
 
-Kullanıcıya dönük özet. Kurucular henüz imzasızdır (SignPath başvurusu beklemede);
-her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
+Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır.
 
 ## Yayımlanmamış (Unreleased)
+
+## 0.2.15 (2026-12-11)
+
+- Medya: yeni `media_control` aracı müziği ya da videoyu başlatır, duraklatır, sonrakine/öncekine geçirir ve Spotify'da arama yapar. Komut Windows medya oturumuna hedefli gider: "müziği duraklat" yalnız Spotify'ı, "videoyu durdur" yalnız tarayıcıdaki videoyu etkiler; ikisi birden çalarken hedef belirtilmezse hiçbir şeye dokunmadan hangisini kastettiğinizi sorar. Sonuç oynatma durumu okunarak doğrulanır.
+- Onay: geri alınamayabilecek işlemlerin onay penceresi kırmızı uyarı ve kırmızı "Evet" ile sıradan onaylardan ayrılır; varsayılan yine "Hayır", "Evet" her zaman hemen basılabilir (ADR 0095).
+- Dil: İngilizce arayüzde sistem istemleri de İngilizce; İngilizce kullanıcı Türkçe istem görmez.
+- Dürüstlük: bir araç çalışmadan "yaptım" denirse yanıta düzeltme notu eklenir; komutu gönderilmiş ama sonucu doğrulanamamış işlemlere artık yanlışlıkla "hiçbir işlem çalıştırılmadı" notu düşmez.
+- Yönlendirme (hafif kip): "açar mısın" gibi kibar istekler ve Türkçe karaktersiz yazılan komutlar doğru araca gider; hedefi belirtilmemiş silme isteğinde yıkıcı çağrı çalıştırılmaz, model hangi dosya olduğunu sorar.
+- Yayın: SignPath imza yolu kaldırıldı (başvuru onaylanmadı); kurucu imzasızdır, `SHA256SUMS.txt` ile doğrulanır (ADR 0096).
+- Güncelleme: 0.2.14'ten bu sürüme ilk fark paketiyle (yalnız değişen dosyalar) geçilir.
 
 ## 0.2.14 (2026-12-09)
 

@@ -234,9 +234,8 @@ Bu maddeler yalnız sahte saat/ön plan getiricisiyle test edildi; geçti denmez
 
 ## Sürüm durumu
 
-Güncel sürüm ve varlıklar için [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) ve [CHANGELOG](../CHANGELOG.md). `v0.2.4`'ten beri her sürüm `v*` etiketiyle CI'da derlenip yayımlanır: kurucu `Artemis-Setup-<sürüm>.exe` ve `SHA256SUMS.txt` (SignPath onayına dek imzasız).
-Kurucu imzasızdır; SignPath Foundation başvurusu onaylanana dek imzasız yayımlanır
-([kod imzalama politikası](CODE_SIGNING_POLICY.md)). Windows insan kabulü sürüyor.
+Güncel sürüm ve varlıklar için [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) ve [CHANGELOG](../CHANGELOG.md). `v0.2.4`'ten beri her sürüm `v*` etiketiyle CI'da derlenip yayımlanır: kurucu `Artemis-Setup-<sürüm>.exe` ve `SHA256SUMS.txt` (imzasız, ADR 0096).
+Kurucu imzasız yayımlanır (ADR 0096). Windows insan kabulü sürüyor.
 
 ## Yerel doğrulama — v0.2.3 / Faz 0 (2026-11-22, dal `main`; geçmiş kayıt)
 
