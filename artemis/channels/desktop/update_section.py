@@ -1,7 +1,8 @@
 """Ayarlar > Güncelleme bölümü (ADR 0075, ADR 0081).
 
-Kullanıcı isteğiyle GitHub release sürümünü denetler; arka plan iş parçacığı
-arayüzü kilitlemez. İndirme yalnızca kullanıcının açık tıklamasıyla başlar ve
+Kullanıcı isteğiyle ya da (kapatılabilir tercih, varsayılan açık) açılışta bir kez GitHub
+release sürümünü denetler; arka plan iş parçacığı arayüzü kilitlemez. İndirme
+yalnızca kullanıcının açık tıklamasıyla başlar ve
 GitHub API'sinden gelen SHA-256 özetiyle doğrulanır; Authenticode imzası
 yoktur (ADR 0096).
 """
@@ -12,9 +13,10 @@ import sys
 import threading
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QSettings, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
+    QCheckBox,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -88,8 +90,17 @@ class UpdateDownloadThread(QThread):
         self.done.emit(path)
 
 
+_STARTUP_KEY = "check_on_startup"
+
+
+def _prefs() -> QSettings:
+    return QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, "Artemis", "updates")
+
+
 class UpdateSection(QWidget):
     install_ready = Signal(object)
+    # Yalnız açılış denetimi yeni sürüm bulunca; elle denetimde sonuç bu bölümde görünür.
+    update_available = Signal(object)
 
     def __init__(
         self,
@@ -98,6 +109,7 @@ class UpdateSection(QWidget):
         check: Callable[[], UpdateResult] = check_latest,
         download: Callable[..., object] = download_update,
         frozen: bool | None = None,
+        prefs: QSettings | None = None,
     ) -> None:
         super().__init__(parent)
         self._check = check
@@ -108,6 +120,8 @@ class UpdateSection(QWidget):
         self._cancel_event: threading.Event | None = None
         self._release_url = ""
         self._result: UpdateResult | None = None
+        self._announce = False
+        self._prefs = prefs if prefs is not None else _prefs()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -146,6 +160,17 @@ class UpdateSection(QWidget):
             )
         )
 
+        self.startup_check = QCheckBox(t("Açılışta güncellemeyi denetle"), self)
+        self.startup_check.setToolTip(
+            t(
+                "Artemis açılırken GitHub'daki en son sürüme bir kez bakar; "
+                "indirme sormadan başlamaz."
+            )
+        )
+        self.startup_check.setChecked(_as_bool(self._prefs.value(_STARTUP_KEY, True)))
+        self.startup_check.toggled.connect(self._on_startup_toggled)
+        layout.addWidget(self.startup_check)
+
         self.result_label = QLabel("", self)
         self.result_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
@@ -161,9 +186,29 @@ class UpdateSection(QWidget):
         self.url_label.setVisible(False)
         layout.addWidget(self.url_label)
 
+    def _on_startup_toggled(self, checked: bool) -> None:
+        self._prefs.setValue(_STARTUP_KEY, checked)
+        self._prefs.sync()
+
+    def check_on_startup(self) -> bool:
+        """Tercih açıksa ve kurulu sürümde açılış denetimini başlatır; başladıysa True."""
+        if not (self._frozen and self.startup_check.isChecked()):
+            return False
+        if is_thread_running(self._thread):
+            return False
+        self._on_check_clicked()
+        self._announce = True
+        return True
+
+    def start_install(self) -> None:
+        """Açılış bildirimindeki "Güncelle": bölümdeki "İndir ve kur" ile aynı yol."""
+        if self.install_button.isEnabled():
+            self._on_install_clicked()
+
     def _on_check_clicked(self) -> None:
         if is_thread_running(self._thread):
             return
+        self._announce = False
         self.check_button.setEnabled(False)
         self.result_label.setText(t("Güncelleme denetleniyor…"))
         self.url_label.setVisible(False)
@@ -204,6 +249,9 @@ class UpdateSection(QWidget):
         )
         self.install_button.setVisible(can_install)
         self.install_button.setEnabled(can_install)
+        if self._announce and result.status == "newer":
+            self.update_available.emit(result)
+        self._announce = False
 
     def _on_thread_finished(self) -> None:
         sender = self.sender()
@@ -291,3 +339,10 @@ class UpdateSection(QWidget):
     def closeEvent(self, event: QCloseEvent) -> None:
         self.finish()
         super().closeEvent(event)
+
+
+def _as_bool(value: object) -> bool:
+    # QSettings ini dosyasından değer "true"/"false" metni olarak döner.
+    if isinstance(value, str):
+        return value.strip().casefold() not in {"false", "0", "no", ""}
+    return bool(value)

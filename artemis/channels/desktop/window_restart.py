@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
 from pydantic import ValidationError
-from PySide6.QtCore import QProcess, QTimer
+from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QSystemTrayIcon
 
 from artemis.brain.providers import provider_problem
@@ -24,6 +25,7 @@ from artemis.channels.desktop.thread_shutdown import drain_threads
 from artemis.config.settings import load_settings
 from artemis.delta_update_client import PreparedLaunch
 from artemis.i18n import current_language, set_language, t
+from artemis.update_check import current_version
 
 if TYPE_CHECKING:
     from artemis.channels.desktop.app import DesktopWindow
@@ -254,14 +256,50 @@ def install_update(window: DesktopWindow, path: object) -> None:
     """
     if not leave_settings(window):
         return
+    # Statik startDetached (başarı, pid) ikilisi döndürür; ikili her zaman doğru sayıldığı için
+    # yalnız ilk öğe denetlenir. Çalışma klasörü programın klasörüdür: kurulum klasöründe
+    # kalırsa güncelleyici kurulumu kendisi kilitler.
     if isinstance(path, PreparedLaunch):
-        started = QProcess.startDetached(str(path.program), path.args)
+        started, _pid = QProcess.startDetached(
+            str(path.program), path.args, str(path.program.parent)
+        )
     else:
-        started = QProcess.startDetached(str(path), [])
+        launched = Path(str(path))
+        started, _pid = QProcess.startDetached(str(launched), [], str(launched.parent))
     if not started:
         window.settings_panel.update_section.result_label.setText(t("Kurucu başlatılamadı."))
         return
     window._request_exit()
+
+
+def announce_update(window: DesktopWindow, result: object) -> None:
+    """Açılış denetimi yeni sürüm bulunca pencere üstünde sorar; indirme yalnız "Güncelle" ile.
+
+    Neden: güncelleme Ayarlar'ın en altında kalınca görülmüyordu. Pencere kipsizdir, açılışı
+    bekletmez; varsayılan düğme "Sonra"dır (ADR 0081: indirme yalnız açık tıklamayla).
+    """
+    latest = str(getattr(result, "latest", ""))
+    box = QMessageBox(window)
+    box.setIcon(QMessageBox.Icon.Information)
+    box.setWindowTitle(t("Güncelleme var"))
+    box.setText(
+        t("Artemis {latest} yayımlandı (kurulu: {current}).").format(
+            latest=latest, current=current_version()
+        )
+    )
+    box.setInformativeText(t("Şimdi indirip kurmak ister misin? Kurulum için Artemis kapanır."))
+    update_button = box.addButton(t("Güncelle"), QMessageBox.ButtonRole.AcceptRole)
+    later_button = box.addButton(t("Sonra"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(later_button)
+
+    def on_clicked(button: object) -> None:
+        if button is update_button:
+            window._open_settings_section(t("Hakkında ve Güncelleme"))
+            window.settings_panel.update_section.start_install()
+
+    box.buttonClicked.connect(on_clicked)
+    box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    box.open()
 
 
 def restart_runtime(window: DesktopWindow) -> None:

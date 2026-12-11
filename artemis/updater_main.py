@@ -238,17 +238,26 @@ def run_update(options: UpdaterOptions, deps: UpdaterDeps) -> int:
         log("Yeni sürüm sağlıksız bulundu; eski sürüme dönüldü.")
         return 2
 
-    validation_error = _validation_error(options)
-    if validation_error is not None:
-        log(f"Doğrulama başarısız oldu: {validation_error}")
+    def relaunch_old(message: str) -> int:
+        # Uygulama güncelleme için kapandı; kurulum değişmediyse kullanıcı uygulamasız kalmasın.
+        log(message)
+        try:
+            deps.launch(options.install_dir / options.exe_name)
+        except OSError as error:
+            log(f"Eski sürüm yeniden başlatılamadı: {error}")
         return 1
 
     wait_deadline = deps.monotonic() + options.wait_timeout
     while deps.pid_alive(options.wait_pid):
         if deps.monotonic() >= wait_deadline:
+            # Eski süreç hâlâ açık: ikinci bir kopya başlatılmaz.
             log(f"Beklenen süreç zaman aşımında kapanmadı: pid={options.wait_pid}")
             return 1
         deps.sleep(_POLL_INTERVAL_SECONDS)
+
+    validation_error = _validation_error(options)
+    if validation_error is not None:
+        return relaunch_old(f"Doğrulama başarısız oldu: {validation_error}")
 
     while True:
         try:
@@ -260,12 +269,10 @@ def run_update(options: UpdaterOptions, deps: UpdaterDeps) -> int:
             break
         except update_delta.DeltaError as error:
             if not _is_permission_error(error):
-                log(f"Kurulum değiştirilemedi: {error}")
-                return 1
+                return relaunch_old(f"Kurulum değiştirilemedi: {error}")
             # Toplam wait_timeout süresi aşılmamalıdır.
             if deps.monotonic() >= wait_deadline:
-                log(f"Kurulum değiştirilemedi; dosyalar kilitli kaldı: {error}")
-                return 1
+                return relaunch_old(f"Kurulum değiştirilemedi; dosyalar kilitli kaldı: {error}")
             deps.sleep(_SWAP_RETRY_INTERVAL_SECONDS)
 
     try:
@@ -355,6 +362,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         health_seconds=args.health_seconds,
         log_path=Path(args.log) if args.log else None,
     )
+    # Uygulama güncelleyiciyi kendi çalışma klasörüyle (kurulum klasörü) başlatır. Windows,
+    # bir sürecin çalışma klasörü olan klasörün taşınmasına izin vermez; içeride kalırsak
+    # kurulumu kendimiz kilitleriz (0.2.15 ilk fark güncellemesinde böyle başarısız oldu).
+    try:
+        os.chdir(options.install_dir.parent)
+    except OSError as error:
+        _append_log(options.log_path, f"Çalışma klasörü değiştirilemedi: {error}")
     return run_update(options, default_deps())
 
 

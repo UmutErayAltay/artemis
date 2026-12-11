@@ -247,7 +247,7 @@ def test_validation_missing_exe_in_staging(tmp_path: Path) -> None:
 
     assert result == 1
     assert _read_tree(options.install_dir) == _OLD_FILES
-    assert harness.launcher.calls == []
+    assert harness.launcher.calls == [options.install_dir / "Artemis.exe"]
     assert harness.display_versions == []
 
 
@@ -261,7 +261,7 @@ def test_validation_backup_exists(tmp_path: Path) -> None:
     assert result == 1
     assert _read_tree(options.install_dir) == _OLD_FILES
     assert _read_tree(options.staging_dir) == _NEW_FILES
-    assert harness.launcher.calls == []
+    assert harness.launcher.calls == [options.install_dir / "Artemis.exe"]
 
 
 def test_validation_different_parent(tmp_path: Path) -> None:
@@ -276,7 +276,30 @@ def test_validation_different_parent(tmp_path: Path) -> None:
     assert result == 1
     assert _read_tree(options.install_dir) == _OLD_FILES
     assert _read_tree(other_staging) == _NEW_FILES
-    assert harness.launcher.calls == []
+    assert harness.launcher.calls == [options.install_dir / "Artemis.exe"]
+
+
+def test_locked_install_relaunches_old_version(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 0.2.15: kurulum kilitli kalınca güncelleyici çıkıyor, uygulama kapalı kalıyordu.
+    options = _make_layout(tmp_path)
+
+    def locked_swap(install_dir: Path, staging_dir: Path, backup_dir: Path) -> None:
+        raise update_delta.DeltaError("Mevcut kurulum yedeğe taşınamadı.") from PermissionError()
+
+    monkeypatch.setattr(update_delta, "swap_install", locked_swap)
+    harness = _Harness(processes=[_FakeProcess([])])
+
+    result = updater_main.run_update(options, harness.deps())
+
+    assert result == 1
+    assert _read_tree(options.install_dir) == _OLD_FILES
+    assert harness.launcher.calls == [options.install_dir / "Artemis.exe"]
+    assert harness.display_versions == []
+    log_text = (tmp_path / "updater.log").read_text(encoding="utf-8")
+    assert "kilitli kaldı" in log_text
 
 
 def test_main_rejects_bad_version(tmp_path: Path) -> None:
@@ -368,3 +391,40 @@ def test_minimal_env_drops_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
         "USERNAME",
         "PROGRAMDATA",
     }
+
+
+def test_main_leaves_install_dir_as_working_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Uygulama güncelleyiciyi kurulum klasöründe başlatır; Windows'ta çalışma klasörü olan
+    # klasör taşınamaz. main bu klasörden çıkmazsa gerçek swap kilitli kalır.
+    options = _make_layout(tmp_path)
+    harness = _Harness(processes=[_FakeProcess([0])])
+    monkeypatch.setattr(updater_main, "default_deps", harness.deps)
+    monkeypatch.chdir(options.install_dir)
+
+    result = updater_main.main(
+        [
+            "--install-dir",
+            str(options.install_dir),
+            "--staging-dir",
+            str(options.staging_dir),
+            "--backup-dir",
+            str(options.backup_dir),
+            "--failed-dir",
+            str(options.failed_dir),
+            "--wait-pid",
+            "99",
+            "--new-version",
+            "2.0.0",
+            "--wait-timeout",
+            "5",
+            "--log",
+            str(tmp_path / "updater.log"),
+        ]
+    )
+
+    assert Path.cwd() == options.install_dir.parent
+    assert result == 0
+    assert _read_tree(options.install_dir) == _NEW_FILES
