@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import pytest
+
+pytest.importorskip("PySide6")
+
 from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from artemis.channels.desktop.approval_dialog import ApprovalDialog
