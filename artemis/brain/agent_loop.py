@@ -559,6 +559,9 @@ class _Turn:
     memory_saved: bool = False
     empty_retries: int = 0
     succeeded_tools: list[str] = field(default_factory=list)
+    # Komutu gönderilmiş ama etkisi doğrulanamamış çağrılar (status="sent", kural 5): başarı
+    # sayılmaz, ama "bu turda hiçbir işlem çalıştırılmadı" notu da yalan olur.
+    sent_tools: list[str] = field(default_factory=list)
     incomplete_file_op: bool = False
     action_claim_checked: bool = False
     light: LightState | None = None
@@ -1120,7 +1123,9 @@ class AgentLoop:
             answer = (
                 completion.content if completion.content.strip() else "Model boş yanıt döndürdü."
             )
-            if unbacked_action_claim(answer, turn.succeeded_tools, turn.text):
+            if unbacked_action_claim(
+                answer, turn.succeeded_tools + turn.sent_tools, turn.text
+            ):
                 if not turn.action_claim_checked and not streamed and has_steps_left:
                     # Bir kez düzeltme şansı: ya aracı çağırır ya da yapılmadığını söyler.
                     turn.action_claim_checked = True
@@ -1246,6 +1251,8 @@ class AgentLoop:
             # etkinin kendisi yasak kalır: aynı ekleme/taşıma iki kez yürümez.
             turn.seen.clear()
             turn.seen.add(fingerprint)
+        if result.status == "sent":
+            turn.sent_tools.append(call.name)
         if result.success:
             turn.succeeded_tools.append(call.name)
             if call.name in FILE_MUTATING_TOOLS:
