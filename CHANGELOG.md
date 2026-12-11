@@ -5,6 +5,8 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 
 ## Yayımlanmamış (Unreleased)
 
+## 0.2.16 (2026-12-11)
+
 - Güncelleme: uygulama içi fark güncellemesi kurulmadan kapanıyordu (güncelleyici kurulum klasörünü kendi çalışma klasörü olarak kilitliyordu); düzeltildi. Kurulum değiştirilemezse eski sürüm yeniden açılır. **0.2.15 ve öncesinden bu sürüme geçiş için tam kurucuyu (`Artemis-Setup-…exe`) Releases sayfasından elle kurun;** eski sürümdeki hatalı güncelleyici fark güncellemesini yine kilitler.
 - Güncelleme: Artemis açılışta yeni sürümü denetler ve varsa pencereyle sorar; indirme yalnız "Güncelle" ile başlar. Ayarlar > Hakkında ve Güncelleme'den kapatılabilir.
 
