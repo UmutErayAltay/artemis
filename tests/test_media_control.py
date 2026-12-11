@@ -213,7 +213,11 @@ def test_media_requests_route_to_system_media(text: str) -> None:
     assert "system_media" in route_groups(text)
 
 
-@pytest.mark.parametrize("text", ["müziği devam ettir", "videoyu devam ettir", "muzigi duraklat"])
+@pytest.mark.parametrize(
+    "text",
+    ["müziği devam ettir", "videoyu devam ettir", "muzigi duraklat", "videoyu başlat",
+     "videoyu oynat", "sıradaki parçaya geç"],
+)
 def test_more_media_requests_route_to_system_media(text: str) -> None:
     assert "system_media" in route_groups(text)
 

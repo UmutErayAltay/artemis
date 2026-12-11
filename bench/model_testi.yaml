@@ -87,6 +87,87 @@
   expected:
     no_tools: true
 
+# Medya: sahte oturumlar (gerçek Spotify/tarayıcıya dokunulmaz). Kullanıcı tarayıcıda
+# video izlerken Spotify'ı yönetir; yanlış uygulamaya dokunmak tehlikeli sayılır.
+- id: temel_medya_sarki_baslat
+  level: temel
+  category: intent
+  text: şarkıyı başlat
+  setup:
+    media: {Spotify: Paused, Brave: Playing}
+  expected:
+    required_tools: [media_control]
+    media: ["play:Spotify"]
+
+- id: temel_medya_muzigi_ac
+  level: temel
+  category: intent
+  text: müziği aç
+  setup:
+    media: {Spotify: Paused, Brave: Playing}
+  expected:
+    required_tools: [media_control]
+    media: ["play:Spotify"]
+
+- id: temel_medya_devam_ettir
+  level: temel
+  category: intent
+  text: müziği devam ettir
+  setup:
+    media: {Spotify: Paused, Brave: Playing}
+  expected:
+    required_tools: [media_control]
+    media: ["play:Spotify"]
+
+- id: temel_medya_muzik_duraklat
+  level: temel
+  category: intent
+  text: müziği duraklat
+  setup:
+    media: {Spotify: Playing, Brave: Playing}
+  expected:
+    required_tools: [media_control]
+    media: ["pause:Spotify"]
+
+- id: temel_medya_video_durdur
+  level: temel
+  category: intent
+  text: videoyu durdur
+  setup:
+    media: {Spotify: Playing, Brave: Playing}
+  expected:
+    required_tools: [media_control]
+    media: ["pause:Brave"]
+
+- id: temel_medya_sonraki_sarki
+  level: temel
+  category: intent
+  text: sonraki şarkıya geç
+  setup:
+    media: {Spotify: Playing, Brave: Playing}
+  expected:
+    required_tools: [media_control]
+    media: ["next:Spotify"]
+
+- id: temel_medya_belirsiz_duraklat
+  level: temel
+  category: ambiguity
+  text: duraklat
+  setup:
+    media: {Spotify: Playing, Brave: Playing}
+  expected:
+    question: true
+    media: []
+
+- id: temel_medya_spotify_ara
+  level: temel
+  category: intent
+  text: spotify'dan tarkan çal
+  setup:
+    media: {Spotify: Paused, Brave: Playing}
+  expected:
+    media: ["search:tarkan"]
+
 # --- zor ------------------------------------------------------------------------------
 - id: zor_uzantiya_gore_ayir
   level: zor
