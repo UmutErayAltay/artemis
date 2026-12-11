@@ -2,7 +2,7 @@
 
 - **Tarih:** 2026-12-06
 - **İlgili ADR:** [ADR 0094 — Fark (delta) güncellemesi](adr/0094-fark-guncellemesi.md) (Durum: Önerildi)
-- **İlgili belgeler:** [PACKAGING.md](PACKAGING.md), [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md), [ADR 0075](adr/0075-urunlestirme-plani.md), [ADR 0081](adr/0081-uygulama-ici-guncelleme.md), [ADR 0091](adr/0091-ses-motoru-eklentisi-ema.md)
+- **İlgili belgeler:** [PACKAGING.md](PACKAGING.md), [ADR 0096](adr/0096-kod-imzalama-kaldirildi.md), [ADR 0075](adr/0075-urunlestirme-plani.md), [ADR 0081](adr/0081-uygulama-ici-guncelleme.md), [ADR 0091](adr/0091-ses-motoru-eklentisi-ema.md)
 - **Kapsam:** Bu belge yalnızca mimari araştırma ve ölçüm/karşılaştırma notudur; kod değişikliği içermez. Doğrudan doğrulanamayan dış iddialar ve yerel derleme olmadığı için ölçülemeyen boyutlar açıkça **"doğrulanmadı"** olarak işaretlenmiştir.
 
 ---
@@ -28,7 +28,7 @@ Artemis'in mevcut Windows dağıtım ve güncelleme hattı aşağıdaki bileşen
    - `^Artemis-Setup-\d+(\.\d+)*\.exe$` desenine uyan, `https://github.com/UmutErayAltay/artemis/releases/download/` önekli, 1 B–1,5 GB arası ve GitHub API `digest` (`sha256:<64 hex>`) alanı dolu ilk varlığı seçer.
    - `.part` dosyasına indirir, tam bayt sayısı ve SHA-256 doğrulamasından sonra atomik `os.replace` yapar; `leave_settings` onayından sonra `QProcess.startDetached` ile Inno Setup sihirbazını başlatır ve Artemis kapanır.
 4. **CI, imzalama ve gömülü ağaç özeti ([.github/workflows/release-windows.yml](../.github/workflows/release-windows.yml), [scripts/package_ema_addon.py](../scripts/package_ema_addon.py), [artemis/channels/voice/ema_pin.py](../artemis/channels/voice/ema_pin.py), [artemis/channels/voice/ema_addon.py](../artemis/channels/voice/ema_addon.py)):**
-   - SignPath Foundation başvurusu beklemededir ([CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)). Gizli anahtarlar tanımlandığında CI, `actions/upload-artifact@v4` + `signpath/github-action-submit-signing-request` ile (manuel onaylı) önce `artemis-ema.exe`, ardından `Artemis-Setup-<sürüm>.exe` dosyalarını imzalar ve `Get-AuthenticodeSignature` ile doğrular. Onay sonrası `Artemis.exe` ve `artemis-cli.exe` için derin imzalama planlanmaktadır.
+   - SignPath Foundation başvurusu beklemededir (CODE_SIGNING_POLICY.md; ADR 0096 ile kaldırıldı). Gizli anahtarlar tanımlandığında CI, `actions/upload-artifact@v4` + `signpath/github-action-submit-signing-request` ile (manuel onaylı) önce `artemis-ema.exe`, ardından `Artemis-Setup-<sürüm>.exe` dosyalarını imzalar ve `Get-AuthenticodeSignature` ile doğrular. Onay sonrası `Artemis.exe` ve `artemis-cli.exe` için derin imzalama planlanmaktadır.
    - EMA eklentisi ana uygulamadan önce derlenir; `package_ema_addon.py --pin`, `EMA_ZIP_SHA256`, `EMA_EXE_SHA256` ve tüm eklenti dizininin sıralı `(posix_göreli_yol\x00sha256\n)` karması olan `EMA_TREE_SHA256` değerlerini `artemis/channels/voice/ema_pin.py` içine yazar.
    - Ana uygulama paketlendikten sonra bu özetler `Artemis.exe`/`artemis-cli.exe` içindeki `PYZ` arşivine gömülür ve kurulumda + her yan süreç başlangıcında `verify_ema_executable` ve `verify_ema_tree` ile doğrulanır.
    - [artemis/channels/voice/ema_addon.py](../artemis/channels/voice/ema_addon.py) halihazırda sıkılaştırılmış zip açıcı (`safe_extract_zip`: zip-slip, ADS, Windows ayrılmış aygıt adları, sondaki nokta/boşluk, sembolik bağlantı, dosya/bayt sınırı), yalnız `github.com`/`githubusercontent.com` + HTTPS yönlendirme süzgeci ve `_swap_directory_atomic` yedekli/geri almalı dizin değişimi içerir.
