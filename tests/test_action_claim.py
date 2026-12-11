@@ -61,3 +61,22 @@ async def test_claim_after_successful_tool_is_left_alone(tmp_path: Path) -> None
     )
     result = await loop.run("dosyaları listele")
     assert result.text == "Klasörü taşıdım." and len(provider.requests) == 2
+
+
+async def test_sent_tool_does_not_get_undone_note(tmp_path: Path) -> None:
+    # Medya tuşu gibi "sent" (gönderildi, doğrulanamadı) sonuç başarı değildir, ama işlem
+    # çalıştırıldı: "hiçbir işlem çalıştırılmadı" notu yalan olurdu (2026-12-11 canlı test).
+    from artemis.tools.system_control import SystemControl
+
+    call = ToolCall(id="c1", name="media_control", arguments={"action": "next"})
+    loop, provider = _loop(
+        tmp_path,
+        [Completion(tool_calls=[call]), Completion(content="Sonraki parça komutunu gönderdim.")],
+    )
+    keys: list[int] = []
+    loop.context.services["system_control"] = SystemControl(
+        platform="win32", key_sender=keys.append
+    )
+    result = await loop.run("sonraki şarkıya geç")
+    assert keys == [0xB0]
+    assert result.text == "Sonraki parça komutunu gönderdim." and len(provider.requests) == 2

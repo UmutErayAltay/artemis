@@ -260,7 +260,8 @@ class MediaControl(BaseTool):
         "Şu an çalan müziği (Spotify, tarayıcı vb.) medya tuşlarıyla oynatır/duraklatır "
         "(play_pause), sonraki parçaya geçirir (next), önceki parçaya döndürür (previous) "
         "ya da durdurur (stop). spotify_search, verilen query ile Spotify'da arama açar; "
-        "parçanın çalacağını garanti etmez."
+        "parçanın çalacağını garanti etmez. Kullanıcı bir sanatçı/şarkı adı verip çalmasını "
+        "isterse (\"spotify'dan tarkan çal\") spotify_search kullan, play_pause değil."
     )
     args_model = MediaArguments
     risk = Risk.SIDE_EFFECT

@@ -103,7 +103,7 @@
   "Kural kaldırıldı": "Rule removed",
   "Kural kaldırma": "Remove rule",
   "Medya komutu gönderildi": "Media command sent",
-  "Şu an çalan müziği (Spotify, tarayıcı vb.) medya tuşlarıyla oynatır/duraklatır (play_pause), sonraki parçaya geçirir (next), önceki parçaya döndürür (previous) ya da durdurur (stop). spotify_search, verilen query ile Spotify'da arama açar; parçanın çalacağını garanti etmez.": "Plays/pauses (play_pause), skips to the next track (next), goes to the previous track (previous), or stops (stop) whatever music is currently playing (Spotify, browser, etc.) via media keys. spotify_search opens a Spotify search for the given query; it does not guarantee playback.",
+  "Şu an çalan müziği (Spotify, tarayıcı vb.) medya tuşlarıyla oynatır/duraklatır (play_pause), sonraki parçaya geçirir (next), önceki parçaya döndürür (previous) ya da durdurur (stop). spotify_search, verilen query ile Spotify'da arama açar; parçanın çalacağını garanti etmez. Kullanıcı bir sanatçı/şarkı adı verip çalmasını isterse (\"spotify'dan tarkan çal\") spotify_search kullan, play_pause değil.": "Plays/pauses (play_pause), skips to the next track (next), goes to the previous track (previous), or stops (stop) whatever music is currently playing (Spotify, browser, etc.) via media keys. spotify_search opens a Spotify search for the given query; it does not guarantee playback. If the user names an artist/song and asks to play it (\"play tarkan on spotify\"), use spotify_search, not play_pause.",
   "Not okuma": "Read note",
   "Not okundu": "Note read",
   "Nota eklendi": "Appended to note",
