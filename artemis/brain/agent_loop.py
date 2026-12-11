@@ -860,6 +860,9 @@ class AgentLoop:
             for message in past
             if message.role == "user" and not message.content.startswith(HISTORY_PREFIX)
         )
+        if light is not None and history_texts:
+            # "Onu sil" önceki turda adı geçen dosyaya işaret edebilir; yalnız ilk istekte engelle.
+            light.ambiguous_target = False
         messages, history_private, started_at = self._opening_messages(
             text,
             attachment,
