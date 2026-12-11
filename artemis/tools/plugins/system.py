@@ -7,6 +7,7 @@ argüman doğrulaması, risk sınıfı ve dürüst sonuç eşlemesini yapar. Ser
 
 from __future__ import annotations
 
+import re
 from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -235,11 +236,42 @@ class Power(BaseTool):
         return _result(outcome, {"action": args.action})
 
 
+# Küçük yerel model target'ı çoğu kez auto bırakır (2026-12-11 canlı: 7/7 auto). Kullanıcının
+# bu turdaki kendi cümlesi ("müziği duraklat", "videoyu durdur") hedefi açıkça söylüyorsa onu
+# kullan; ikisi birden ya da hiçbiri geçmiyorsa auto kalır (birden çok çalan varsa sorulur).
+_MUSIC_WORDS = re.compile(r"m[üu]zi[kğg]|[şs]ark[ıi]|par[çc]a|spotify|alb[üu]m|music|song|track",
+                          re.IGNORECASE)
+_VIDEO_WORDS = re.compile(r"video|youtube|dizi|film|yay[ıi]n|movie|episode", re.IGNORECASE)
+
+
+# Eylem de aynı nedenle kullanıcının cümlesinden düzeltilir: model "müziği devam ettir"e
+# next, "duraklat"a geçiş seçebiliyor. Cümle tek bir niyet söylüyorsa o kazanır.
+_MEDIA_INTENTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("pause", re.compile(r"duraklat|durdur|pause|stop", re.IGNORECASE)),
+    ("play", re.compile(r"ba[şs]lat|devam|oynat|resume|play(?!\w)", re.IGNORECASE)),
+    ("next", re.compile(r"sonraki|atla|next|skip", re.IGNORECASE)),
+    ("previous", re.compile(r"[öo]nceki|previous", re.IGNORECASE)),
+)
+
+
+def _media_action_from(text: str, chosen: str) -> str:
+    found = [action for action, pattern in _MEDIA_INTENTS if pattern.search(text)]
+    return found[0] if len(found) == 1 else chosen
+
+
+def _media_target_from(text: str) -> Literal["auto", "music", "video"]:
+    music, video = bool(_MUSIC_WORDS.search(text)), bool(_VIDEO_WORDS.search(text))
+    if music == video:
+        return "auto"
+    return "music" if music else "video"
+
+
 class MediaArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["play_pause", "next", "previous", "stop", "spotify_search"]
+    action: Literal["play_pause", "play", "pause", "next", "previous", "stop", "spotify_search"]
     query: str | None = Field(default=None, max_length=200)
+    target: Literal["auto", "music", "video"] = "auto"
 
     @model_validator(mode="after")
     def _query_matches_action(self) -> MediaArguments:
@@ -257,11 +289,14 @@ class MediaControl(BaseTool):
     label = "Medyayı denetle"
     done_label = "Medya komutu gönderildi"
     description = (
-        "Şu an çalan müziği (Spotify, tarayıcı vb.) medya tuşlarıyla oynatır/duraklatır "
-        "(play_pause), sonraki parçaya geçirir (next), önceki parçaya döndürür (previous) "
-        "ya da durdurur (stop). spotify_search, verilen query ile Spotify'da arama açar; "
-        "parçanın çalacağını garanti etmez. Kullanıcı bir sanatçı/şarkı adı verip çalmasını "
-        "isterse (\"spotify'dan tarkan çal\") spotify_search kullan, play_pause değil."
+        "Müziği ya da videoyu başlatır/devam ettirir (play), duraklatır (pause), ikisi arasında "
+        "geçer (play_pause), sonrakine geçirir (next), "
+        "öncekine döndürür (previous) ya da durdurur (stop). target: kullanıcı müzik/şarkı/"
+        "parça/Spotify derse music, video/YouTube/dizi derse video, belirtmezse auto (tek "
+        "çalan kaynak; birden çok çalıyorsa hangisi olduğunu sor). spotify_search, verilen "
+        "query ile Spotify'da arama açar; parçanın çalacağını garanti etmez. Kullanıcı bir "
+        "sanatçı/şarkı adı verip çalmasını isterse (\"spotify'dan tarkan çal\") "
+        "spotify_search kullan, play_pause değil."
     )
     args_model = MediaArguments
     risk = Risk.SIDE_EFFECT
@@ -275,5 +310,7 @@ class MediaControl(BaseTool):
             query = args.query or ""
             outcome = await run_blocking(service.spotify_search, query)
             return _result(outcome, {"action": args.action, "query": query})
-        outcome = await run_blocking(service.media_key, args.action)
-        return _result(outcome, {"action": args.action})
+        target = args.target if args.target != "auto" else _media_target_from(context.user_text)
+        action = _media_action_from(context.user_text, args.action)
+        outcome = await run_blocking(service.media_session, action, target)
+        return _result(outcome, {"action": action, "target": target})

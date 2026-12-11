@@ -133,7 +133,7 @@ _KEYWORDS: dict[str, str] = {
     r"yeniden başlat|uyut|kilitle|"
     r"bilgisayar\w* kapat|shutdown|restart|sleep|lock|pil(?!\w)|battery|cpu|ram(?!\w)|disk|"
     r"sistem|system|saat|zaman|tarih|time|date|pano|clipboard|mute|sessiz|"
-    r"müzik\w*|şarkı\w*|spotify|duraklat\w*|durdur\w*|sonraki|önceki|"
+    r"müzi[kğ]\w*|şarkı\w*|spotify|duraklat\w*|durdur\w*|sonraki|önceki|devam ettir\w*|"
     r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
     r"görüntü",
