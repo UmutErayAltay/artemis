@@ -87,7 +87,7 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
     }),
     "system_media": frozenset({
         "system_info", "current_time", "volume_set", "brightness_set", "power",
-        "voice_continuous", "read_clipboard", "write_clipboard",
+        "voice_continuous", "read_clipboard", "write_clipboard", "media_control",
     }),
     "screen_computer": frozenset({"computer_use", "screen_read"}),
     "code_agent": frozenset({
@@ -115,7 +115,9 @@ _KEYWORDS: dict[str, str] = {
     rf"director|document|desktop|downloads|rename|{_EXT}",
     "web": r"web|internet|google|http|www\.|(?:url|site)(?!\w)|siteye|siteyi|tarayıcı|browser|"
     r"youtube|ara(?:ştırma)? yap",
-    "apps_windows": r"(?:aç|açsana|kapat\w*|başlat\w*|open|close|launch|quit)(?!\w)|pencere|"
+    # "açar mısın", "açabilir misin", "açın": istek kipleri; "açıkla"/"açık" eşleşmez.
+    "apps_windows": r"(?:aç|açsana|kapat\w*|başlat\w*|open|close|launch|quit)(?!\w)|"
+    r"aç(?:ar|abil|ın|ıver|alım|ayım|mak|man|tır)\w*|pencere|"
     r"uygulama|program|window|app(?:lication)?s?(?!\w)|küçült|büyüt|öne getir|minimi|maximi",
     "reminders_calendar_mail": r"hatırlat|alarm|takvim|randevu|toplantı|etkinlik|e-?posta|"
     r"mail|posta|gelen kutusu|remind|calendar|meeting|event|appointment|inbox|email",
@@ -130,7 +132,9 @@ _KEYWORDS: dict[str, str] = {
     "system_media": r"(?:ses|sesi)(?!\w)|volume|parlaklık|parlak\w*|brightness|"
     r"yeniden başlat|uyut|kilitle|"
     r"bilgisayar\w* kapat|shutdown|restart|sleep|lock|pil(?!\w)|battery|cpu|ram(?!\w)|disk|"
-    r"sistem|system|saat|zaman|tarih|time|date|pano|clipboard|mute|sessiz",
+    r"sistem|system|saat|zaman|tarih|time|date|pano|clipboard|mute|sessiz|"
+    r"müzik\w*|şarkı\w*|spotify|duraklat\w*|durdur\w*|sonraki|önceki|"
+    r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
     r"görüntü",
     "code_agent": r"kod(?!\w)|kodu|kodla|code|codex|proje|project|ajan|agent|commit|repo|"
@@ -168,6 +172,26 @@ _DESTRUCTIVE_INTENT = re.compile(
     rf"iptal\w*|vazgeç\w*|cancel\w*|revert\w*|{_UNDO_INTENT})",
     re.IGNORECASE,
 )
+
+# Hedefsiz yıkıcı istek ("şu dosyayı sil", "bunu sil"): küçük model iki dosyadan birini seçip
+# siliyordu (ft29/ft30 belirsiz silme tanısı, 2026-12-09). Ad, uzantı veya ölçüt geçerse eşleşmez.
+_AMBIGUOUS_TARGET = re.compile(
+    r"^\s*(?:şu|bu|o)(?:nu|n?ları|\s+dosya\w*|\s+klasör\w*)?\s+"
+    r"(?:sil|kaldır|yok et|temizle|çöpe at)\w*\s*[.!?]*\s*$",
+    re.IGNORECASE,
+)
+AMBIGUOUS_TARGET_MESSAGE = (
+    "Hedef belirsiz: kullanıcı hangi dosyayı/öğeyi kastettiğini söylemedi, bu çağrı "
+    "çalıştırılmadı. Araç çağırma; hangisi olduğunu tek kısa soruyla sor."
+)
+
+
+def ambiguous_target(text: str) -> bool:
+    """Yıkıcı istek yalnız işaret sözcüğüyle mi ("şunu sil"), hedef adı vermeden mi."""
+    # Türkçe karaktersiz yazımı da yakalamak için kalıp ve metin birlikte sadeleştirilir.
+    folded = re.compile(_AMBIGUOUS_TARGET.pattern.translate(_FOLD), re.IGNORECASE)
+    return bool(_AMBIGUOUS_TARGET.search(text) or folded.search(text.translate(_FOLD)))
+
 
 MAX_NARROWED_TOOLS = 16
 ALWAYS_TOOLS = frozenset({"current_time"})
@@ -235,6 +259,8 @@ class LightState:
     hints: int = 0
     nudged: bool = False
     completion_checked: bool = False
+    # Hedefsiz silme isteği; geçmişte hedef geçiyorsa agent_loop kapatır.
+    ambiguous_target: bool = False
 
 
 def start_light(
@@ -245,7 +271,11 @@ def start_light(
     if not light_mode_on(model, settings.endpoints):
         return None
     groups = route_groups(text)
-    return LightState(groups=groups, names=names_for_groups(groups, text))
+    return LightState(
+        groups=groups,
+        names=names_for_groups(groups, text),
+        ambiguous_target=ambiguous_target(text),
+    )
 
 
 def need_more_tools_definition() -> ToolDefinition:
@@ -286,6 +316,8 @@ def intercept(light: LightState | None, call: ToolCall) -> tuple[ToolResult, str
             ToolResult(success=True, status="ok", message="Tüm araçlar artık kullanılabilir."),
             "light_mode_expand",
         )
+    if light.ambiguous_target and call.name in DESTRUCTIVE_TOOLS:
+        return ToolResult(message=AMBIGUOUS_TARGET_MESSAGE), "light_mode_ambiguous_target"
     if light.names is not None and call.name not in light.names:
         return (
             ToolResult(

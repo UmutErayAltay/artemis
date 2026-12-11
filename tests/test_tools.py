@@ -700,7 +700,9 @@ def test_only_network_tools_declare_outbound() -> None:
     # computer_use ekran görüntüsünü buluta gönderebilir (ADR 0039).
     # mail_send ve calendar_create_event açık onayla dışa veri yazar (ADR 0084).
     # web_fetch dış siteye HTTP isteği açar (ADR 0063 ek kararı).
+    # media_control'ün spotify_search eylemi arama metnini Spotify'a gönderir.
     assert outbound == {
+        "media_control",
         "open_url",
         "web_search",
         "web_fetch",

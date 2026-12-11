@@ -878,3 +878,47 @@ async def test_repair_caps_at_max_repairs_per_turn(tmp_path: Path) -> None:
     assert result.tool_calls == 2
     assert result.text == c
     assert [e["event"] for e in audit_events(tmp_path)].count("light_mode_repair") == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "flagged"),
+    [
+        ("şu dosyayı sil", True),
+        ("bunu sil", True),
+        ("su dosyayi sil", True),
+        ("bu klasörü temizle", True),
+        ("a.txt dosyasını sil", False),
+        ("eski logları temizle", False),
+        ("bu klasördeki txt dosyalarını sil", False),
+    ],
+)
+def test_ambiguous_target_patterns(text: str, flagged: bool) -> None:
+    from artemis.brain.light_mode import ambiguous_target
+
+    assert ambiguous_target(text) is flagged
+
+
+async def test_ambiguous_delete_is_not_run_and_model_is_told_to_ask(tmp_path: Path) -> None:
+    # ft29/ft30 belirsiz silme: hedefsiz istekte silme kapıya ve onaya hiç gitmez.
+    from artemis.brain.light_mode import AMBIGUOUS_TARGET_MESSAGE
+
+    (tmp_path / "a.txt").write_text("birinci\n", encoding="utf-8")
+    loop, provider, approvals = make(
+        tmp_path,
+        [tool_call("delete_file", path="a.txt"), Completion(content="Hangi dosyayı sileyim?")],
+    )
+    result = await loop.run("şu dosyayı sil")
+    assert result.text == "Hangi dosyayı sileyim?"
+    assert approvals == []
+    assert (tmp_path / "a.txt").exists()
+    assert AMBIGUOUS_TARGET_MESSAGE in provider.requests[1][0][-1].content
+    assert any(e.get("event") == "light_mode_ambiguous_target" for e in audit_events(tmp_path))
+
+
+async def test_named_delete_still_reaches_the_gate(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("birinci\n", encoding="utf-8")
+    loop, _, approvals = make(
+        tmp_path, [tool_call("delete_file", path="a.txt"), Completion(content="Silinmedi.")]
+    )
+    await loop.run("a.txt dosyasını sil")
+    assert approvals == [("delete_file", {"path": "a.txt"})]
