@@ -436,7 +436,8 @@ _ACTION_CLAIM = re.compile(
     r"\b(?:başlat(?:tım|ıldı|ıyorum)|başladı|başlıyorum|aç(?:tım|ıldı)|açıyorum|"
     r"gönder(?:dim|ildi|iyorum)|kapat(?:tım|ıldı|ıyorum)|sil(?:dim|indi)|"
     r"oluştur(?:dum|uldu)|kur(?:dum|uldu)|ayarla(?:dım|ndı)|taşı(?:dım|ndı)|"
-    r"çalıştır(?:dım|ıldı|ıyorum))\b",
+    r"çalıştır(?:dım|ıldı|ıyorum)|ettir(?:dim|ildi|iyorum)|duraklat(?:tım|ıldı|ıyorum)|"
+    r"durdur(?:dum|uldu|uyorum))\b",
     re.IGNORECASE,
 )
 ACTION_CLAIM_CHECK_MESSAGE = (

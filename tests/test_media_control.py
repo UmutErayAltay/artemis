@@ -39,6 +39,10 @@ class FakeService:
         self.calls.append(("media", action))
         return self.outcome
 
+    def media_session(self, action: str, target: str) -> SystemOutcome:
+        self.calls.append(("session", action, target))
+        return self.outcome
+
     def spotify_search(self, query: str) -> SystemOutcome:
         self.calls.append(("spotify_search", query))
         return self.outcome
@@ -174,7 +178,17 @@ async def test_media_control_sent_is_not_success(tmp_path: Path) -> None:
     assert result.success is False
     assert result.status == "sent"
     assert result.message == outcome.message
-    assert service.calls == [("media", "next")]
+    assert service.calls == [("session", "next", "auto")]
+
+
+async def test_media_control_passes_target(tmp_path: Path) -> None:
+    service = FakeService(SystemOutcome("ok", "Spotify: duraklatıldı."))
+    gate, context = env(tmp_path, service)
+    result = await gate.dispatch(
+        call("media_control", action="play_pause", target="music"), context, TurnState(), never
+    )
+    assert result.success is True
+    assert service.calls == [("session", "play_pause", "music")]
 
 
 async def test_media_control_spotify_search_dispatches(tmp_path: Path) -> None:
@@ -199,5 +213,185 @@ def test_media_requests_route_to_system_media(text: str) -> None:
     assert "system_media" in route_groups(text)
 
 
+@pytest.mark.parametrize("text", ["müziği devam ettir", "videoyu devam ettir", "muzigi duraklat"])
+def test_more_media_requests_route_to_system_media(text: str) -> None:
+    assert "system_media" in route_groups(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "target"),
+    [
+        ("müziği duraklat", "music"),
+        ("şarkıyı geç", "music"),
+        ("sarkiyi gec", "music"),
+        ("Spotify'ı durdur", "music"),
+        ("videoyu durdur", "video"),
+        ("YouTube'u duraklat", "video"),
+        ("diziyi devam ettir", "video"),
+        ("duraklat", "auto"),
+        ("müzik videosunu durdur", "auto"),
+    ],
+)
+async def test_media_target_comes_from_user_text_when_model_leaves_auto(
+    tmp_path: Path, text: str, target: str
+) -> None:
+    service = FakeService(SystemOutcome("ok", "Tamam."))
+    gate, context = env(tmp_path, service)
+    context.user_text = text
+    await gate.dispatch(call("media_control", action="next"), context, TurnState(), never)
+    assert service.calls[0][2] == target
+
+
+async def test_explicit_model_target_wins_over_user_text(tmp_path: Path) -> None:
+    service = FakeService(SystemOutcome("ok", "Tamam."))
+    gate, context = env(tmp_path, service)
+    context.user_text = "müziği duraklat"
+    await gate.dispatch(
+        call("media_control", action="play_pause", target="video"), context, TurnState(), never
+    )
+    assert service.calls == [("session", "pause", "video")]
+
+
+@pytest.mark.parametrize(
+    ("text", "chosen", "expected"),
+    [
+        ("müziği duraklat", "play_pause", "pause"),
+        ("şarkıyı durdur", "stop", "pause"),
+        ("şarkıyı başlat", "play_pause", "play"),
+        ("müziği devam ettir", "next", "play"),
+        ("sonraki şarkıya geç", "play_pause", "next"),
+        ("önceki şarkı", "next", "previous"),
+        ("müziği durdur ve sonrakine geç", "next", "next"),  # iki niyet: modelinki kalır
+        ("bir şey yap", "play_pause", "play_pause"),
+    ],
+)
+async def test_media_action_comes_from_user_text(
+    tmp_path: Path, text: str, chosen: str, expected: str
+) -> None:
+    service = FakeService(SystemOutcome("ok", "Tamam."))
+    gate, context = env(tmp_path, service)
+    context.user_text = text
+    await gate.dispatch(call("media_control", action=chosen), context, TurnState(), never)
+    assert service.calls[0][1] == expected
+
+
+async def test_spotify_search_is_not_rewritten_by_intent(tmp_path: Path) -> None:
+    service = FakeService(SystemOutcome("sent", "Arama açıldı."))
+    gate, context = env(tmp_path, service)
+    context.user_text = "spotify'dan tarkan başlat"
+    await gate.dispatch(
+        call("media_control", action="spotify_search", query="tarkan"), context, TurnState(), never
+    )
+    assert service.calls == [("spotify_search", "tarkan")]
+
+
+@pytest.mark.parametrize(("action", "after", "message"), [
+    ("pause", "Paused", "Spotify duraklatıldı."),
+    ("play", "Playing", "Spotify devam ettirildi, şu an çalıyor."),
+])
+def test_media_session_explicit_play_pause(action: str, after: str, message: str) -> None:
+    runner = FakeRunner(0, _payload(after=after))
+    outcome = SystemControl(platform="win32", runner=runner).media_session(action, "music")
+    assert outcome.status == "ok" and outcome.message == message
+    assert runner.calls[0][1]["ARTEMIS_MEDIA_ACTION"] == action
+
+
+def test_media_session_play_falls_back_to_play_pause_key() -> None:
+    sent: list[int] = []
+    control = SystemControl(platform="win32", runner=FakeRunner(4), key_sender=sent.append)
+    assert control.media_session("pause", "auto").status == "sent"
+    assert sent == [0xB3]
+
+
 def test_calistir_does_not_route_to_system_media() -> None:
     assert "system_media" not in route_groups("testleri çalıştır")
+
+
+class FakeRunner:
+    """PowerShell yerine geçer: çıkış kodu ve stdout verir, ortamı kaydeder."""
+
+    def __init__(self, returncode: int, stdout: str = "") -> None:
+        self.returncode, self.stdout = returncode, stdout
+        self.calls: list[tuple[list[str], dict[str, str]]] = []
+
+    def __call__(self, command: list[str], **kwargs: Any) -> Any:
+        import subprocess
+
+        self.calls.append((command, kwargs["env"]))
+        return subprocess.CompletedProcess(command, self.returncode, self.stdout, "")
+
+
+def _payload(**values: object) -> str:
+    import json
+
+    base: dict[str, object] = {
+        "app": "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify",
+        "before": "Playing",
+        "after": "Paused",
+        "accepted": True,
+        "changed": True,
+    }
+    return json.dumps({**base, **values})
+
+
+def test_media_session_verified_change_is_ok_and_values_go_to_env() -> None:
+    runner = FakeRunner(0, _payload())
+    outcome = SystemControl(platform="win32", runner=runner).media_session("play_pause", "music")
+    assert outcome.status == "ok"
+    assert outcome.message == "Spotify duraklatıldı."
+    command, child_env = runner.calls[0]
+    assert child_env["ARTEMIS_MEDIA_ACTION"] == "play_pause"
+    assert child_env["ARTEMIS_MEDIA_TARGET"] == "music"
+    assert "music" not in " ".join(command)
+
+
+def test_media_session_unverified_is_sent_not_ok() -> None:
+    runner = FakeRunner(0, _payload(app="Brave", changed=False, after="Playing"))
+    outcome = SystemControl(platform="win32", runner=runner).media_session("next", "video")
+    assert outcome.status == "sent"
+    assert outcome.message.startswith("Brave:") and "doğrulanamadı" in outcome.message
+
+
+def test_media_session_rejected_command_is_error() -> None:
+    runner = FakeRunner(0, _payload(accepted=False, changed=False))
+    outcome = SystemControl(platform="win32", runner=runner).media_session("next", "music")
+    assert outcome.status == "error"
+
+
+def test_media_session_ambiguous_auto_does_nothing_and_names_apps() -> None:
+    runner = FakeRunner(9, '{"apps":["Brave","SpotifyAB.SpotifyMusic_x!Spotify"]}')
+    sent: list[int] = []
+    control = SystemControl(platform="win32", runner=runner, key_sender=sent.append)
+    outcome = control.media_session("play_pause", "auto")
+    assert outcome.status == "error"
+    assert "Brave, Spotify" in outcome.message and "sor" in outcome.message
+    assert sent == []  # belirsizlikte medya tuşuna da düşülmez
+
+
+def test_media_session_no_session_is_error() -> None:
+    outcome = SystemControl(platform="win32", runner=FakeRunner(5)).media_session(
+        "next", "video"
+    )
+    assert outcome.status == "error" and "video" in outcome.message
+
+
+def test_media_session_api_failure_falls_back_to_key_only_for_auto() -> None:
+    sent: list[int] = []
+    control = SystemControl(platform="win32", runner=FakeRunner(4), key_sender=sent.append)
+    assert control.media_session("next", "auto").status == "sent"
+    assert sent == [0xB0]
+    # Hedefli komutta tuş yanlış oturuma gidebilir: geri düşülmez.
+    assert control.media_session("next", "music").status == "error"
+    assert sent == [0xB0]
+
+
+def test_media_session_rejects_bad_input_and_non_windows() -> None:
+    runner = FakeRunner(0, _payload())
+    control = SystemControl(platform="win32", runner=runner)
+    with pytest.raises(ValueError):
+        control.media_session("shuffle", "auto")
+    with pytest.raises(ValueError):
+        control.media_session("next", "podcast")
+    assert runner.calls == []
+    off = SystemControl(platform="linux", runner=runner).media_session("next", "auto")
+    assert off.status == "unavailable" and runner.calls == []

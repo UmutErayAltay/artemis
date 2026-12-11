@@ -22,6 +22,9 @@ from tests.test_memory_hint import _loop
         ("Notepad'i açtım.", "notepad aç", ["open_application"], False),
         ("Evet, araştırma az önce başladı.", "araştırma başladı mı?", [], False),
         ("Uygulama açılamadı.", "notepad aç", [], False),
+        ("Müziği devam ettiriyorum.", "müziği devam ettir", [], True),
+        ("Müziği duraklattım.", "müziği duraklat", [], True),
+        ("Müziği duraklatamadım.", "müziği duraklat", [], False),
         ("Henüz başlatmadım; konuyu netleştirelim.", "araştır", [], False),
         ("Merhaba, nasıl yardımcı olabilirim?", "merhaba", [], False),
     ],
@@ -74,9 +77,12 @@ async def test_sent_tool_does_not_get_undone_note(tmp_path: Path) -> None:
         [Completion(tool_calls=[call]), Completion(content="Sonraki parça komutunu gönderdim.")],
     )
     keys: list[int] = []
+    def no_powershell(*_: object, **__: object) -> object:
+        raise OSError("testte PowerShell yok")  # oturum API'si yok: medya tuşuna düşer
+
     loop.context.services["system_control"] = SystemControl(
-        platform="win32", key_sender=keys.append
+        platform="win32", key_sender=keys.append, runner=no_powershell
     )
-    result = await loop.run("sonraki şarkıya geç")
+    result = await loop.run("sonrakine geç")  # hedef sözcüğü yok: auto, tuşa düşer
     assert keys == [0xB0]
     assert result.text == "Sonraki parça komutunu gönderdim." and len(provider.requests) == 2

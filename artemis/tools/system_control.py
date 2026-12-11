@@ -59,7 +59,102 @@ _MEDIA_LABELS: dict[str, str] = {
     "previous": "Önceki parça",
     "stop": "Durdurma",
 }
+# Oturum API'sinde ayrıca kesin oynat/duraklat var: "duraklat" zaten duraklamış müziği
+# başlatmasın (tek tuş geçişi bunu yapıyordu, 2026-12-11 canlı test). Tuşa düşülürse
+# play_pause tuşu kullanılır.
+_SESSION_ACTIONS: dict[str, str] = {
+    **{action: action for action in _MEDIA_KEYS},
+    "play": "play_pause",
+    "pause": "play_pause",
+}
+_MEDIA_LABELS_SESSION: dict[str, str] = {"play": "Oynatma", "pause": "Duraklatma"}
 _SPOTIFY_QUERY_LIMIT = 200
+MediaTarget = Literal["auto", "music", "video"]
+_MEDIA_TARGETS = get_args(MediaTarget)
+_MEDIA_STATUS_LABELS: dict[str, str] = {
+    "Playing": "çalıyor",
+    "Paused": "duraklatıldı",
+    "Stopped": "durduruldu",
+}
+
+# Windows medya oturumları (GSMTC): tuş taklidi yerine hedef oturuma doğrudan komut verilir.
+# Medya tuşu Windows'un o an seçtiği oturuma gider; tarayıcıda video oynarken "müziği
+# duraklat" videoyu durdurur (2026-12-11 canlı test). Hedef: music (Spotify vb.), video
+# (tarayıcı ve diğerleri), auto (tek çalan oturum; birden çok çalıyorsa çıkış 9, hiçbir şey
+# yapılmaz). Parça/video başlığı dış içeriktir: yalnız değişti mi diye betik içinde
+# karşılaştırılır, çıktıya girmez. Çıkış kodları: 2 geçersiz girdi, 5 uygun oturum yok,
+# 9 belirsiz hedef, 4 beklenmeyen hata.
+MEDIA_SESSION_SCRIPT = r'''$ErrorActionPreference = 'Stop'
+try {
+  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  $action = $env:ARTEMIS_MEDIA_ACTION
+  $target = $env:ARTEMIS_MEDIA_TARGET
+  if ($action -notin @('play_pause','play','pause','next','previous','stop')) { exit 2 }
+  if ($target -notin @('auto','music','video')) { exit 2 }
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
+    $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+  function Wait-Op($op, [type]$t) {
+    $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op))
+    [void]$task.Wait(5000); $task.Result
+  }
+  $ns = 'Windows.Media.Control.GlobalSystemMediaTransportControls'
+  $suffix = ', Windows.Media.Control, ContentType=WindowsRuntime'
+  $mgrType = [type]($ns + 'SessionManager' + $suffix)
+  $propsType = [type]($ns + 'SessionMediaProperties' + $suffix)
+  $manager = Wait-Op ($mgrType::RequestAsync()) $mgrType
+  $musicPattern = 'spotify|music|deezer|tidal|itunes|winamp|foobar|musicbee'
+  $sessions = @($manager.GetSessions())
+  function Is-Music($s) { $s.SourceAppUserModelId -match $musicPattern }
+  function Is-Playing($s) { "$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing' }
+  $chosen = $null
+  if ($target -eq 'auto') {
+    $playing = @($sessions | Where-Object { Is-Playing $_ })
+    if ($playing.Count -gt 1) {
+      $apps = @($playing | ForEach-Object { $_.SourceAppUserModelId })
+      Write-Output ([ordered]@{ apps = $apps } | ConvertTo-Json -Compress)
+      exit 9
+    }
+    if ($playing.Count -eq 1) { $chosen = $playing[0] }
+    else { $chosen = $manager.GetCurrentSession() }
+  } else {
+    $wantMusic = ($target -eq 'music')
+    $pool = @($sessions | Where-Object { (Is-Music $_) -eq $wantMusic })
+    $chosen = @($pool | Where-Object { Is-Playing $_ }) + $pool | Select-Object -First 1
+  }
+  if ($null -eq $chosen) { exit 5 }
+  function Get-Title($s) {
+    try { (Wait-Op ($s.TryGetMediaPropertiesAsync()) $propsType).Title } catch { '' }
+  }
+  $before = "$($chosen.GetPlaybackInfo().PlaybackStatus)"
+  $titleBefore = Get-Title $chosen
+  switch ($action) {
+    'play_pause' { $op = $chosen.TryTogglePlayPauseAsync() }
+    'play' { $op = $chosen.TryPlayAsync() }
+    'pause' { $op = $chosen.TryPauseAsync() }
+    'next' { $op = $chosen.TrySkipNextAsync() }
+    'previous' { $op = $chosen.TrySkipPreviousAsync() }
+    'stop' { $op = $chosen.TryStopAsync() }
+  }
+  $accepted = [bool](Wait-Op $op ([bool]))
+  $after = $before; $changed = $false
+  for ($i = 0; $i -lt 15 -and $accepted -and -not $changed; $i++) {
+    Start-Sleep -Milliseconds 150
+    $after = "$($chosen.GetPlaybackInfo().PlaybackStatus)"
+    if ($action -eq 'play_pause') { $changed = ($after -ne $before) }
+    elseif ($action -in @('stop','pause')) { $changed = ($after -ne 'Playing') }
+    elseif ($action -eq 'play') { $changed = ($after -eq 'Playing') }
+    else { $changed = ((Get-Title $chosen) -ne $titleBefore) }
+  }
+  $payload = [ordered]@{
+    app = $chosen.SourceAppUserModelId; before = $before; after = $after
+    accepted = $accepted; changed = $changed
+  }
+  Write-Output ($payload | ConvertTo-Json -Compress)
+} catch { exit 4 }
+exit 0
+'''
 
 # Neden: /c metni kullanıcıya Windows'un kapanma penceresinde gösterilir. Sabit bir şablondur,
 # yalnız doğrulanmış tamsayı gecikme girer; böylece argv'ye serbest metin sızamaz.
@@ -660,6 +755,13 @@ def _send_media_key(vk: int) -> None:
     user32.keybd_event(vk, 0, 0x0002, 0)
 
 
+def _media_app_name(app_id: object) -> str:
+    """AUMID'den ("SpotifyAB.SpotifyMusic_x!Spotify", "Brave") kısa uygulama adı."""
+    raw = app_id if isinstance(app_id, str) else ""
+    name = raw.rsplit("!", 1)[-1].removesuffix(".exe")
+    return _clean_line(name, 40) or "medya uygulaması"
+
+
 def _open_uri(uri: str) -> None:
     # Neden: os.startfile yalnız Windows'ta vardır; erişim çağrı anına bırakılır.
     import os
@@ -899,6 +1001,57 @@ class SystemControl:
         return SystemOutcome(
             "sent",
             f"{label} için komut gönderildi; çalarda etkisi doğrulanamadı.",
+        )
+
+    def media_session(self, action: str, target: str = "auto") -> SystemOutcome:
+        """Medya komutunu hedef oturuma verir; etkisi geri okunarak doğrulanır."""
+        if action not in _SESSION_ACTIONS:
+            raise ValueError(f"Geçersiz medya işlemi: {action!r}")
+        if target not in _MEDIA_TARGETS:
+            raise ValueError(f"Geçersiz medya hedefi: {target!r}")
+        if not self._available():
+            return self._unavailable()
+        env = {"ARTEMIS_MEDIA_ACTION": action, "ARTEMIS_MEDIA_TARGET": target}
+        completed = self._run_script(MEDIA_SESSION_SCRIPT, env, "Medya komutu")
+        if isinstance(completed, SystemOutcome) or completed.returncode == 4:
+            # Oturum API'si çalışmadıysa hedefsiz komutta eski yol: medya tuşu.
+            return self.media_key(_SESSION_ACTIONS[action]) if target == "auto" else SystemOutcome(
+                "error", "Medya oturumlarına erişilemedi."
+            )
+        payload = _parse_payload(completed.stdout or "")
+        if completed.returncode == 9:
+            apps = payload.get("apps") if payload else None
+            names = sorted({_media_app_name(app) for app in apps}) if isinstance(apps, list) else []
+            joined = ", ".join(names) or "birden çok uygulama"
+            return SystemOutcome(
+                "error",
+                f"Aynı anda birden çok kaynak çalıyor ({joined}); komut gönderilmedi. "
+                "Müziği mi videoyu mu kastettiğini sor.",
+            )
+        if completed.returncode == 5:
+            kind = {"music": "müzik", "video": "video"}.get(target, "medya")
+            return SystemOutcome("error", f"Açık bir {kind} oturumu bulunamadı.")
+        if completed.returncode != 0 or payload is None:
+            return SystemOutcome(
+                "error", f"Medya komutu başarısız (çıkış kodu {completed.returncode})."
+            )
+        app = _media_app_name(payload.get("app"))
+        label = _MEDIA_LABELS_SESSION.get(action) or _MEDIA_LABELS[action]
+        if payload.get("accepted") is not True:
+            return SystemOutcome("error", f"{app} {label.lower()} komutunu kabul etmedi.")
+        after = _MEDIA_STATUS_LABELS.get(str(payload.get("after")), "durumu bilinmiyor")
+        if payload.get("changed") is True:
+            # play_pause tek tuştur: "duraklatma yapıldı" yazılırsa model devam ettirince de
+            # "duraklattım" diyor (canlı test). Yalnız sonuç durumu söylenir.
+            if action in ("play_pause", "play", "pause"):
+                result = {
+                    "Playing": "devam ettirildi, şu an çalıyor",
+                    "Paused": "duraklatıldı",
+                }.get(str(payload.get("after")), f"durumu değişti, şu an {after}")
+                return SystemOutcome("ok", f"{app} {result}.")
+            return SystemOutcome("ok", f"{app}: {label.lower()} yapıldı, şu an {after}.")
+        return SystemOutcome(
+            "sent", f"{app}: {label.lower()} komutu gönderildi; etkisi doğrulanamadı ({after})."
         )
 
     def spotify_search(self, query: str) -> SystemOutcome:

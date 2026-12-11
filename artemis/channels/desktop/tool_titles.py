@@ -145,6 +145,7 @@ _ARGS: dict[str, str] = {
     "state": "Durum",
     "steps": "Adımlar",
     "subject": "Konu",
+    "target": "Hedef",
     "task": "Görev",
     "text": "Metin",
     "title": "Başlık",
