@@ -23,6 +23,7 @@ from contextlib import closing, suppress
 from pathlib import Path
 from typing import Any
 
+from artemis.brain import prompts_en
 from artemis.brain.agent_loop import AgentLoop
 from artemis.brain.errors import ProviderError
 from artemis.brain.models import Message
@@ -123,7 +124,10 @@ class ResearchJobs:
             db.execute(
                 "UPDATE research_jobs SET status='uncertain', finished=?, summary=? "
                 "WHERE status IN ('running','cancelling')",
-                (time.time(), "Önceki süreç kesildi; sonuç doğrulanamadı, yeniden başlatılmadı."),
+                (
+                    time.time(),
+                    t("Önceki süreç kesildi; sonuç doğrulanamadı, yeniden başlatılmadı."),
+                ),
             )
 
     def _connect(self) -> sqlite3.Connection:
@@ -170,7 +174,9 @@ class ResearchJobs:
                     "SELECT COUNT(*) FROM research_jobs WHERE status IN ('running','cancelling')"
                 ).fetchone()[0]
             if running:
-                raise ResearchError("Zaten çalışan bir araştırma var; bitmesini bekleyin.")
+                raise ResearchError(
+                    t("Zaten çalışan bir araştırma var; bitmesini bekleyin.")
+                )
             job_id = uuid.uuid4().hex[:12]
             with closing(self._connect()) as db, db:
                 db.execute(
@@ -248,7 +254,9 @@ class ResearchJobs:
                 self._update(
                     job_id,
                     status="error",
-                    summary=f"Araştırma beklenmeyen hatayla bitti ({type(error).__name__}).",
+                    summary=t("Araştırma beklenmeyen hatayla bitti ({error}).").format(
+                        error=type(error).__name__
+                    ),
                     finished=time.time(),
                 )
             self._notify(topic, "error")
@@ -321,7 +329,7 @@ class ResearchJobs:
 
         async def search(query: str) -> list[dict[str, str]]:
             if left[0] <= 0:
-                raise ValueError("Arama sayacı bitti; yeni arama yapılmaz.")
+                raise ValueError(t("Arama sayacı bitti; yeni arama yapılmaz."))
             left[0] -= 1
             self.audit.emit("research_search", job_id=job_id, remaining=left[0])
             results = await inner(query)
@@ -367,47 +375,60 @@ class ResearchJobs:
                 self.audit.emit("research_denied", job_id=job_id, tool=name)
             return allowed
 
+        english = prompts_en.is_english()
         agent = AgentLoop(
             self.provider,
             SafetyGate(self.registry),
             context,
             approve,
-            system_prompt=SYSTEM_PROMPT.format(n=limit, f=fetch_limit),
+            system_prompt=(
+                prompts_en.RESEARCH_SYSTEM_PROMPT if english else SYSTEM_PROMPT
+            ).format(n=limit, f=fetch_limit),
         )
         try:
             result = await asyncio.wait_for(
-                agent.run(f"Araştırma konusu: {topic}"),
+                agent.run(
+                    f"Research topic: {topic}" if english else f"Araştırma konusu: {topic}"
+                ),
                 timeout=context.settings.max_seconds + OUTER_GRACE_SECONDS,
             )
         except TimeoutError:
             # Dış zaman aşımında iş parçacığındaki araç çağrıları da durdurulsun.
             context.cancelled.set()
-            return "timeout", "Süre sınırı doldu; rapor yazılmadı."
+            return "timeout", t("Süre sınırı doldu; rapor yazılmadı.")
         if result.stop_reason == "cancelled":
-            return "cancelled", "Araştırma iptal edildi; rapor yazılmadı."
+            return "cancelled", t("Araştırma iptal edildi; rapor yazılmadı.")
         if result.stop_reason == "timeout":
-            return "timeout", "Süre sınırı doldu; rapor yazılmadı."
+            return "timeout", t("Süre sınırı doldu; rapor yazılmadı.")
         if result.stop_reason == "budget":
-            return "error", "Günlük maliyet tavanı nedeniyle araştırma yarıda kaldı."
+            return "error", t("Günlük maliyet tavanı nedeniyle araştırma yarıda kaldı.")
         text = result.text
         if result.stop_reason in RECOVERABLE_STOPS and collected:
             self.audit.emit("research_synthesis", job_id=job_id, reason=result.stop_reason)
             text = await self._synthesize(topic, collected, fetch_max_chars)
             if not text:
-                return "error", f"Araştırma tamamlanamadı ({result.stop_reason})."
+                return "error", t("Araştırma tamamlanamadı ({reason}).").format(
+                    reason=result.stop_reason
+                )
         elif result.stop_reason != "completed" or not text.strip():
-            return "error", f"Araştırma tamamlanamadı ({result.stop_reason})."
+            return "error", t("Araştırma tamamlanamadı ({reason}).").format(
+                reason=result.stop_reason
+            )
         try:
             self._write_report(job_id, topic, text, sources)
         except OSError as error:
-            return "error", f"Rapor dosyası yazılamadı ({type(error).__name__})."
+            return "error", t("Rapor dosyası yazılamadı ({error}).").format(
+                error=type(error).__name__
+            )
         fetches_used = fetch_limit - left_fetches[0]
         if fetches_used > 0:
             return (
                 "done",
-                f"Rapor hazır; {len(sources)} kaynak adresi, {fetches_used} sayfa okundu.",
+                t("Rapor hazır; {n} kaynak adresi, {f} sayfa okundu.").format(
+                    n=len(sources), f=fetches_used
+                ),
             )
-        return "done", f"Rapor hazır; {len(sources)} kaynak adresi."
+        return "done", t("Rapor hazır; {n} kaynak adresi.").format(n=len(sources))
 
     async def _synthesize(self, topic: str, collected: list[str], fetch_max_chars: int) -> str:
         """Döngü erken durunca toplanan arama/sayfa verisinden araçsız tek çağrıyla rapor yazar."""
@@ -417,9 +438,20 @@ class ResearchJobs:
             else LARGE_CONTEXT_SYNTH_CHARS
         )
         material = "\n".join(collected)[:limit]
+        english = prompts_en.is_english()
         messages = [
-            Message(role="system", content=SYNTH_PROMPT),
-            Message(role="user", content=f"Araştırma konusu: {topic}\n\nVERİ:\n{material}"),
+            Message(
+                role="system",
+                content=prompts_en.RESEARCH_SYNTH_PROMPT if english else SYNTH_PROMPT,
+            ),
+            Message(
+                role="user",
+                content=(
+                    f"Research topic: {topic}\n\nDATA:\n{material}"
+                    if english
+                    else f"Araştırma konusu: {topic}\n\nVERİ:\n{material}"
+                ),
+            ),
         ]
         try:
             completion = await self.provider.complete(messages, [], timeout=SYNTH_TIMEOUT_SECONDS)
@@ -430,13 +462,26 @@ class ResearchJobs:
 
     def _write_report(self, job_id: str, topic: str, text: str, sources: list[str]) -> None:
         """Önce geçici dosya, sonra `os.replace`: yarım rapor asla görünmez."""
-        listing = "\n".join(f"- {url}" for url in sources) or "- (kaynak adresi toplanmadı)"
+        english = prompts_en.is_english()
+        listing = "\n".join(f"- {url}" for url in sources) or (
+            "- (no source addresses collected)"
+            if english
+            else "- (kaynak adresi toplanmadı)"
+        )
         title = " ".join(topic.split())
         stripped = text.strip()
         if stripped.startswith("# "):
-            body = f"{stripped}\n\n## Kaynaklar\n{listing}\n"
+            body = (
+                f"{stripped}\n\n## Sources\n{listing}\n"
+                if english
+                else f"{stripped}\n\n## Kaynaklar\n{listing}\n"
+            )
         else:
-            body = f"# Araştırma: {title}\n\n{stripped}\n\n## Kaynaklar\n{listing}\n"
+            body = (
+                f"# Research: {title}\n\n{stripped}\n\n## Sources\n{listing}\n"
+                if english
+                else f"# Araştırma: {title}\n\n{stripped}\n\n## Kaynaklar\n{listing}\n"
+            )
         self.report_dir.mkdir(parents=True, exist_ok=True)
         target = self.report_path(job_id)
         temporary = target.with_suffix(".tmp")
@@ -445,9 +490,13 @@ class ResearchJobs:
 
     def _notify(self, topic: str, status: str) -> None:
         """LLM'siz sabit metin; toast hatası işi bozmaz."""
-        label = "Araştırma bitti" if status == "done" else "Araştırma bitmedi"
+        label = t("Araştırma bitti") if status == "done" else t("Araştırma bitmedi")
         title = f"{label}: {' '.join(topic.split())}"[:TOAST_TITLE_LIMIT]
-        body = "Raporu sohbetten isteyin." if status == "done" else f"Durum: {status}."
+        body = (
+            t("Raporu sohbetten isteyin.")
+            if status == "done"
+            else t("Durum: {status}.").format(status=status)
+        )
         toast = self.services.get("toast", show_toast)
         try:
             outcome = toast(title, body[:TOAST_BODY_LIMIT])

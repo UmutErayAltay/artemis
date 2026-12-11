@@ -1,0 +1,17 @@
+{
+  "Araştırma bitti": "Research finished",
+  "Araştırma bitmedi": "Research did not finish",
+  "Raporu sohbetten isteyin.": "Ask for the report in chat.",
+  "Durum: {status}.": "Status: {status}.",
+  "Rapor hazır; {n} kaynak adresi.": "Report ready; {n} source addresses.",
+  "Rapor hazır; {n} kaynak adresi, {f} sayfa okundu.": "Report ready; {n} source addresses, {f} pages read.",
+  "Araştırma iptal edildi; rapor yazılmadı.": "Research cancelled; no report written.",
+  "Süre sınırı doldu; rapor yazılmadı.": "Time limit reached; no report written.",
+  "Günlük maliyet tavanı nedeniyle araştırma yarıda kaldı.": "Research stopped due to the daily cost limit.",
+  "Araştırma tamamlanamadı ({reason}).": "Research could not be completed ({reason}).",
+  "Rapor dosyası yazılamadı ({error}).": "The report file could not be written ({error}).",
+  "Araştırma beklenmeyen hatayla bitti ({error}).": "Research ended with an unexpected error ({error}).",
+  "Önceki süreç kesildi; sonuç doğrulanamadı, yeniden başlatılmadı.": "The previous process was interrupted; the result could not be verified and it was not restarted.",
+  "Zaten çalışan bir araştırma var; bitmesini bekleyin.": "A research job is already running; wait for it to finish.",
+  "Arama sayacı bitti; yeni arama yapılmaz.": "The search limit is reached; no new search will be made."
+}
