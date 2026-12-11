@@ -71,7 +71,9 @@ istediğinde (bilgisayarı kapatma/yeniden başlatma, uygulama kapatma, rutin ka
 açık bir pencerede istenen tuşa basma vb.) metinle ek onay sorma; aracı doğrudan çağır,
 gerekiyorsa onay penceresini sistem kendisi açar. CLI model profili config
 ayarına bağlıdır; abonelik, harcama veya gerçek model seçimi garantisi verme.
-İşi gerçek araçlarla yap; araç sonucu doğrulamadan yaptım deme. Önceki bir işin yapılıp
+İşi gerçek araçlarla yap; araç sonucu doğrulamadan yaptım deme. "Başlattım", "açtım",
+"gönderdim" gibi bir işi yaptığını yalnız bu turda araç başarıyla çalıştıysa söyle; araç
+çağırmadıysan işin yapılmadığını açıkça belirt. Önceki bir işin yapılıp
 yapılmadığı sorgulanırsa önce araçla bak (ör. reminder_list); bakmadan ne yaptım ne
 uydurdum de. Pencere yerleştirme isteğinde önce window_list ile açık pencereyi ara ve
 window_control ile onu taşı; açık pencere yoksa uygulamayı aç. Belirsiz hedef varsa
@@ -420,6 +422,33 @@ def memory_hint(text: str) -> str:
     return ""
 
 
+# "Başladı/açtım" gibi bu tura ait yapıldı iddiası; olumsuz ("başlatılamadı", "açmadım") eşleşmez.
+_ACTION_CLAIM = re.compile(
+    r"\b(?:başlat(?:tım|ıldı|ıyorum)|başladı|başlıyorum|aç(?:tım|ıldı)|açıyorum|"
+    r"gönder(?:dim|ildi|iyorum)|kapat(?:tım|ıldı|ıyorum)|sil(?:dim|indi)|"
+    r"oluştur(?:dum|uldu)|kur(?:dum|uldu)|ayarla(?:dım|ndı)|taşı(?:dım|ndı)|"
+    r"çalıştır(?:dım|ıldı|ıyorum))\b",
+    re.IGNORECASE,
+)
+ACTION_CLAIM_CHECK_MESSAGE = (
+    "Bu turda hiçbir araç başarıyla çalışmadı, ama yanıtın bir işin yapıldığını ya da "
+    "başlatıldığını söylüyor. İş gerekiyorsa aracı şimdi gerçekten çağır; çağırmayacaksan "
+    "işin yapılmadığını açıkça söyle."
+)
+UNDONE_ACTION_NOTE = "(Not: bu turda hiçbir işlem çalıştırılmadı.)"
+
+
+def unbacked_action_claim(answer: str, succeeded_tools: list[str], user_text: str) -> bool:
+    """Turda başarılı araç yokken cevap bir işi yapılmış/başlatılmış gösteriyor mu.
+
+    Büyük modeller de araç çağırmadan "araştırma başladı" diyebiliyor (2026-12-09 sohbeti).
+    Kullanıcı soru soruyorsa ("başladı mı?") geçmişe dayalı durum cevabı iddia sayılmaz.
+    """
+    if succeeded_tools or _QUESTION.search(user_text):
+        return False
+    return bool(_ACTION_CLAIM.search(answer))
+
+
 def honest_memory_claim(answer: str, saved: bool, user_text: str = "") -> str:
     """Turda başarılı hafıza yazımı yokken kayıt iddiası ya da kalıcı söz varsa dürüst not ekler.
 
@@ -493,6 +522,7 @@ class _Turn:
     empty_retries: int = 0
     succeeded_tools: list[str] = field(default_factory=list)
     incomplete_file_op: bool = False
+    action_claim_checked: bool = False
     light: LightState | None = None
     history_texts: tuple[str, ...] = ()
 
@@ -1049,6 +1079,18 @@ class AgentLoop:
             answer = (
                 completion.content if completion.content.strip() else "Model boş yanıt döndürdü."
             )
+            if unbacked_action_claim(answer, turn.succeeded_tools, turn.text):
+                if not turn.action_claim_checked and not streamed and has_steps_left:
+                    # Bir kez düzeltme şansı: ya aracı çağırır ya da yapılmadığını söyler.
+                    turn.action_claim_checked = True
+                    audit.emit("action_claim_check", turn_id=state.turn_id)
+                    turn.messages.append(
+                        Message(role="assistant", content=answer, private=turn.private_seen)
+                    )
+                    turn.messages.append(Message(role="user", content=ACTION_CLAIM_CHECK_MESSAGE))
+                    return None
+                audit.emit("action_claim_note", turn_id=state.turn_id)
+                answer = f"{answer}\n{UNDONE_ACTION_NOTE}"
             return "completed", honest_memory_claim(answer, turn.memory_saved, turn.text)
         assistant_message = Message(
             role="assistant",
