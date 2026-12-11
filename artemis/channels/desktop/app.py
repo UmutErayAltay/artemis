@@ -114,6 +114,7 @@ from artemis.channels.desktop.window_layout import (
     page_frame,
 )
 from artemis.channels.desktop.window_restart import (
+    announce_update,
     apply_settings,
     check_provider,
     code_agent_config_saved,
@@ -539,6 +540,7 @@ class DesktopWindow(QMainWindow):
         self.settings_panel.pet.skin_selected.connect(self._select_skin)
         self.settings_panel.pet.model_settings_requested.connect(self._open_model_settings)
         self.settings_panel.update_section.install_ready.connect(self._install_update)
+        self.settings_panel.update_section.update_available.connect(self._announce_update)
         self.settings_scroll = self.settings_panel
         # Ctrl+, her yerden Ayarlar'ı açar (pencere kapsamlı).
         self._settings_shortcut = QShortcut(QKeySequence("Ctrl+,"), self)
@@ -599,6 +601,7 @@ class DesktopWindow(QMainWindow):
         QTimer.singleShot(0, self.settings_panel.start_auto_sync)
         if not self._demo:
             self._check_provider(open_settings=True)
+            QTimer.singleShot(0, self.settings_panel.update_section.check_on_startup)
 
     def _check_provider(self, *, open_settings: bool) -> None:
         check_provider(self, open_settings=open_settings)
@@ -636,6 +639,9 @@ class DesktopWindow(QMainWindow):
 
     def _install_update(self, path: object) -> None:
         install_update(self, path)
+
+    def _announce_update(self, result: object) -> None:
+        announce_update(self, result)
 
     @property
     def _settings_restart_pending(self) -> bool:

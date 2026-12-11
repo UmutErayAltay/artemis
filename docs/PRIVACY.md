@@ -50,7 +50,7 @@ Out of the box, optional cloud and external integrations are **disabled**:
 - **Background Research & Automations:** `research.enabled`, `routines.enabled`, `proactive.enabled`, `skills.enabled`, `file_search.enabled`, and `daily_summary.enabled` are all `false` by default.
 - **MCP & Code Agents:** `mcp.servers` and `code_agent.projects` are empty by default, so no external MCP servers or code-agent subprocesses are launched unless configured.
 - **Web Search (`web_search`):** Sends search queries to DuckDuckGo (`https://html.duckduckgo.com/html/`) only when the `web_search` tool is explicitly invoked during a turn.
-- **Update Check:** Checks the GitHub Releases API (`https://api.github.com/repos/UmutErayAltay/artemis/releases/latest`) with a read-only GET request only when you manually click check for updates in Settings. Downloaded installers are verified against their SHA-256 digest before use.
+- **Update Check:** Checks the GitHub Releases API (`https://api.github.com/repos/UmutErayAltay/artemis/releases/latest`) with a read-only GET request when you click check for updates in Settings and, unless you turn off "Check for updates at startup" (Settings > About and Update), once when the installed app starts. No user data is sent; a newer release is only shown, never downloaded without your click. Downloaded installers are verified against their SHA-256 digest before use.
 
 ### 6. Telemetry
 

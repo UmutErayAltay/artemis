@@ -142,3 +142,71 @@ def test_cancel_button_stops_download_and_shows_message(qt_app: QApplication) ->
 
     section.finish()
     section.deleteLater()
+
+
+def _prefs(tmp_path: Path) -> object:
+    from PySide6.QtCore import QSettings
+
+    return QSettings(str(tmp_path / "updates.ini"), QSettings.Format.IniFormat)
+
+
+def _wait_for(qt_app: QApplication, condition: Callable[[], bool]) -> None:
+    import time
+
+    deadline = time.monotonic() + 10
+    while not condition() and time.monotonic() < deadline:
+        qt_app.processEvents()
+        time.sleep(0.01)
+
+
+def test_startup_check_announces_newer_release(qt_app: QApplication, tmp_path: Path) -> None:
+    announced: list[UpdateResult] = []
+    section = UpdateSection(check=_installer_result, frozen=True, prefs=_prefs(tmp_path))
+    section.update_available.connect(announced.append)
+
+    assert section.check_on_startup() is True
+    _wait_for(qt_app, lambda: bool(announced))
+
+    assert [item.latest for item in announced] == ["v9.9.9"]
+    assert section.install_button.isEnabled()
+    section.finish()
+    section.deleteLater()
+
+
+def test_manual_check_does_not_announce(qt_app: QApplication, tmp_path: Path) -> None:
+    announced: list[UpdateResult] = []
+    section = UpdateSection(check=_installer_result, frozen=True, prefs=_prefs(tmp_path))
+    section.update_available.connect(announced.append)
+
+    section._on_check_clicked()
+    _wait_for(qt_app, lambda: section._result is not None)
+
+    assert section._result is not None and announced == []
+    section.finish()
+    section.deleteLater()
+
+
+def test_startup_check_respects_preference_and_source_runs(
+    qt_app: QApplication, tmp_path: Path
+) -> None:
+    calls: list[int] = []
+
+    def check() -> UpdateResult:
+        calls.append(1)
+        return _installer_result()
+
+    section = UpdateSection(check=check, frozen=True, prefs=_prefs(tmp_path))
+    section.startup_check.setChecked(False)
+    # Tercih kalıcıdır: yeni bölüm de kapalı açılır.
+    reopened = UpdateSection(check=check, frozen=True, prefs=_prefs(tmp_path))
+    source_run = UpdateSection(check=check, frozen=False, prefs=_prefs(tmp_path / "x"))
+
+    assert not reopened.startup_check.isChecked()
+    assert section.check_on_startup() is False
+    assert reopened.check_on_startup() is False
+    assert source_run.check_on_startup() is False
+    qt_app.processEvents()
+    assert calls == []
+    for item in (section, reopened, source_run):
+        item.finish()
+        item.deleteLater()

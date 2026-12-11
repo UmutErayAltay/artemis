@@ -9,5 +9,12 @@
   "İndirme başarısız: bağlantı hatası.": "Download failed: connection error.",
   "İndirme başarısız: dosya boyutu beklenenden farklı.": "Download failed: file size differs from the expected size.",
   "İndirme başarısız: dosya yazılamadı.": "Download failed: could not write the file.",
-  "Kurucu başlatılamadı.": "Could not start the installer."
+  "Kurucu başlatılamadı.": "Could not start the installer.",
+  "Açılışta güncellemeyi denetle": "Check for updates at startup",
+  "Artemis açılırken GitHub'daki en son sürüme bir kez bakar; indirme sormadan başlamaz.": "Artemis checks GitHub once for the latest release when it starts; nothing is downloaded without asking.",
+  "Güncelleme var": "Update available",
+  "Artemis {latest} yayımlandı (kurulu: {current}).": "Artemis {latest} is out (installed: {current}).",
+  "Şimdi indirip kurmak ister misin? Kurulum için Artemis kapanır.": "Download and install it now? Artemis will close to install.",
+  "Güncelle": "Update",
+  "Sonra": "Later"
 }

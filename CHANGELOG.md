@@ -5,6 +5,9 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 
 ## Yayımlanmamış (Unreleased)
 
+- Güncelleme: uygulama içi fark güncellemesi kurulmadan kapanıyordu (güncelleyici kurulum klasörünü kendi çalışma klasörü olarak kilitliyordu); düzeltildi. Kurulum değiştirilemezse eski sürüm yeniden açılır. **0.2.15 ve öncesinden bu sürüme geçiş için tam kurucuyu (`Artemis-Setup-…exe`) Releases sayfasından elle kurun;** eski sürümdeki hatalı güncelleyici fark güncellemesini yine kilitler.
+- Güncelleme: Artemis açılışta yeni sürümü denetler ve varsa pencereyle sorar; indirme yalnız "Güncelle" ile başlar. Ayarlar > Hakkında ve Güncelleme'den kapatılabilir.
+
 ## 0.2.15 (2026-12-11)
 
 - Medya: yeni `media_control` aracı müziği ya da videoyu başlatır, duraklatır, sonrakine/öncekine geçirir ve Spotify'da arama yapar. Komut Windows medya oturumuna hedefli gider: "müziği duraklat" yalnız Spotify'ı, "videoyu durdur" yalnız tarayıcıdaki videoyu etkiler; ikisi birden çalarken hedef belirtilmezse hiçbir şeye dokunmadan hangisini kastettiğinizi sorar. Sonuç oynatma durumu okunarak doğrulanır.
