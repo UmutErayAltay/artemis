@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import re
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing, suppress
 from time import monotonic
@@ -614,6 +615,10 @@ class VoiceController(LiveStepsMixin):
             # Karar yerel metinle bir kez verildi (_wake_command takip durumunu değiştirir);
             # burada yalnız komut metni bulut sürümüyle değişir.
             command = await self._cloud_command(uid, segment, command)
+        # Geçersizleşen yakalama, ekrandaki yeni onayı/çıktıyı kesmemeli: epoch önce (K12 S1).
+        if self._closed or self._stop.is_set() or epoch != self._capture_epoch:
+            self._event(uid, "terminal", outcome="cancelled", reason="capture_invalidated")
+            return
         await self._interrupt_output(uid)
         if self._closed or self._stop.is_set() or epoch != self._capture_epoch:
             self._event(uid, "terminal", outcome="cancelled", reason="capture_invalidated")
@@ -794,7 +799,8 @@ class VoiceController(LiveStepsMixin):
         """None: wake word yok/expired; boş dize: wake word tek başına."""
         span = find_wake_word(transcript, self.config.wake_word)
         if span is not None:
-            tail = transcript[span[1] :].lstrip(" \t,.;:!?-")
+            # Türkçe ek ("Artemis'i aç", "Artemis'e söyle") komut metnine karışmaz (K12 S2).
+            tail = re.sub(r"^['’‘]\w+", "", transcript[span[1] :]).lstrip(" \t,.;:!?-")
             # Uydurma altyazı kuyruğu ("Artemis. Abone olmayı unutmayın.") tek başına uyandırmadır.
             if not tail.strip(" \t,.;:!?-") or is_ghost_transcript(tail):
                 self._followup_until = self.clock() + self.config.followup_seconds

@@ -35,6 +35,20 @@ def test_nested_secrets_and_environment_values_are_redacted(
     assert record["timestamp"].endswith("+00:00")
 
 
+def test_pwd_and_webhook_env_values_are_redacted_but_oldpwd_is_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # K12 G4: `DB_PWD` ve `*_WEBHOOK_URL` sır sayılır; `OLDPWD` (önceki dizin) sayılmaz.
+    monkeypatch.setenv("DB_PWD", "hunter2-hunter2")
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.example/T000/B000/xyz")
+    monkeypatch.setenv("OLDPWD", "C:/Users/biri/eski-dizin")
+    out = redact(
+        "a hunter2-hunter2 b https://hooks.example/T000/B000/xyz c C:/Users/biri/eski-dizin"
+    )
+    assert "hunter2" not in out and "hooks.example" not in out
+    assert "C:/Users/biri/eski-dizin" in out
+
+
 def test_environment_secrets_added_after_construction_are_redacted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

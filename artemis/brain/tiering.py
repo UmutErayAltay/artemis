@@ -30,6 +30,9 @@ _ACTIONS = re.compile(
     r"yeniden adlandır|adlandır|özetle|karşılaştır|planla|kaydet|güncelle|doğrula)",
     re.IGNORECASE,
 )
+# Diakritiksiz yazılan istek ("tasi", "olustur") de eşleşsin (K12 B2; light_mode ile aynı katlama).
+_FOLD = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
+_ACTIONS = re.compile(_ACTIONS.pattern.translate(_FOLD), re.IGNORECASE)
 # Kod ajanı taslağı: proje/görev/kapsam netleştirmesi planlama işidir.
 _CODE_JOB = re.compile(r"\b(iş yaptır|kod ajan|taslak hazırla)", re.IGNORECASE)
 
@@ -63,6 +66,6 @@ def choose_model(
         return hard, "deep"
     if _CODE_JOB.search(text) or _in_code_draft(past):
         return hard, "code_job"
-    if len({match.group(1).casefold() for match in _ACTIONS.finditer(text)}) >= 2:
+    if len({match.group(1).casefold() for match in _ACTIONS.finditer(text.translate(_FOLD))}) >= 2:
         return hard, "multi_step"
     return None, ""

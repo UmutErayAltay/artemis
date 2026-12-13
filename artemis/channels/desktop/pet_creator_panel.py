@@ -862,7 +862,7 @@ class CreatorPanel(QFrame):
                     return
                 overwrite = True
                 continue
-            except PetError as error:
+            except (PetError, OSError) as error:  # OSError: disk dolu/yazılamaz (K12)
                 self.status.setText(t("Pet kurulamadı: {error}").format(error=error))
                 return
             break

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import sqlite3
 import subprocess
@@ -91,6 +92,15 @@ class TurnState:
     # Turu kullanıcı başlatmadı (zamanlanmış brifing). READ_ONLY dışındaki her çağrı onay
     # sorulmadan reddedilir; kanal yalnız bu bayrağı verir, politika burada kalır (ADR 0027).
     unattended: bool = False
+
+
+def _audit_result(result: ToolResult) -> dict[str, Any]:
+    """Denetim günlüğü için sonuç: okunan dosya içeriği günlüğe girmez ("sırlar log'a girmez")."""
+    dumped = result.model_dump(mode="json")
+    data = dumped.get("data")
+    if result.content_kind == "file" and isinstance(data, dict) and "content" in data:
+        data["content"] = f"<{len(str(data['content']))} karakter, günlüğe yazılmadı>"
+    return dumped
 
 
 @dataclass(frozen=True)
@@ -393,13 +403,16 @@ class SafetyGate:
             LookupError,
             httpx.HTTPError,
         ) as error:
-            context.audit.emit(
-                "tool_exception",
-                turn_id=state.turn_id,
-                tool=call.name,
-                error_type=type(error).__name__,
-                reason="Araç yürütmesi başarısız oldu.",
-            )
+            # Denetim yazılamasa da aracın hata sonucu korunur; `_finish` yazımı yeniden dener
+            # ve başarısızlığı kullanıcıya söyler (K12 G3).
+            with contextlib.suppress(OSError):
+                context.audit.emit(
+                    "tool_exception",
+                    turn_id=state.turn_id,
+                    tool=call.name,
+                    error_type=type(error).__name__,
+                    reason="Araç yürütmesi başarısız oldu.",
+                )
             result = ToolResult(message=f"Araç işlemi başarısız oldu ({type(error).__name__}).")
         if tool.external or result.external:
             state.tainted = True
@@ -423,7 +436,7 @@ class SafetyGate:
                 "tool_result",
                 turn_id=state.turn_id,
                 tool=call.name,
-                result=result.model_dump(mode="json"),
+                result=_audit_result(result),
                 tainted=state.tainted,
                 elapsed_seconds=monotonic() - started,
             )

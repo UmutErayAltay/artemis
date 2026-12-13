@@ -386,8 +386,9 @@ class FakeBackend:
 
 def select_backend() -> Backend:
     fake_path = os.environ.get(FAKE_BACKEND_ENV)
-    if not fake_path:
+    if fake_path is None:
         return PlaywrightBackend()
+    # Boş değer "sahte kip seçildi ama yol yok": gerçek Chromium açılmaz (K12 M1).
     try:
         spec = json.loads(Path(fake_path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:

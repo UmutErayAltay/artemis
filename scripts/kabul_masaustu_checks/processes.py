@@ -131,7 +131,10 @@ def list_process_tree(root_pid: int) -> list[tuple[int, int, str]]:
 
 
 def _format_proc_exit(proc: subprocess.Popen[str]) -> str:
-    stdout, stderr = proc.communicate(timeout=2)
+    try:
+        stdout, stderr = proc.communicate(timeout=2)
+    except subprocess.TimeoutExpired:  # konak çıktı ama torun boruyu tutuyor (K12 BB3)
+        return f"Konak süreci erken kapandı (kod={proc.returncode}); çıktısı okunamadı."
     return (
         f"Konak süreci erken kapandı (kod={proc.returncode}); "
         f"stdout={stdout.strip()!r}, stderr={stderr.strip()!r}"
@@ -244,16 +247,21 @@ def _terminate_pid(pid: int) -> None:
 
 
 def _collect_tree_pids(roots: Iterable[int]) -> list[int]:
-    ordered: list[int] = []
+    return list(_collect_tree_exes(roots))
+
+
+def _collect_tree_exes(roots: Iterable[int]) -> dict[int, str]:
+    """PID → exe adı (sıralı); exe, yeniden kullanılan PID'in başka sürece gitmesini yakalar."""
+    ordered: dict[int, str] = {}
     seen: set[int] = set()
     for root in roots:
         if root <= 0 or root == os.getpid():
             continue
         tree = list_process_tree(root) if sys.platform == "win32" else [(root, 0, "")]
-        for pid, _ppid, _exe in reversed(tree):
+        for pid, _ppid, exe in reversed(tree):
             if pid > 0 and pid != os.getpid() and pid not in seen:
                 seen.add(pid)
-                ordered.append(pid)
+                ordered[pid] = exe
     return ordered
 
 
@@ -270,7 +278,7 @@ def _cleanup_proc(
         return
     roots = (proc.pid, *extra)
     try:
-        initial_pids = _collect_tree_pids(roots)
+        initial = _collect_tree_exes(roots)
         if proc.poll() is None:
             proc.terminate()
             try:
@@ -279,8 +287,10 @@ def _cleanup_proc(
                 proc.kill()
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     proc.wait(timeout=timeout)
-        for pid in _collect_tree_pids((*roots, *initial_pids)):
-            _terminate_pid(pid)
+        for pid, exe in _collect_tree_exes((*roots, *initial)).items():
+            # Ölü PID geri dönüştürüldüyse ilgisiz süreci öldürme (K12 BB4).
+            if initial.get(pid, exe) == exe:
+                _terminate_pid(pid)
     except (OSError, subprocess.SubprocessError):
         for pid in _collect_tree_pids(roots):
             _terminate_pid(pid)

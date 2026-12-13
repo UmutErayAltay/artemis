@@ -1001,6 +1001,7 @@ def _visible(panel) -> list[str]:  # type: ignore[no-untyped-def]
 
 def test_search_filters_by_title_and_page_text_turkish_insensitive(tmp_path: Path, qt_app) -> None:
     panel = _panel(config(tmp_path))
+    groups_before = panel.section_groups()
     panel.search.setText("RUTİN")  # alt sekme başlığı; İ/i farkı yok
     assert _visible(panel) == ["Otomasyon Kuralları"]
     assert panel.sections.currentRow() == panel.section_names().index("Otomasyon Kuralları")
@@ -1012,7 +1013,7 @@ def test_search_filters_by_title_and_page_text_turkish_insensitive(tmp_path: Pat
     assert _visible(panel) == [] and not panel.no_results.isHidden()
     panel.search.clear()
     assert len(_visible(panel)) == panel.sections.count() and panel.no_results.isHidden()
-    assert panel.section_groups() == panel.section_groups()  # bozulmadı
+    assert panel.section_groups() == groups_before  # arama gruplamayı bozmadı (K12 T3)
     panel.deleteLater()
 
 

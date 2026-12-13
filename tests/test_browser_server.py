@@ -601,3 +601,12 @@ def test_chromium_disables_non_http_local_channels() -> None:
         "webrtc-ip-handling-policy=disable_non_proxied_udp" in a for a in browser.CHROMIUM_ARGS
     )
     assert "--dns-prefetch-disable" in browser.CHROMIUM_ARGS
+
+
+def test_empty_fake_backend_env_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # K12 M1: boş ARTEMIS_BROWSER_FAKE gerçek Chromium'a düşmemeli.
+    from artemis.mcp_servers.browser import BackendUnavailable, select_backend
+
+    monkeypatch.setenv("ARTEMIS_BROWSER_FAKE", "")
+    with pytest.raises(BackendUnavailable):
+        select_backend()

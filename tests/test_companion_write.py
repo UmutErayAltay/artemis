@@ -244,6 +244,18 @@ async def test_job_receipt_from_record_keeps_last_20(tmp_path: Path) -> None:
     assert again.success and len([x for x in after if x.startswith("- 2023")]) == 20
 
 
+async def test_job_receipt_is_written_untainted_even_in_tainted_turn(tmp_path: Path) -> None:
+    # K12 A2: makbuz bilerek lekesiz yazılır (2026-11-18); lekeli turda da öyle kalmalı.
+    from artemis.memory.companion import content_tainted
+
+    context = make_context(tmp_path)
+    ensure_skeleton(context.settings.state_dir)
+    context.services["code_agent_jobs"] = finished_job(tmp_path, "abcdef012345")
+    result = await dispatch(context, TurnState(tainted=True), "memory_job_receipt",
+                            job_id="abcdef012345")
+    assert result.success is True
+    assert not content_tainted(context.settings.state_dir, "isler")
+
 async def test_job_receipt_unknown_unfinished_or_no_store(tmp_path: Path) -> None:
     context = make_context(tmp_path)
     ensure_skeleton(context.settings.state_dir)

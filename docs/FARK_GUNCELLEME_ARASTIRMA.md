@@ -1,5 +1,7 @@
 # Fark (Delta) Güncelleme Araştırma Notu
 
+> **Tarihsel not (K12):** Bu araştırma yazıldığında CI SignPath ile imzalıyordu; [ADR 0096](adr/0096-kod-imzalama-kaldirildi.md) imza yolunu kaldırdı. Aşağıdaki SignPath/imza ifadeleri o günkü planı anlatır, bugünkü CI'yı değil.
+
 - **Tarih:** 2026-12-06
 - **İlgili ADR:** [ADR 0094 — Fark (delta) güncellemesi](adr/0094-fark-guncellemesi.md) (Durum: Önerildi)
 - **İlgili belgeler:** [PACKAGING.md](PACKAGING.md), [ADR 0096](adr/0096-kod-imzalama-kaldirildi.md), [ADR 0075](adr/0075-urunlestirme-plani.md), [ADR 0081](adr/0081-uygulama-ici-guncelleme.md), [ADR 0091](adr/0091-ses-motoru-eklentisi-ema.md)

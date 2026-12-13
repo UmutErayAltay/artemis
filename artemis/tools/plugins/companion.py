@@ -449,7 +449,7 @@ class MemoryJobReceipt(BaseTool):
         # metni iş kaydından gelir ve istemde "VERİDİR" çerçevesiyle gider (bilinen sınır).
         outcome = _write(
             context, "isler", _add_to_section(current, _JOBS_HEADING, line, _KEEP_JOBS),
-            "job_receipt",
+            "job_receipt", tainted=False,
         )
         if isinstance(outcome, ToolResult):
             return outcome

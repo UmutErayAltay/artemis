@@ -192,6 +192,35 @@ async def test_external_read_taints_turn_and_blocks_unapproved_side_effect(
     assert len(approvals) == 1
 
 
+async def test_tool_exception_survives_audit_write_failure(
+    setup_gate: tuple[SafetyGate, ToolContext, TurnState],
+) -> None:
+    # K12 G3: denetim yazımı OSError atsa da dispatch çökmez, aracın hata sonucu döner.
+    gate, context, state = setup_gate
+
+    real_emit = context.audit.emit
+
+    def broken_emit(event: str, **fields: Any) -> None:
+        if event == "tool_exception":  # işlem öncesi kayıt bilerek fail-closed kalır
+            raise OSError("disk full")
+        real_emit(event, **fields)
+
+    context.audit.emit = broken_emit  # type: ignore[method-assign]
+    result = await gate.dispatch(call("write_test", path="../disarida.txt"), context, state,
+                                 lambda *_: True)
+    assert result.success is False
+
+async def test_audit_log_never_stores_read_file_content(
+    setup_gate: tuple[SafetyGate, ToolContext, TurnState],
+) -> None:
+    # K12 G1: "Sırlar log'a girmez" — okunan dosya içeriği denetim günlüğüne yazılmaz.
+    gate, context, state = setup_gate
+    (context.workspace / ".env").write_text("TOKEN=ozel-deger-123", encoding="utf-8")
+    read = await gate.dispatch(call("read_test", path=".env"), context, state, lambda *_: True)
+    assert read.data["content"] == "TOKEN=ozel-deger-123"  # modele tam içerik gider
+    assert "ozel-deger-123" not in context.audit.path.read_text(encoding="utf-8")
+
+
 async def test_taint_remains_after_approved_action(
     setup_gate: tuple[SafetyGate, ToolContext, TurnState],
 ) -> None:

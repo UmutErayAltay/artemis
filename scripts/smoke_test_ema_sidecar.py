@@ -88,7 +88,8 @@ def run_smoke_test(cmd: Sequence[str], *, timeout: float = 120.0) -> int:
 
         stderr_bytes = proc.stderr.read()
         code = proc.wait(timeout=min(timeout, 10.0))
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    # RuntimeError: bozuk PCM çerçevesi; süreç yine öldürülmeli (K12 BB5).
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
         with contextlib.suppress(OSError):
             proc.kill()
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):

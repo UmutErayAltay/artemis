@@ -155,6 +155,9 @@ def test_wake_word_uses_word_boundaries_and_casefold():
 
     assert controller._wake_command("ARTEMİS, saat kaç?") == "saat kaç?"
     assert controller._wake_command("heyartemis saat kaç") is None
+    assert controller._wake_command("Artemis'i aç") == "aç"  # K12 S2: Türkçe ek karışmaz
+    assert controller._wake_command("Artemis’e söyle") == "söyle"
+    assert controller._wake_command("Artemis'i") == ""
     assert controller._wake_command("artemis") == ""
     assert controller._wake_command("saat kaç") == "saat kaç"
     assert controller._wake_command("Artemis?") == ""
@@ -1139,6 +1142,14 @@ async def test_capture_continues_during_slow_final_and_overload_is_visible():
         FakeVAD(([True] * 2 + [False] * 5) * 5), Slow([]), FakeTTS(), FakeSink(),
         on_event=events.append, on_transcript=heard.append,
     )
+    interrupted: list[int] = []
+    original_interrupt = controller._interrupt_output
+
+    async def spy_interrupt(uid: int) -> None:
+        interrupted.append(uid)
+        await original_interrupt(uid)
+
+    controller._interrupt_output = spy_interrupt  # type: ignore[method-assign]
     task = asyncio.create_task(controller.run())
     try:
         await asyncio.wait_for(captured.wait(), 1)
@@ -1152,9 +1163,36 @@ async def test_capture_continues_during_slow_final_and_overload_is_visible():
         await asyncio.wait_for(controller._segments.join(), 1)
         assert runner.commands == []  # Onay öncesi çözülen eski söz yürütülmez.
         assert any(e.reason == 'capture_invalidated' for e in events)
+        assert interrupted == []  # K12 S1: geçersiz söz ekrandaki onayı/çıktıyı kesmez
     finally:
         controller.request_stop()
         await asyncio.wait_for(task, 1)
+
+
+async def test_stale_capture_after_cloud_stt_does_not_interrupt_output():
+    # K12 S1: bulut STT beklerken yakalama geçersizleşirse ekrandaki çıktı/onay kesilmez.
+    runner = FakeRunner()
+    interrupted: list[int] = []
+    controller = VoiceController(
+        runner, VoiceConfig(), FakeMic(), FakeVAD([]), FakeRecognizer(["Artemis saat kaç"]),
+        FakeTTS(), FakeSink(), cloud_recognizer=object(),
+    )
+
+    async def stale_cloud(uid, segment, command):
+        controller._capture_epoch += 1
+        return command
+
+    async def spy_interrupt(uid):
+        interrupted.append(uid)
+
+    controller._cloud_command = stale_cloud  # type: ignore[method-assign]
+    controller._interrupt_output = spy_interrupt  # type: ignore[method-assign]
+    try:
+        await controller._handle_utterance(AudioSegment(b"\x00\x00", 0, 1))
+        await controller._settle_active()
+        assert interrupted == [] and runner.commands == []
+    finally:
+        await controller.close()
 
 
 @pytest.mark.parametrize("wake", ["Ali", "Veli", "Mavi Ada"])

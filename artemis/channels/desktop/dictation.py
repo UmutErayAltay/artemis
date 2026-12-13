@@ -10,6 +10,7 @@ verir). Denetime metin değil yalnız süre ve karakter sayıları yazılır.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import threading
 from collections.abc import Awaitable, Callable
@@ -238,13 +239,15 @@ class Dictation:
         finally:
             prepare.cancel()
             self._phase = "idle"
-            self._audit.emit(
-                "dictation",
-                duration_seconds=round(self._clock() - started, 1),
-                chars=chars,
-                typed=typed,
-                outcome=outcome,
-            )
+            # Yazılamayan denetim arayüzü "dinliyor"da bırakmamalı (K12 dikte).
+            with contextlib.suppress(OSError):
+                self._audit.emit(
+                    "dictation",
+                    duration_seconds=round(self._clock() - started, 1),
+                    chars=chars,
+                    typed=typed,
+                    outcome=outcome,
+                )
             if text and outcome != "empty":
                 self._emit("history", text)
             # Yazılmayan metin kaybolmasın: panelde gösterilir (pano kullanılmaz).

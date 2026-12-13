@@ -47,6 +47,7 @@ def _settings(tmp_path: Path, *, hard: str | None = "hard", hard_price: str = "0
         ("rapor.txt'yi sil", ""),  # tek eylem: ana model
         ("bunu derin düşün ve söyle", "deep"),
         ("txt dosyalarını metin klasörüne taşı, yoksa oluştur", "multi_step"),
+        ("txt dosyalarini metin klasorune tasi, yoksa olustur", "multi_step"),  # K12 B2
         ("artemis projesinde bir iş yaptırmak istiyorum", "code_job"),
     ],
 )

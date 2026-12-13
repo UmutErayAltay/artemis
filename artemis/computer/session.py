@@ -725,7 +725,10 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         if outcome != "sent":
             return self._input_failed(action, issue_key, outcome, typed, turn_id, cleared)
 
-        self._os_issues.pop(issue_key, None)
+        # Başarılı adım, aynı türdeki eski girdi sorunlarını da düşürür: imza metin/konum hash'i
+        # içerdiği için farklı imzalı yeniden deneme eski kaydı silmezdi (K12 C1).
+        for old_key in [key for key in self._os_issues if key[:1] == issue_key[:1]]:
+            del self._os_issues[old_key]
         if action.type == "type":
             self._last_typed = (action.text or "", target_id)
         elif action.type != "wait":

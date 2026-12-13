@@ -437,7 +437,10 @@ _ACTION_CLAIM = re.compile(
     r"gönder(?:dim|ildi|iyorum)|kapat(?:tım|ıldı|ıyorum)|sil(?:dim|indi)|"
     r"oluştur(?:dum|uldu)|kur(?:dum|uldu)|ayarla(?:dım|ndı)|taşı(?:dım|ndı)|"
     r"çalıştır(?:dım|ıldı|ıyorum)|ettir(?:dim|ildi|iyorum)|duraklat(?:tım|ıldı|ıyorum)|"
-    r"durdur(?:dum|uldu|uyorum))\b",
+    r"durdur(?:dum|uldu|uyorum)|"
+    r"kopyala(?:dım|ndı|yorum)|güncelle(?:dim|ndi|yorum)|ekle(?:dim|ndi|yorum)|"
+    r"kaldır(?:dım|ıldı|ıyorum)|indir(?:dim|ildi|iyorum)|yükle(?:dim|ndi|yorum)|"
+    r"yeniden adlandır(?:dım|ıldı|ıyorum)|sildi|siliyorum|oluştu)\b",
     re.IGNORECASE,
 )
 ACTION_CLAIM_CHECK_MESSAGE = (

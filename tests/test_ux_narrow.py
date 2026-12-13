@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -93,7 +94,8 @@ def _measure(width: int, height: int, lang: str = "tr") -> list[str]:
 
     set_language(lang)
     app = QApplication.instance() or QApplication([])
-    window = build_window(Path(tempfile.mkdtemp()) / "ignored.yaml", demo=True, app=app)
+    config_dir = tempfile.mkdtemp()
+    window = build_window(Path(config_dir) / "ignored.yaml", demo=True, app=app)
     try:
         window.pet.hide()
         window.resize(width, height)
@@ -111,6 +113,7 @@ def _measure(width: int, height: int, lang: str = "tr") -> list[str]:
                 break
             app.processEvents()
         set_language("tr")
+        shutil.rmtree(config_dir, ignore_errors=True)  # K12 T4: geçici klasör sızmasın
 
 
 @pytest.mark.parametrize("lang", ["tr", "en"])

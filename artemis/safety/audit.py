@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any
 
 _SECRET_NAME = re.compile(
-    r"password|passwd|secret|token|apikey|authorization|credential|cookie|accesskey|privatekey",
+    r"password|passwd|secret|token|apikey|authorization|credential|cookie|accesskey|privatekey"
+    r"|webhook|(?<=[a-z])pwd",
     re.IGNORECASE,
 )
 _BEARER = re.compile(r"(?i)\b(Bearer\s+)[^\s\"',;]+")
@@ -28,6 +29,7 @@ _MIN_SECRET_LENGTH = 8
 def _is_secret_key(key: str) -> bool:
     normalized = re.sub(r"[^a-zA-Z0-9]", "", key).lower()
     if normalized in {
+        "oldpwd",  # önceki çalışma dizini; sır değil (K12 G4: `pwd` eklenince yakalanmasın)
         "inputtokens",
         "outputtokens",
         "totaltokens",

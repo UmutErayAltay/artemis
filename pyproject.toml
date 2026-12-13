@@ -105,7 +105,7 @@ module = ["livekit.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["av", "av.*"]  # PyAV: [voice] ekiyle gelir (faster-whisper), CI checks işinde yok
+module = ["av", "av.*"]  # PyAV: faster-whisper ile gelir; tipi yoksa yok sayılır
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

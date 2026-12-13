@@ -67,6 +67,9 @@ def main(argv: list[str] | None = None) -> int:
         process(frame)
         durations.append(time.perf_counter() - begin)
     wall, cpu = time.perf_counter() - wall_start, time.process_time() - cpu_start
+    if not frames:
+        print("Ölçülecek kare yok (WAV boş ya da bir adımdan kısa).")
+        return 1
     audio = len(frames) * FRAME / 16000
     mean_ms = 1000 * sum(durations) / len(durations)
     print(f"durumlu adım modeli, gecikme={delay / 16:.0f} ms, yakalama {args.rate} Hz")

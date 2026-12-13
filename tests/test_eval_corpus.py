@@ -64,7 +64,8 @@ def test_common_voice_selection_is_speaker_disjoint_and_balanced() -> None:
     assert all(len(names) == 1 for names in splits.values())
     assert {name for names in splits.values() for name in names} == {"dev", "test"}
     # Ayrım kimlikten türetilir: aynı konuşmacı her çalıştırmada aynı tarafa düşer.
-    assert cv.speaker_split("spk3") == cv.speaker_split("spk3")
+    # Sabit değerler: süreç-bağımlı `hash()` kullanan bir uygulama bu eşitliği tutturamaz (K12 T2).
+    assert (cv.speaker_split("spk3"), cv.speaker_split("spk1")) == ("test", "dev")
     assert cv.speaker_key("spk3").startswith("cv_") and "spk3" not in cv.speaker_key("spk3")
 
 
@@ -300,6 +301,22 @@ def test_noise_corpus_keeps_labels_and_needs_babble_source(tmp_path: Path) -> No
     assert note["items"] == 4 and {i.condition for i in corpus.items} == {"pink_snr10", "telephone"}
     assert sorted(i.wake for i in corpus.items) == [False, False, True, True]
     assert all(i.source == "synthetic" and i.transcript == "Artemis aç." for i in corpus.items)
+
+
+def test_noise_corpus_rejects_id_that_escapes_output(tmp_path: Path) -> None:
+    from bench import corpus_noise
+
+    eval_audio.write_wav(tmp_path / "src" / "a.wav", eval_audio.to_float(_pcm(0.5)))
+    items = [{"id": "../../kacak_clean", "category": "c", "speaker_id": "v", "split": "test",
+              "audio": "a.wav", "transcript": "Artemis aç.", "source": "synthetic",
+              "condition": "clean", "wake": True}]
+    (tmp_path / "src" / "corpus.yaml").write_text(
+        yaml.safe_dump({"items": items}, allow_unicode=True), encoding="utf-8"
+    )
+    with pytest.raises(ValueError):
+        corpus_noise.build(tmp_path / "src" / "corpus.yaml", tmp_path / "out",
+                           babble_corpus=None, per_class=5, conditions=("telephone",))
+    assert not list(tmp_path.glob("kacak*"))
 
 
 def test_denoised_recognizer_keeps_length_and_alignment() -> None:

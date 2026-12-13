@@ -418,10 +418,11 @@ def _masaustu_checks(base: Path) -> list[tuple[str, str, str]]:
     results: list[tuple[str, str, str]] = []
     win_back = windows_backend()
     sel_back = windows_selection_backend(win_back)
+    original_clip: str | None
     try:
         original_clip = sel_back.read_clipboard()
     except OSError:
-        original_clip = ""
+        original_clip = None  # okunamadıysa kullanıcının panosunu boşaltma (K12 BB6)
 
     try:
         # 5: sec-127-pano-geri-yukleme
@@ -557,7 +558,8 @@ def _masaustu_checks(base: Path) -> list[tuple[str, str, str]]:
             proc4.terminate()
             proc4.wait(timeout=5)
     finally:
-        sel_back.write_clipboard(original_clip)
+        if original_clip is not None:
+            sel_back.write_clipboard(original_clip)
 
     return results
 

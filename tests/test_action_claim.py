@@ -27,6 +27,12 @@ from tests.test_memory_hint import _loop
         ("Müziği duraklatamadım.", "müziği duraklat", [], False),
         ("Henüz başlatmadım; konuyu netleştirelim.", "araştır", [], False),
         ("Merhaba, nasıl yardımcı olabilirim?", "merhaba", [], False),
+        ("Dosyayı kopyaladım.", "dosyayı kopyala", [], True),  # K12 B1
+        ("Dosyalar kopyalandı, 3 adet.", "dosyaları kopyala", [], True),
+        ("Eski kayıt silindi, yenisi oluştu.", "kaydı yenile", [], True),
+        ("Dosyayı sildi.", "dosyayı sil", [], True),
+        ("Dosyayı kopyalayamadım.", "dosyayı kopyala", [], False),
+        ("Dosyayı kopyaladım.", "dosyayı kopyala", ["copy_file"], False),
     ],
 )
 def test_unbacked_action_claim(

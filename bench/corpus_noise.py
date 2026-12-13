@@ -76,7 +76,8 @@ def build(
         for condition in conditions:
             noisy = NOISE_CONDITIONS[condition](signal, rng.randrange(2**31), pool)
             item_id = f"{item.id.removesuffix('_clean')}_{condition}"
-            write_wav(output / "audio" / f"{item_id}.wav", noisy)
+            # id corpus.yaml'dan gelir: ayraç/".." ile çıktı kökünden kaçamaz (K12 BB1).
+            write_wav(safe_join(output, f"audio/{item_id}.wav"), noisy)
             items.append({**item.model_dump(), "id": item_id, "condition": condition,
                           "audio": f"audio/{item_id}.wav"})
     data = {"apps": corpus.apps, "wake_word": corpus.wake_word, "items": items}

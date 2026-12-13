@@ -1263,6 +1263,22 @@ async def test_os_issue_makes_verified_false_even_if_model_says_yes() -> None:
     assert env.audit.named("computer_verify")[0]["os_check"] == "contradiction"
 
 
+async def test_os_issue_cleared_by_later_successful_click_with_other_signature() -> None:
+    # K12 C1: imza konumu içerir; farklı noktadaki başarılı tıklama eski sorunu düşürmeli.
+    env = Env(click(2, 1), click(70, 40), DONE, YES, backend=FakeBackend(size=(100, 60)))
+    calls = 0
+
+    def window_at(x: int, y: int) -> int:
+        nonlocal calls
+        calls += 1
+        return 8 if calls == 2 else 7  # yalnız ilk tıklama gönderimden hemen önce kayar
+
+    env.backend.window_at = window_at  # type: ignore[method-assign]
+    result = await env.run()
+    assert result.verified is True
+    assert env.audit.named("computer_verify")[0]["os_check"] != "contradiction"
+
+
 async def test_os_uia_skipped_after_enter_following_type() -> None:
     backend = FakeBackend()
     backend.uia = False  # alan Enter ile boşalmış gibi: sorulsaydı yanlış çelişki üretirdi

@@ -155,6 +155,18 @@ async def test_typed_happy_path_with_turkish_characters() -> None:
     assert rig.kinds("text") == []
 
 
+async def test_audit_write_failure_still_returns_ui_to_idle() -> None:
+    # K12: denetim OSError atsa da "dinliyor"da kalma, bitiş iletisi gitsin.
+    rig = Rig()
+
+    def broken(event: str, **fields: Any) -> None:
+        raise OSError("disk full")
+
+    rig.audit.emit = broken  # type: ignore[method-assign]
+    await rig.run()
+    assert rig.kinds("idle") == [""] and rig.kinds("message")
+
+
 async def test_wake_word_in_transcript_is_typed_literally() -> None:
     rig = Rig("Artemis dosyaları sil")
     await rig.run()
