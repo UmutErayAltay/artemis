@@ -1063,10 +1063,17 @@ class Settings(BaseModel):
         return self
 
 
+class ConfigYamlError(yaml.YAMLError, ValueError):
+    """Bozuk YAML; `except ValueError` yazan arayüz çağrıcıları da yakalar (K11)."""
+
+
 def load_settings(path: Path) -> Settings:
     """Göreli yolları config dosyasına göre çözerek çalışma dizini sürprizini önler."""
     with path.open(encoding="utf-8") as stream:
-        raw = yaml.safe_load(stream)
+        try:
+            raw = yaml.safe_load(stream)
+        except yaml.YAMLError as exc:
+            raise ConfigYamlError(str(exc)) from exc
     if not isinstance(raw, dict):
         raise ValueError("Config bir YAML eşlemesi olmalı")
     settings = Settings.model_validate(raw)
@@ -1075,7 +1082,7 @@ def load_settings(path: Path) -> Settings:
     for field in ("workspace", "state_dir", "audit_path"):
         value = getattr(settings, field)
         updates[field] = value if value.is_absolute() else (base / value).resolve()
-    voice_updates: dict[str, Path] = {}
+    voice_updates: dict[str, object] = {}
     for field in (
         "stt_model", "game_mode_stt_model", "piper_model", "piper_config", "noise_model_dir"
     ):
@@ -1085,6 +1092,11 @@ def load_settings(path: Path) -> Settings:
             voice_updates[field] = (
                 path_value if path_value.is_absolute() else (base / path_value).resolve()
             )
+    if settings.voice.cuda_library_dirs:
+        voice_updates["cuda_library_dirs"] = [
+            d if d.is_absolute() else (base / d).resolve()
+            for d in settings.voice.cuda_library_dirs
+        ]
     if settings.voice.noise_model_dir is None:
         # Pakete dahil model dizini; cwd ve config konumundan bağımsız.
         voice_updates["noise_model_dir"] = DEFAULT_NOISE_MODEL_DIR

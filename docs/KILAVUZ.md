@@ -315,7 +315,7 @@ bilgisayarda çalışan OpenAI uyumlu servisleri (Ollama, LM Studio, LiteLLM, CL
 proxy'ler) yalnız `127.0.0.1` üzerinde arar ve tek tıkla bağlatır; Artemis proxy kurmaz ya da
 çalıştırmaz, kullanıcının açtığı servise bağlanır. Anahtarlar yalnız Windows
 Kimlik Bilgisi Yöneticisi'ne yazılır. Başka uygulamaların kimliğiyle giriş (ör. Gemini CLI) bilinçli
-olarak yoktur. Ayarlar > Hakkında'dan elle güncelleme denetimi yapılır (yalnız sürüm sorgusu).
+olarak yoktur. Uygulama açılışta bir kez yeni sürümü sorgular (yalnız sürüm sorgusu; Ayarlar > Hakkında ve Güncelleme'den kapatılır) ve oradan elle de denetlenir.
 
 Depodan çalışırken `config/config.yaml` varsa eskisi gibi o kullanılır.
 

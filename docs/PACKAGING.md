@@ -25,7 +25,7 @@ EMA (ADR 0091) kurucuya girmez; ayrı bir onedir paket olarak üretilir:
 
 1. `packaging/ema_sidecar.spec` ile `artemis-ema.exe` (CPU-only PyTorch) derlenir; imzalanmaz (ADR 0096).
 2. `scripts/package_ema_addon.py` klasörü `Artemis-EMA-<sürüm>.zip` yapar; `--pin` ile zip ve exe özetlerini `artemis/channels/voice/ema_pin.py` içine gömer.
-3. Ana uygulama bundan sonra derlenir; böylece özetler imzalı uygulamanın içindedir. İş akışı gömülü özetleri paketli uygulamada doğrular.
+3. Ana uygulama bundan sonra derlenir; böylece özetler uygulamanın içine gömülür (kurucu imzasızdır, ADR 0096). İş akışı gömülü özetleri paketli uygulamada doğrular.
 4. Zip, `SHA256SUMS.txt` içinde kurucuyla birlikte yayımlanır. Uygulama indirirken gömülü özeti, kurulum sonrası ve her başlatmada exe özetini kontrol eder.
 
 ## Kullanıcı verileri ve kaldırma

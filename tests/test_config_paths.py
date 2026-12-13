@@ -5,6 +5,7 @@ import pytest
 
 from artemis.channels import cli
 from artemis.config import paths
+from artemis.config.settings import load_settings
 
 
 def test_user_config_dir_windows_and_posix(tmp_path: Path) -> None:
@@ -214,3 +215,20 @@ def test_repair_user_model_paths_leaves_repo_and_valid_layouts(tmp_path: Path) -
     cfg.write_text(_EXAMPLE, encoding="utf-8")
     assert paths.repair_user_model_paths(cfg, **kw) is False  # type: ignore[arg-type]
     assert cfg.read_text(encoding="utf-8") == _EXAMPLE
+
+
+def test_load_settings_bozuk_yaml_value_error_ve_yaml_error(tmp_path: Path) -> None:
+    """K11: arayüz `except ValueError` ile de, `except yaml.YAMLError` ile de yakalar."""
+    import yaml
+
+    bozuk = tmp_path / "c.yaml"
+    bozuk.write_text("voice: [unclosed", encoding="utf-8")
+    for tur in (ValueError, yaml.YAMLError):
+        with pytest.raises(tur):
+            load_settings(bozuk)
+
+
+def test_load_settings_cuda_library_dirs_config_dizinine_gore(tmp_path: Path) -> None:
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("voice:\n  cuda_library_dirs: ['relib']\n", encoding="utf-8")
+    assert load_settings(cfg).voice.cuda_library_dirs == [(tmp_path / "relib").resolve()]

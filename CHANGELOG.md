@@ -5,6 +5,8 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 
 ## Yayımlanmamış (Unreleased)
 
+- Ayarlar: bozuk YAML artık ayar panelinin açılmasını çökertmez (`load_settings` hatası hem `ValueError` hem `yaml.YAMLError` olarak yakalanır); `voice.cuda_library_dirs` göreli yolları config klasörüne göre çözülür.
+
 ## 0.2.16 (2026-12-11)
 
 - Güncelleme: uygulama içi fark güncellemesi kurulmadan kapanıyordu (güncelleyici kurulum klasörünü kendi çalışma klasörü olarak kilitliyordu); düzeltildi. Kurulum değiştirilemezse eski sürüm yeniden açılır. **0.2.15 ve öncesinden bu sürüme geçiş için tam kurucuyu (`Artemis-Setup-…exe`) Releases sayfasından elle kurun;** eski sürümdeki hatalı güncelleyici fark güncellemesini yine kilitler.

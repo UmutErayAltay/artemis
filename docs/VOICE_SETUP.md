@@ -33,7 +33,8 @@ New-Item -ItemType Directory -Force models
 ```
 
 Model indirmeleri yalnız bu hazırlık aşamasında açıkça yapılır. Uygulama
-çalışırken model indirmez; model eksikse kurulum hatası verir. Anahtar gerekmez ve
+çalışırken model indirmez (tek istisna: canlı döküm ve KWS uyandırma modeli açıksa sabit
+revision'ı ilk açılışta Hugging Face'ten iner, ses gitmez); model eksikse kurulum hatası verir. Anahtar gerekmez ve
 bu indirmeler bir model API çağrısı değildir.
 
 STT için resmi faster-whisper dönüştürülmüş modelini yerel dizine hazırlama
