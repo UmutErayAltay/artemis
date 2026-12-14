@@ -277,6 +277,7 @@ def _cleanup_proc(
             _terminate_pid(pid)
         return
     roots = (proc.pid, *extra)
+    initial: dict[int, str] = {}
     try:
         initial = _collect_tree_exes(roots)
         if proc.poll() is None:
@@ -292,8 +293,17 @@ def _cleanup_proc(
             if initial.get(pid, exe) == exe:
                 _terminate_pid(pid)
     except (OSError, subprocess.SubprocessError):
-        for pid in _collect_tree_pids(roots):
-            _terminate_pid(pid)
+        # Yedek yol da PID geri dönüşümüne karşı exe denetimi yapar (#113 K2): temel ölçüm
+        # (`initial`) yoksa ya da exe değiştiyse ilgisiz süreç öldürülmez; yalnız kendi Popen'imiz.
+        with contextlib.suppress(OSError):
+            proc.kill()
+        try:
+            current = _collect_tree_exes(roots)
+        except (OSError, subprocess.SubprocessError):
+            current = {}
+        for pid, exe in current.items():
+            if initial.get(pid) == exe:
+                _terminate_pid(pid)
     finally:
         _untrack_proc(proc, extra)
         for pipe in (proc.stdout, proc.stderr):

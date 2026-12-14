@@ -339,3 +339,37 @@ def test_sim_app_scrolls_with_keyboard_keys() -> None:
     assert long.scroll >= before_end
     long.press(("home",))
     assert long.scroll == 0
+
+
+def test_paid_budget_is_shared_across_scenarios_not_per_scenario(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#116 U3: ücretli testte bütçe bütün test için tavandır; dolunca senaryo çalıştırılmaz."""
+    import asyncio
+    from decimal import Decimal
+
+    import bench.model_testi as mt
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "primary_model: m\nmodels:\n  m: {provider: ollama, model: x,"
+        " input_per_million: 1, output_per_million: 1}\n",
+        encoding="utf-8",
+    )
+    budgets: list[Decimal] = []
+
+    async def fake(scenario: Scenario, *_a: object, **kwargs: object):
+        budgets.append(kwargs["budget_usd"])  # type: ignore[arg-type]
+        result = _fake_result(scenario)
+        result.cost_usd = Decimal("0.04")
+        return result
+
+    monkeypatch.setattr(mt, "run_scenario", fake)
+    scenarios = [Scenario(id=i, category="multi_step", text="t", expected=Expected())
+                 for i in "abcd"]
+    report = asyncio.run(mt.run_model_test(
+        config, "m", allow_paid=True, budget_usd=Decimal("0.10"), scenarios=scenarios,
+        computer=[],
+    ))
+    assert budgets == [Decimal("0.10"), Decimal("0.06"), Decimal("0.02")]  # dördüncüye pay kalmadı
+    assert [s["success"] for s in report["scenarios"]] == [True, True, True, False]

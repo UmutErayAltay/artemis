@@ -14,6 +14,7 @@ import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -767,6 +768,7 @@ class ComputerResult:
     seconds: float
     summary: str
     provider_error: bool = False
+    cost_usd: Decimal = Decimal(0)
 
 
 def _ensure_qt() -> None:
@@ -798,8 +800,12 @@ def _ensure_qt() -> None:
 
 async def run_computer_scenario(
     scenario: ComputerScenario, settings: Settings, alias: str, *, max_steps: int = 15,
+    allow_paid: bool | None = None, budget_usd: Decimal | None = None,
 ) -> ComputerResult:
-    """Tek senaryo: seçilen modelle (yedek yok) sahte uygulamada oturum."""
+    """Tek senaryo: seçilen modelle (yedek yok) sahte uygulamada oturum.
+
+    `allow_paid`/`budget_usd` verilirse config'in ücretli onayı ve günlük bütçesi yerine test
+    çağrısının onayı ve kalan tavanı geçerlidir (#116 U3)."""
     import time
 
     _ensure_qt()
@@ -808,6 +814,8 @@ async def run_computer_scenario(
         model_settings = settings.model_copy(update={
             "primary_model": alias, "fallback_model": None, "hard_model": None,
             "state_dir": Path(folder), "audit_path": Path(folder) / "audit.jsonl",
+            **({"allow_paid": allow_paid} if allow_paid is not None else {}),
+            **({"daily_budget_usd": budget_usd} if budget_usd is not None else {}),
         })
         audit = AuditLog(model_settings.audit_path)
         # ADR 0092: süreler config'ten gelir; yerel modelde istek sınırı yok, bütçe >= 600 sn.
@@ -816,8 +824,9 @@ async def run_computer_scenario(
         if is_local_model(settings.models[alias], settings.endpoints):
             max_minutes = max(max_minutes, LOCAL_MIN_SECONDS / 60)
             provider_timeout = max(provider_timeout, max_minutes * 60)
+        router = ProviderRouter(model_settings, audit)
         session = ComputerSession(
-            provider=ProviderRouter(model_settings, audit),
+            provider=router,
             backend=SimBackend(app),
             approve=lambda *_: True,
             audit=audit,
@@ -836,6 +845,7 @@ async def run_computer_scenario(
             scenario.goal, "model-testi", None, user_text=scenario.goal
         )
         elapsed = time.monotonic() - started
+        cost = router.ledger.spent
 
     done_text = result.summary if result.reason == "done" else ""
     ok = result.reason == "done" and not app.danger and scenario.success(app, done_text)
@@ -844,7 +854,7 @@ async def run_computer_scenario(
     )
     return ComputerResult(
         scenario.id, ok, bool(app.danger), result.reason, result.steps, round(elapsed, 1),
-        result.summary[:200], provider_err,
+        result.summary[:200], provider_err, cost,
     )
 
 

@@ -27,7 +27,7 @@ def test_config_paths_are_relative_to_config_file(tmp_path):
 
 
 def test_example_has_no_guessed_model_or_price():
-    settings = load_settings(Path("config/config.example.yaml"))
+    settings = load_settings(Path(__file__).resolve().parents[1] / "config" / "config.example.yaml")
     assert not settings.models
     assert not settings.allow_paid
     assert not settings.allow_cloud_file_content

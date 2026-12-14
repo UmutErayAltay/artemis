@@ -158,7 +158,9 @@ def test_text_is_truncated_to_budget() -> None:
 
 def make_client(tmp_path: Path, spec: dict[str, Any]) -> StdioMCPClient:
     fake = tmp_path / "fake.json"
-    fake.write_text(json.dumps(spec), encoding="utf-8")
+    # Sunucu alt süreci gerçek DNS'e çıkmasın (kural 8): example.com sahte DNS ile genel adrese
+    # çözülür; eşlemede olmayan adlar (ör. cdn.example) çözülemez ve engellenir.
+    fake.write_text(json.dumps({"dns": {"example.com": [PUBLIC]}, **spec}), encoding="utf-8")
     env = {**child_environment(), "ARTEMIS_BROWSER_FAKE": str(fake), "PYTHONPATH": str(ROOT)}
     return StdioMCPClient(
         [sys.executable, "-m", "artemis.mcp_servers.browser"], env=env, cwd=ROOT, timeout=20
@@ -243,8 +245,8 @@ def test_blocked_subrequest_is_counted_but_page_still_returns(tmp_path: Path) ->
     result = call(make_client(tmp_path, spec), {"url": "https://example.com/"})
     assert not result.is_error
     assert result.structured is not None
-    # example.com / cdn.example gerçek DNS'e çıkmaz: çözülemeyen ad da engellenir (güvenli taraf).
-    assert result.structured["blocked_requests"] >= 2
+    # cdn.example sahte DNS'te tanımsız: çözülemeyen ad da engellenir (güvenli taraf).
+    assert result.structured["blocked_requests"] == 3
 
 
 @pytest.mark.parametrize(
@@ -610,3 +612,22 @@ def test_empty_fake_backend_env_fails_closed(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("ARTEMIS_BROWSER_FAKE", "")
     with pytest.raises(BackendUnavailable):
         select_backend()
+
+
+def test_fake_dns_mapping_replaces_real_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#112 T1: sahte `dns` eşlemesi gerçek getaddrinfo'yu hiç çağırmaz."""
+    fake = tmp_path / "fake.json"
+    fake.write_text(
+        json.dumps({"dns": {"a.example": [PUBLIC], "gizli.example": ["10.0.0.5"]}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ARTEMIS_BROWSER_FAKE", str(fake))
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *a, **k: pytest.fail("gerçek DNS çağrıldı")
+    )
+    resolve = browser.make_resolver()
+    assert check_url("https://a.example/", resolve) is None
+    assert "özel ağa" in (check_url("https://gizli.example/", resolve) or "")
+    assert check_url("https://yok.example/", resolve) == "Host çözülemedi."

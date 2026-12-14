@@ -5,6 +5,8 @@ import pytest
 from artemis.tools import credentials
 
 
+# Gerçek Windows Kimlik Bilgisi Yöneticisi'ne yazar; varsayılan çalıştırmada yer almaz (#117 T5).
+@pytest.mark.disruptive
 @pytest.mark.skipif(sys.platform != "win32", reason="Kimlik Bilgisi Yöneticisi yalnız Windows'ta")
 def test_round_trip_and_env_load(monkeypatch):
     target = "Artemis/test-credentials-roundtrip"

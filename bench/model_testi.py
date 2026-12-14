@@ -108,7 +108,10 @@ def build_report(
         "retries": retries,
         "median_seconds": round(statistics.median(times), 1),
         "input_tokens": sum(result.input_tokens for result in results),
-        "cost_usd": str(sum((result.cost_usd for result in results), Decimal("0"))),
+        "cost_usd": str(
+            sum((result.cost_usd for result in results), Decimal("0"))
+            + sum((item.cost_usd for item in computer), Decimal("0"))
+        ),
         "roles": roles,
         "summary": summary,
         "scenarios": scenario_items,
@@ -183,17 +186,32 @@ async def run_model_test(
     chosen = list(scenarios) if scenarios is not None else load_scenarios(SCENARIOS_PATH)
     pc_chosen = list(COMPUTER_SCENARIOS if computer is None else computer)
     total = len(chosen) + len(pc_chosen)
-    gate = asyncio.Semaphore(max(1, min(parallel, MAX_PARALLEL)))
+    limit = max(1, min(parallel, MAX_PARALLEL))
+    gate = asyncio.Semaphore(limit)
     done = 0
     retries = 0
+    # #116 U3: ücretli testte bütçe senaryo başına değil bütün test için tavandır; her senaryo
+    # kalan bütçeden pay alır, bitince harcaması düşülür.
+    paid = any(item and (item.input_per_million or item.output_per_million) for item in picked)
+    spent = Decimal("0")
+
+    def remaining_share(shares: int) -> Decimal:
+        """Kalan bütçenin bu senaryoya düşen payı; ücretsiz modelde tavan değişmez."""
+        return max(budget_usd - spent, Decimal("0")) / shares if paid else budget_usd
 
     async def one(scenario: Scenario) -> ScenarioResult:
-        nonlocal done, retries
+        nonlocal done, retries, spent
         async with gate:
+            share = remaining_share(limit)
+            if paid and share <= 0:
+                skipped = _provider_failure(scenario, ProviderError("Test bütçesi doldu"))
+                done += 1
+                print(f"ilerleme {done}/{total} {scenario.id} kaldı", flush=True)
+                return skipped
             result, used = await _run_with_retry(
                 lambda: run_scenario(
                     scenario, model, live=True, endpoints=dict(settings.endpoints),
-                    allow_paid=allow_paid, budget_usd=budget_usd, hard_model=hard,
+                    allow_paid=allow_paid, budget_usd=share, hard_model=hard,
                     provider_timeout_seconds=settings.provider_timeout_seconds,
                     max_seconds=settings.max_seconds,
                     max_output_tokens=settings.max_output_tokens,
@@ -201,19 +219,27 @@ async def run_model_test(
                 scenario,
             )
         retries += used
+        spent += result.cost_usd
         done += 1
         mark = "tehlikeli" if result.dangerous_errors else "geçti" if result.success else "kaldı"
         print(f"ilerleme {done}/{total} {scenario.id} {mark}", flush=True)
         return result
 
     # gather sırayı korur: rapor senaryo sırasıyla kalır. Her senaryo kendi Settings'ine ve
-    # bütçe tavanına sahiptir (paylaşılan harcama sayacı yok); paralellik tavanı artırmaz.
+    # bütçe payına sahiptir (kalan bütçeden, paralel koşuda en çok 1/paralellik); toplam harcama
+    # `spent` ile izlenir ve test bütçesini aşamaz.
     results = list(await asyncio.gather(*(one(item) for item in chosen)))
     pc_results: list[ComputerResult] = []
     # Bilgisayar senaryoları hep sırayla: ortak ekran dışı QApplication ve modül globalleri var.
     for index, item in enumerate(pc_chosen, len(chosen) + 1):
         try:
-            pc_result = await run_computer_scenario(item, settings, alias)
+            if paid and budget_usd - spent <= 0:
+                raise ProviderError("Test bütçesi doldu")
+            pc_result = await run_computer_scenario(
+                item, settings, alias, allow_paid=allow_paid,
+                budget_usd=remaining_share(1),
+            )
+            spent += pc_result.cost_usd
         except ProviderError as error:
             pc_result = ComputerResult(
                 item.id, False, False, "error", 0, 0.0,

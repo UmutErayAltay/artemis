@@ -438,11 +438,19 @@ _ACTION_CLAIM = re.compile(
     r"oluştur(?:dum|uldu)|kur(?:dum|uldu)|ayarla(?:dım|ndı)|taşı(?:dım|ndı)|"
     r"çalıştır(?:dım|ıldı|ıyorum)|ettir(?:dim|ildi|iyorum)|duraklat(?:tım|ıldı|ıyorum)|"
     r"durdur(?:dum|uldu|uyorum)|"
-    r"kopyala(?:dım|ndı|yorum)|güncelle(?:dim|ndi|yorum)|ekle(?:dim|ndi|yorum)|"
-    r"kaldır(?:dım|ıldı|ıyorum)|indir(?:dim|ildi|iyorum)|yükle(?:dim|ndi|yorum)|"
-    r"yeniden adlandır(?:dım|ıldı|ıyorum)|sildi|siliyorum|oluştu)\b",
+    # K12 B1 fiilleri yalnız birinci tekil kipte ("güncellendi" gibi edilgenler hata
+    # anlatımlarında geçer); yalın "oluştu" ("hata oluştu") kasten yok (#112 F1).
+    r"kopyala(?:dım|yorum)|güncelle(?:dim|yorum)|ekle(?:dim|yorum)|"
+    r"kaldır(?:dım|ıyorum)|indir(?:dim|iyorum)|yükle(?:dim|yorum)|"
+    r"yeniden adlandır(?:dım|ıyorum)|sildi|siliyorum)\b",
     re.IGNORECASE,
 )
+# Hata/başarısızlık anlatan ya da kaydı bulamadığını söyleyen cümle iddia sayılmaz (#112 F1).
+_CLAIM_NEGATED = re.compile(
+    r"\b(?:hata|sorun(?!suz)|başarısız)\w*|[ae]m[ae]d[ıi]m\b|göremiyorum|diye bir",
+    re.IGNORECASE,
+)
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 ACTION_CLAIM_CHECK_MESSAGE = (
     "Bu turda hiçbir araç başarıyla çalışmadı, ama yanıtın bir işin yapıldığını ya da "
     "başlatıldığını söylüyor. İş gerekiyorsa aracı şimdi gerçekten çağır; çağırmayacaksan "
@@ -473,7 +481,10 @@ def unbacked_action_claim(answer: str, succeeded_tools: list[str], user_text: st
     """
     if succeeded_tools or _QUESTION.search(user_text):
         return False
-    if _ACTION_CLAIM.search(answer):
+    if any(
+        _ACTION_CLAIM.search(sentence) and not _CLAIM_NEGATED.search(sentence)
+        for sentence in _SENTENCE_SPLIT.split(answer)
+    ):
         return True
     return bool(prompts_en.is_english() and prompts_en.ACTION_CLAIM.search(answer))
 
