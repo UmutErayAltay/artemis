@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -1180,6 +1181,22 @@ async def test_esc_and_deadline_during_typing_stop_remaining_characters(
     assert env.audit.named("computer_input_partial")[0]["sent"] == 1
 
 
+async def test_oserror_mid_typing_reports_uncertain_count() -> None:
+    # K7: yazım ortasında OSError gelince kaç karakterin gittiği ve belirsizlik bildirilir.
+    env = Env(act(type="type", text="ABCDE"), DONE)
+
+    def flaky_type(text: str, should_continue: Callable[[], bool]) -> int:
+        for _ in range(3):
+            should_continue()
+        raise OSError("SendInput")
+
+    env.backend.type_text = flaky_type  # type: ignore[method-assign]
+    result = await env.run()
+    assert result.reason == "error"
+    assert "belirsiz" in result.summary and "en fazla 3" in result.summary
+    assert env.audit.named("computer_input_partial")[0]["sent"] == 3
+
+
 async def test_deadline_alone_during_typing_stops_with_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1586,6 +1603,33 @@ async def test_read_elements_skips_backend_when_past_limit_or_stopped() -> None:
     assert await session._read_elements(1, limit=10.0) == []
     assert await session._read_vision_elements(1, 1, limit=10.0) == []
     assert backend.ui_calls == 0 and backend.vision_calls == 0
+
+
+async def test_blocking_read_is_abandoned_on_esc() -> None:
+    # K9: UIA/OCR okuması takılırsa Esc/süre okumanın bitmesini beklemeden turu bırakır.
+    release = threading.Event()
+
+    class Hanging:
+        def ui_elements(self, hwnd: int) -> list[Any]:
+            release.wait(5)
+            return []
+
+    clock = Clock()
+    stop = threading.Event()
+    session = ComputerSession(
+        provider=ScriptedVision(DONE), backend=Hanging(),  # type: ignore[arg-type]
+        approve=lambda _name, _args: True, audit=Audit(),
+        config=ComputerUseConfig(observation="uia", enabled=True, model="m"),
+        own_pid=OWN_PID, stop=stop, on_step=lambda _text: None, provider_timeout=15.0,
+        clock=clock, sleep=clock.sleep,
+    )
+    threading.Timer(0.2, stop.set).start()
+    started = time.monotonic()
+    try:
+        assert await session._read_elements(1, limit=100.0) == []
+        assert time.monotonic() - started < 2
+    finally:
+        release.set()
 
 
 async def test_reason_and_ask_user_secrets_are_masked() -> None:

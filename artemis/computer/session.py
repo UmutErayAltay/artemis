@@ -837,6 +837,19 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             + (f", {typed} karakter yazıldı" if typed else "")
         )
         stopped: Reason = "stopped" if outcome == "stopped" else "timeout"
+        if outcome == "oserror":
+            # Belirsiz sonuç (kural 5): kısmi girdi ya da silinmiş alan olabilir, başarı denmez.
+            self._audit.emit(
+                "computer_input_partial", turn_id=turn_id, action=action.type,
+                sent=typed, total=len(action.text or ""), reason=outcome, cleared=cleared,
+            )
+            return self._result(
+                "error",
+                f"Yazım işletim sistemi hatasıyla kesildi (belirsiz): en fazla {typed} karakter "
+                "gönderilmiş olabilir"
+                + ("; alan önce boşaltıldı" if cleared else "")
+                + "; hedefi doğrula.",
+            )
         if typed or cleared:
             # Yarım yazım başarı değildir ve gönderilen girdi geri alınmış sayılmaz. `clear` ile
             # boşaltılan alanın eski değeri de geri yüklenmez: hiç karakter gitmese bile söylenir.

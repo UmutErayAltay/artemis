@@ -558,6 +558,8 @@ class _Turn:
     calls: int = 0
     local_calls: int = 0
     seen: set[str] = field(default_factory=set)
+    # Başarıyla yürümüş yan etkili çağrıların imzaları: bunlar durum değişse de tekrar edilemez.
+    effects: set[str] = field(default_factory=set)
     denied: set[str] = field(default_factory=set)
     repeat_hinted: set[str] = field(default_factory=set)
     memory_saved: bool = False
@@ -1250,11 +1252,12 @@ class AgentLoop:
         if result.status == "denied":
             turn.denied.add(fingerprint)
         elif result.success and tool is not None and tool.risk is not Risk.READ_ONLY:
-            # Durum değişti (ör. klasör açıldı): önceki çağrıların aynısı artık
-            # meşru yeniden deneme ya da doğrulamadır. Arada değişiklik yoksa aynı
-            # çağrı yine "tekrar" sayılıp durdurulur (sonsuz döngü yok). Bu yan
-            # etkinin kendisi yasak kalır: aynı ekleme/taşıma iki kez yürümez.
-            turn.seen.clear()
+            # Durum değişti (ör. klasör açıldı): önceki okuma/başarısız çağrıların aynısı artık
+            # meşru yeniden deneme ya da doğrulamadır; onların imzası temizlenir. Daha önce
+            # başarıyla yürümüş yan etkiler (bu çağrı dahil) yasak kalır: aynı ekleme/taşıma
+            # iki kez yürümez. Arada değişiklik yoksa aynı çağrı yine "tekrar" sayılır.
+            turn.effects.add(fingerprint)
+            turn.seen &= turn.effects
             turn.seen.add(fingerprint)
         if result.status == "sent":
             turn.sent_tools.append(call.name)

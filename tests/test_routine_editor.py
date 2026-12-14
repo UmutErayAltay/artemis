@@ -392,3 +392,18 @@ def test_json_field_treats_null_default_as_missing(qt_app: QApplication) -> None
         assert field.value() is _MISSING
     finally:
         field.deleteLater()
+
+
+def test_schedule_follows_routine_name_not_row_order(qt_app: QApplication, tmp_path: Path) -> None:
+    # F4: liste yüklendikten sonra dosya sırası değişirse zaman yanlış rutine yazılmamalı.
+    config, path = make_config(tmp_path)
+    store = RoutineStore(path)
+    store.save([Routine(name="a", steps=[step()]), Routine(name="b", steps=[step()])])
+    section = RoutinesSection(config, registry=make_registry())
+    section.routine_list.setCurrentRow(1)  # "b"
+    store.save([Routine(name="b", steps=[step()]), Routine(name="a", steps=[step()])])
+    section.time_edit.setText("09:15")
+    section.save_time_button.click()
+    saved = {r.name: r.schedule for r in store.load()}
+    assert saved["a"] is None and saved["b"] is not None and saved["b"].at == "09:15"
+    section.deleteLater()

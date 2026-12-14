@@ -288,6 +288,7 @@ class ProactiveScheduler:
         if triggers.enabled:
             self._event_tracker.begin_tick(now)
             t_handled, left, t_capped = await self._run_triggers(triggers.items, start, now, left)
+            self._event_tracker.end_tick()
             handled += t_handled
             capped = capped or t_capped
         if capped:

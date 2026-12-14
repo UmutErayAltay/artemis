@@ -255,6 +255,10 @@ class EventTriggerTracker:
         self._calendar_seen: set[tuple[str, str]] = set()
         self._chain_last_fired: dict[str, datetime] = {}
         self._tick_resumed = False
+        # Uyanma olayı teslim edilene (ya da bekleyen tetikleyici kalmayana) dek korunur:
+        # üst sınır/teslim hatasında eşleşen tetikleyici sonraki tikte de olayı görür.
+        self._resume_pending = False
+        self._resume_waiting: set[str] = set()
         self._tick_active_app: str | None | object = _UNSET
 
     def notify_resume(self) -> None:
@@ -263,8 +267,14 @@ class EventTriggerTracker:
 
     def begin_tick(self, now: datetime) -> None:
         """Tarama başında tek seferlik uyanma yoklaması ve ön plan önbelleği sıfırlaması."""
-        self._tick_resumed = self._resume.poll(now)
+        self._resume_pending = self._resume.poll(now) or self._resume_pending
+        self._tick_resumed = self._resume_pending
+        self._resume_waiting = set()
         self._tick_active_app = _UNSET
+
+    def end_tick(self) -> None:
+        """Tarama sonu: eşleşip teslim edilemeyen uyanma tetikleyicisi yoksa olay tüketilir."""
+        self._resume_pending = bool(self._resume_waiting)
 
     def current_active_app(self) -> str | None:
         """Bu tarama içindeki ön plan uygulamasını döndürür (gerektiğinde bir kez sorgular)."""
@@ -288,6 +298,7 @@ class EventTriggerTracker:
     def mark_fired(self, trigger: TriggerConfig, match: TriggerMatch, now: datetime) -> None:
         """Başarılı teslimden sonra bekleme süresini ve yineleme kilidini günceller."""
         self._last_fired[trigger.name] = now
+        self._resume_waiting.discard(trigger.name)
         if trigger.kind == "app_opened":
             self._app_baseline[trigger.name] = True
             self._app_edge_key.pop(trigger.name, None)
@@ -413,6 +424,7 @@ class EventTriggerTracker:
             return None
         if self._cooldown_active(trigger, now, store):
             return None
+        self._resume_waiting.add(trigger.name)
         body = sanitize_name(fill(trigger.message, name=trigger.name), 600)
         suggest = (
             sanitize_name(fill(trigger.suggest, name=trigger.name), 500)

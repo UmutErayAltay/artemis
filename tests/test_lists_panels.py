@@ -234,6 +234,23 @@ def test_history_unloaded_vs_loaded_empty(app: QApplication) -> None:
     assert empty.action_button is not None and empty.action_button.isHidden()
 
 
+def test_retention_result_keeps_turns_and_reloads_list(app: QApplication) -> None:
+    # F3: saklama sonucu recent_turns taşımaz; liste "Kayıt yok"a düşmemeli, yeniden istenmeli.
+    panel = DataPanel()
+    panel.set_busy(False)
+    turn = {"created_at": "2026-12-01", "user": "merhaba", "answer": "selam"}
+    _loaded(panel, days=30, turns=[turn])
+    seen: list[Any] = []
+    panel.tool_requested.connect(lambda name, args: seen.append((name, args)))
+    panel.accept_result(
+        "conversation_history",
+        _ok({"turns": 1, "retention_days": 7, "removed": 0, "action": "retention"}),
+    )
+    assert panel.history_empty.title_label.text() != "Kayıt yok"
+    assert panel._turns == [turn]
+    assert seen == [("conversation_history", HistoryArguments(action="list"))]
+
+
 def test_autoload_only_when_allowed(app: QApplication) -> None:
     def run(panel: DataPanel, show: bool, busy: bool) -> list[Any]:
         seen: list[Any] = []
