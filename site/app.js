@@ -73,32 +73,46 @@
   /* Single pace constant: scroll travel in viewport heights (spacer = travel + 1 viewport) */
   var SCROLL_TRAVEL_VH = { desktop: 4, mobile: 4.5 };
   var DAMPING = { desktop: 0.20, mobile: 0.24 };
+  var COUNTER_DURATION_MS = 1000;
 
   /* Scene copy windows [inStart, inEnd, outStart, outEnd] on normalized track [0..1] */
-  var WINDOWS = [
-    [0.00, 0.00, 0.055, 0.085], [0.095, 0.12, 0.20, 0.225], [0.29, 0.325, 0.50, 0.535],
-    [0.55, 0.575, 0.655, 0.68], [0.695, 0.72, 0.795, 0.82], [0.84, 0.88, 1.00, 1.00]
+  var WINDOWS_DESKTOP = [
+    [0.00, 0.00, 0.035, 0.08],  [0.10, 0.125, 0.24, 0.26],  [0.31, 0.34, 0.505, 0.535],
+    [0.55, 0.575, 0.66, 0.685], [0.70, 0.725, 0.81, 0.835], [0.85, 0.88, 1.00, 1.00]
   ];
-  var WAYPOINTS = [0.00, 0.16, 0.43, 0.62, 0.76, 1.00];
+  var WINDOWS_MOBILE = [
+    [0.00, 0.00, 0.04, 0.08],   [0.10, 0.125, 0.24, 0.26],  [0.31, 0.34, 0.505, 0.535],
+    [0.55, 0.575, 0.66, 0.685], [0.70, 0.725, 0.81, 0.835], [0.85, 0.88, 1.00, 1.00]
+  ];
+  var WAYPOINTS = [0.00, 0.18, 0.42, 0.62, 0.77, 1.00];
 
-  /* Camera keyframes [p, tx, ty, tz, rx, ry]. Plateau 0.35..0.45 freezes the Peak (40vh desktop). */
+  /* Real control rectangles [left%, top%, width%, height%] on site/assets/projects.png (1080x920):
+     0: New job panel, 1: Task input, 2: Approve and start draft button, 3: Discard draft button */
+  var UIA_RECTS = [
+    [0.4, 21.5, 55.0, 78.0],
+    [1.6, 51.1, 52.2, 6.6],
+    [78.8, 85.1, 17.2, 3.9],
+    [58.5, 91.2, 9.6, 3.9]
+  ];
+
+  /* Camera keyframes [p, tx, ty, tz, rx, ry]. Plateau 0.355..0.455 freezes the Peak (40vh desktop / 45vh mobile). */
   var CAM_DESKTOP = [
-    [0.00, 0, 0, 0, 2.0, 0.0],          [0.07, -110, -8, 35, 1.2, -0.8],
-    [0.125, -660, 0, 35, 0.2, 2.8],     [0.21, -840, 0, 55, 0.0, 2.2],
-    [0.285, -1240, 8, 130, 0.0, 1.4],   [0.35, -1560, 0, 220, 0.0, 0.8],
-    [0.45, -1560, 0, 220, 0.0, 0.8],    [0.52, -1620, 4, 180, 0.0, 0.4],
-    [0.58, -2480, 18, -40, -1.0, -1.4], [0.665, -2580, 18, -50, -0.6, -0.9],
-    [0.725, -3300, 6, -55, 1.8, 2.0],   [0.805, -3420, 20, -110, 2.4, 1.2],
-    [0.90, -1950, 0, -1040, 2.0, 0.0],  [1.00, -1900, 0, -1180, 1.5, 0.0]
+    [0.00, 0, 0, 0, 1.5, 0.0],          [0.08, -85, -55, 165, 0.4, 0.6],
+    [0.13, -860, 0, 50, 0.0, 1.6],      [0.24, -920, 0, 75, 0.0, 1.0],
+    [0.30, -1380, 6, 145, 0.0, 1.0],    [0.355, -1680, 0, 220, 0.0, 0.8],
+    [0.455, -1680, 0, 220, 0.0, 0.8],   [0.52, -1740, 4, 180, 0.0, 0.4],
+    [0.575, -2600, 18, -40, -1.0, -1.4],[0.665, -2700, 18, -50, -0.6, -0.9],
+    [0.725, -3420, 6, -40, 1.4, 1.4],   [0.81, -3500, 16, -70, 1.8, 0.9],
+    [0.90, -2060, 0, -1040, 1.8, 0.0],  [1.00, -2020, 0, -1180, 1.5, 0.0]
   ];
   var CAM_MOBILE = [
-    [0.00, 0, 0, 0, 1.5, 0],            [0.07, 0, -110, 18, 1.0, 0],
-    [0.125, 0, -650, 10, 0.5, 0],       [0.21, 0, -780, 20, 0.2, 0],
-    [0.285, 0, -1120, 60, 0.0, 0],      [0.35, 0, -1330, 90, 0.0, 0],
-    [0.45, 0, -1330, 90, 0.0, 0],       [0.52, 0, -1420, 60, 0.0, 0],
-    [0.58, 0, -1990, -20, 0.5, 0],      [0.665, 0, -2120, -20, 0.5, 0],
-    [0.725, 0, -2580, -20, 1.0, 0],     [0.805, 0, -2700, -60, 1.5, 0],
-    [0.90, 0, -2920, -680, 1.8, 0],     [1.00, 0, -2950, -780, 1.5, 0]
+    [0.00, 0, 0, 0, 1.5, 0],            [0.08, 0, -30, 90, 0.6, 0],
+    [0.125, 0, -925, 20, 0.4, 0],       [0.245, 0, -960, 45, 0.1, 0],
+    [0.30, 0, -1680, 45, 0.0, 0],       [0.355, 0, -1860, 55, 0.0, 0],
+    [0.455, 0, -1860, 55, 0.0, 0],      [0.52, 0, -1940, 35, 0.0, 0],
+    [0.575, 0, -2820, -20, 0.5, 0],     [0.665, 0, -2860, -20, 0.5, 0],
+    [0.725, 0, -3780, -10, 0.8, 0],     [0.81, 0, -3810, -30, 1.0, 0],
+    [0.90, 0, -4020, -680, 1.6, 0],     [1.00, 0, -4050, -780, 1.5, 0]
   ];
 
   var $ = function (id) { return document.getElementById(id); };
@@ -106,6 +120,7 @@
 
   var root = document.documentElement;
   var cameraEl = $('world-camera'), spacerEl = $('scroll-spacer'), sentinelEl = $('counter-sentinel');
+  var heroShadowEl = $('hero-ground-shadow'), uiaFocusEl = $('uia-focus-box');
   var reticleEl = $('peak-cursor-layer'), cursorEl = $('peak-cursor'), ringEl = $('peak-ring');
   var wavePathEl = $('voice-wave-path'), toastEl = $('motion-toast'), readmeLink = $('close-readme-link');
   var escBtn = $('motion-toggle'), escBtnText = escBtn ? escBtn.querySelector('span') : null;
@@ -114,7 +129,7 @@
 
   var scenes = $$('.scene');
   var sceneBodies = scenes.map(function (s) { return s.querySelector('.scene-body'); });
-  var wpLinks = $$('.wp-link'), pipeNodes = $$('.pipe-node');
+  var wpLinks = $$('.wp-link'), pipeNodes = $$('.pipe-node'), uiaItems = $$('.uia-item');
   var statNodes = $$('[data-count-to]'), langBtns = $$('.lang-btn');
   var paneMap = {};
   var paneHomes = $$('[data-pane]').map(function (el) {
@@ -128,10 +143,10 @@
   var finePointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   var reducedMQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
-  var lastW = 0, vwScale = 1, maxScroll = 1, targetP = 0, smoothP = 0;
+  var lastW = 0, lastH = 0, vwScale = 1, maxScroll = 1, targetP = 0, smoothP = 0;
   var targetMx = 0, targetMy = 0, smoothMx = 0, smoothMy = 0;
-  var rafId = 0, lastFrameNow = 0, activeWp = 0, toastTimer = 0;
-  var copyTimer = 0, copyActive = false, inConstellation = false;
+  var rafId = 0, lastFrameNow = 0, activeWp = 0, activeUia = 0, toastTimer = 0;
+  var copyTimer = 0, copyActive = false, inConstellation = false, inHeroFlanks = false;
   var countersTriggered = false, counterStart = 0, countersDone = false, counterObserver = null;
 
   function t(key) { return DICT[key] ? DICT[key][langIdx] : ''; }
@@ -235,6 +250,25 @@
     toastTimer = window.setTimeout(function () { toastEl.classList.remove('is-visible'); }, 2800);
   }
 
+  function clearParallax() {
+    ['panel', 'welcome', 'settings-ses'].forEach(function (k) {
+      if (!paneMap[k]) return;
+      paneMap[k].style.removeProperty('--pmx');
+      paneMap[k].style.removeProperty('--pmy');
+    });
+  }
+
+  function clearHeroFlanks() {
+    if (!inHeroFlanks) return;
+    inHeroFlanks = false;
+    ['welcome', 'settings-ses'].forEach(function (k) {
+      if (!paneMap[k]) return;
+      paneMap[k].style.removeProperty('--cx');
+      paneMap[k].style.removeProperty('--cy');
+      paneMap[k].style.removeProperty('--cz');
+    });
+  }
+
   function toggleMotionStop() {
     if (!isWorld) return;
     motionStopped = !motionStopped;
@@ -244,13 +278,22 @@
     if (motionStopped) {
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       targetMx = targetMy = smoothMx = smoothMy = 0;
-      if (countersTriggered && !countersDone) writeFinalCounters();
+      clearParallax();
+      if (cameraEl) {
+        var cam = sampleCamera(smoothP);
+        var camX = isMobile ? cam[1] : cam[1] * vwScale;
+        cameraEl.style.transform = 'translate3d(' + camX.toFixed(1) + 'px,' + cam[2].toFixed(1) + 'px,' +
+          cam[3].toFixed(1) + 'px) rotateX(' + cam[4].toFixed(2) + 'deg) rotateY(' + cam[5].toFixed(2) + 'deg)';
+      }
+      if (countersTriggered) writeFinalCounters();
+      else statNodes.forEach(function (el) { el.textContent = el.getAttribute('data-count-to') + (el.getAttribute('data-count-suffix') || ''); });
+      renderCopyOnly(targetP, performance.now());
       showToast(t('toast_stopped'));
     } else {
       smoothP = targetP;
       measure(true);
       showToast(t('toast_resumed'));
-      renderFrame(smoothP, performance.now());
+      if (renderFrame(smoothP, performance.now())) scheduleTick();
     }
   }
 
@@ -276,7 +319,12 @@
 
   function mountWorldPanes(enable) {
     if (!cameraEl) return;
-    if (!enable) clearConstellation();
+    if (!enable) {
+      clearConstellation();
+      clearHeroFlanks();
+      clearParallax();
+      if (heroShadowEl) heroShadowEl.style.opacity = '';
+    }
     paneHomes.forEach(function (item) {
       if (enable) { cameraEl.appendChild(item.el); return; }
       item.el.style.opacity = '';
@@ -289,9 +337,14 @@
   function measure(force) {
     if (!isWorld || !spacerEl) return;
     var w = window.innerWidth, h = window.innerHeight || 720;
-    if (!force && isMobile && Math.abs(w - lastW) < 12) return;
+    if (!force && isMobile && Math.abs(w - lastW) < 12 && Math.abs(h - lastH) < 140) return;
     lastW = w;
+    lastH = h;
     isMobile = w < 768;
+    if (isMobile) {
+      targetMx = targetMy = smoothMx = smoothMy = 0;
+      clearParallax();
+    }
     if (!motionStopped) {
       vwScale = isMobile ? 1 : clamp(w / 1440, 0.70, 1.20);
       root.style.setProperty('--vw-scale', vwScale.toFixed(4));
@@ -301,7 +354,7 @@
     spacerEl.style.height = totalH + 'px';
     maxScroll = Math.max(totalH - h, 1);
     targetP = clamp(window.scrollY / maxScroll, 0, 1);
-    if (motionStopped) renderCopyOnly(targetP); else scheduleTick();
+    if (motionStopped) renderCopyOnly(targetP, performance.now()); else scheduleTick();
   }
 
   function sampleCamera(p) {
@@ -329,16 +382,38 @@
     return { o: 1, shift: 0 };
   }
 
-  function renderCopyOnly(p) {
+  function renderUia(p) {
+    if (!uiaFocusEl && !uiaItems.length) return;
+    var inRange = p >= 0.08 && p <= 0.29;
+    if (uiaFocusEl) uiaFocusEl.style.opacity = inRange ? '1' : '0';
+    var step = p < 0.154 ? 0 : p < 0.183 ? 1 : p < 0.212 ? 2 : 3;
+    if (step === activeUia) return;
+    activeUia = step;
+    if (uiaFocusEl) {
+      var r = UIA_RECTS[step];
+      uiaFocusEl.style.left = r[0] + '%';
+      uiaFocusEl.style.top = r[1] + '%';
+      uiaFocusEl.style.width = r[2] + '%';
+      uiaFocusEl.style.height = r[3] + '%';
+    }
+    for (var i = 0; i < uiaItems.length; i++) {
+      uiaItems[i].classList.toggle('is-current', i === step);
+    }
+  }
+
+  function renderCopyOnly(p, now) {
+    var wins = isMobile ? WINDOWS_MOBILE : WINDOWS_DESKTOP;
     var bestIdx = 0, bestO = -1;
     for (var i = 0; i < scenes.length; i++) {
-      var st = windowState(p, WINDOWS[i]), sc = scenes[i];
+      var st = windowState(p, wins[i]), sc = scenes[i];
       sc.style.opacity = st.o.toFixed(3);
       sc.classList.toggle('is-active', st.o > 0.005);
       sc.classList.toggle('is-interactive', st.o > 0.5);
       if (sceneBodies[i] && !motionStopped) sceneBodies[i].style.setProperty('--copy-ty', st.shift.toFixed(1) + 'px');
+      if (i === 4 && st.o > 0.05 && !countersTriggered) startCounters(now);
       if (st.o > bestO) { bestO = st.o; bestIdx = i; }
     }
+    renderUia(p);
     if (bestO <= 0.02) {
       var minD = 9;
       for (var w = 0; w < WAYPOINTS.length; w++) {
@@ -356,46 +431,46 @@
   }
 
   function renderPeak(p) {
-    var desat = p < 0.34 || p > 0.535 ? 0 : p < 0.37 ? smoothstep((p - 0.34) / 0.03)
-      : p <= 0.48 ? 1 : 1 - smoothstep((p - 0.48) / 0.055);
+    var desat = p < 0.345 || p > 0.535 ? 0 : p < 0.375 ? smoothstep((p - 0.345) / 0.03)
+      : p <= 0.485 ? 1 : 1 - smoothstep((p - 0.485) / 0.05);
     root.style.setProperty('--peak-desat', desat.toFixed(3));
 
     if (paneMap.approval) {
       if (p <= 0.60) {
-        var appIn = smoothstep((p - 0.39) / 0.04), appOut = p > 0.51 ? smoothstep((p - 0.51) / 0.035) : 0;
+        var appIn = smoothstep((p - 0.395) / 0.04), appOut = p > 0.515 ? smoothstep((p - 0.515) / 0.035) : 0;
         paneMap.approval.style.opacity = (appIn * (1 - appOut)).toFixed(3);
         paneMap.approval.style.setProperty('--pz', ((isMobile ? -120 : -240) + appIn * (isMobile ? 95 : 150)).toFixed(1) + 'px');
       } else {
         paneMap.approval.style.setProperty('--pz', isMobile ? '-120px' : '-240px');
-        if (p <= 0.815) paneMap.approval.style.opacity = '0';
+        if (p <= 0.825) paneMap.approval.style.opacity = '0';
       }
     }
     if (paneMap.target) {
-      paneMap.target.style.opacity = (p >= 0.24 && p <= 0.43 ? 1 - smoothstep((p - 0.39) / 0.035) : 0).toFixed(3);
+      paneMap.target.style.opacity = (p >= 0.265 && p <= 0.435 ? 1 - smoothstep((p - 0.395) / 0.035) : 0).toFixed(3);
     }
     if (!reticleEl || !cursorEl || !ringEl) return;
 
-    var retO = p < 0.265 || p > 0.48 ? 0 : p < 0.285 ? smoothstep((p - 0.265) / 0.02)
-      : p <= 0.45 ? 1 : 1 - smoothstep((p - 0.45) / 0.03);
+    var retO = p < 0.275 || p > 0.485 ? 0 : p < 0.295 ? smoothstep((p - 0.275) / 0.02)
+      : p <= 0.455 ? 1 : 1 - smoothstep((p - 0.455) / 0.03);
     reticleEl.style.opacity = retO.toFixed(3);
     if (retO <= 0.005) return;
 
-    var tr = smoothstep((p - 0.27) / 0.08);
+    var tr = smoothstep((p - 0.28) / 0.075);
     cursorEl.setAttribute('transform', 'translate(' + lerp(74, 272, tr).toFixed(1) + ' ' +
       (lerp(234, 134, tr) - Math.sin(tr * Math.PI) * 18).toFixed(1) + ')');
-    var rc = smoothstep((p - 0.345) / 0.045);
+    var rc = smoothstep((p - 0.35) / 0.045);
     ringEl.style.opacity = rc.toFixed(3);
     ringEl.setAttribute('transform', 'translate(278 136) scale(' + lerp(2.5, 1.0, rc).toFixed(3) + ')');
   }
 
   function renderWaveform(p) {
-    if (paneMap['settings-ses'] && p <= 0.815) {
+    if (paneMap['settings-ses'] && p >= 0.12 && p <= 0.825) {
       var sesIn = smoothstep((p - 0.53) / 0.04);
       var sesOut = p > 0.665 ? smoothstep((p - 0.665) / 0.035) : 0;
       paneMap['settings-ses'].style.opacity = (sesIn * (1 - sesOut) * (isMobile ? 0.42 : 0.44)).toFixed(3);
     }
-    if (!wavePathEl || p < 0.535 || p > 0.695) return;
-    var s = clamp((p - 0.555) / 0.105, 0, 1), head = lerp(-0.06, 1.04, s), d = '';
+    if (!wavePathEl || p < 0.535 || p > 0.70) return;
+    var s = clamp((p - 0.555) / 0.11, 0, 1), head = lerp(-0.06, 1.04, s), d = '';
     for (var i = 0; i <= 72; i++) {
       var u = i / 72, dist = Math.abs(u - head);
       var env = (0.18 * Math.sin(u * Math.PI) + 0.88 * Math.exp(-dist * dist * 9)) * (0.45 + 0.55 * Math.sin(Math.min(s * 1.25, 1) * Math.PI * 0.82 + 0.22));
@@ -417,38 +492,116 @@
     el.style.opacity = opacity.toFixed(3);
   }
 
-  function renderConstellation(p) {
-    var c = smoothstep((p - 0.815) / 0.115);
-    if (c <= 0.001) {
-      if (inConstellation) clearConstellation();
+  function setPaneParallax(name, dx, dy) {
+    var el = paneMap[name];
+    if (!el) return;
+    el.style.setProperty('--pmx', dx.toFixed(1) + 'px');
+    el.style.setProperty('--pmy', dy.toFixed(1) + 'px');
+  }
+
+  function renderPanes(p) {
+    if (heroShadowEl) {
+      var shO = isMobile || p > 0.13 ? 0 : p < 0.08 ? 1 : 1 - smoothstep((p - 0.08) / 0.05);
+      heroShadowEl.style.opacity = shO.toFixed(3);
+    }
+
+    if (finePointer && !isMobile && !motionStopped) {
+      setPaneParallax('panel', smoothMx * 11, smoothMy * 6.5);
+      setPaneParallax('welcome', -smoothMx * 6, -smoothMy * 3.5);
+      setPaneParallax('settings-ses', -smoothMx * 5, -smoothMy * 3);
+    } else {
+      clearParallax();
+    }
+
+    if (p > 0.825) {
+      clearHeroFlanks();
       return;
     }
-    inConstellation = true;
-    root.classList.toggle('is-close', c > 0.25);
 
-    var dimFast = smoothstep(c * 1.4);
-    var fadeOut = 1 - smoothstep(c * 2);
-    if (paneMap['auto-warning']) {
-      paneMap['auto-warning'].style.opacity = ((isMobile ? 0.48 : 0.72) * fadeOut).toFixed(3);
+    if (inConstellation) clearConstellation();
+
+    if (!isMobile && p < 0.12) {
+      inHeroFlanks = true;
+      var flankO = 0.26 * (1 - smoothstep((p - 0.04) / 0.055));
+      setPaneOffset('welcome', -4540 * vwScale, 75, -170, flankO);
+      setPaneOffset('settings-ses', -2370 * vwScale, 365, 40, flankO);
+    } else {
+      clearHeroFlanks();
     }
 
     if (isMobile) {
-      var mobIn = smoothstep((c - 0.2) / 0.8);
-      setPaneOffset('panel', -263 * c, 2519 * c, -240 * c, mobIn * 0.24);
-      setPaneOffset('approval', 248 * c, 1304 * c, -140 * c, mobIn * 0.28);
-      setPaneOffset('pet', -167 * c, 1213 * c, -210 * c, lerp(1, 0.28, c));
-      setPaneOffset('projects', 0, 0, 0, fadeOut);
+      if (paneMap.panel) {
+        paneMap.panel.style.opacity = (p < 0.085 ? 1 : p > 0.115 ? 0 : 1 - smoothstep((p - 0.085) / 0.03)).toFixed(3);
+      }
+      if (paneMap.projects) {
+        var mp = p < 0.085 || p > 0.285 ? 0 : p < 0.115 ? smoothstep((p - 0.085) / 0.03)
+          : p <= 0.255 ? 1 : 1 - smoothstep((p - 0.255) / 0.03);
+        paneMap.projects.style.opacity = mp.toFixed(3);
+      }
+      if (paneMap['auto-warning']) {
+        var maw = p < 0.275 || p > 0.555 ? 0 : p < 0.315 ? smoothstep((p - 0.275) / 0.04) * 0.48
+          : p <= 0.52 ? 0.48 : (1 - smoothstep((p - 0.52) / 0.035)) * 0.48;
+        paneMap['auto-warning'].style.opacity = maw.toFixed(3);
+      }
+      if (paneMap.pet) {
+        paneMap.pet.style.opacity = (p < 0.68 ? 0 : p < 0.715 ? smoothstep((p - 0.68) / 0.035) : 1).toFixed(3);
+      }
+      if (paneMap.welcome) {
+        paneMap.welcome.style.opacity = (p < 0.68 ? 0 : p < 0.715 ? smoothstep((p - 0.68) / 0.035) * 0.72 : 0.72).toFixed(3);
+      }
+      if (paneMap['settings-ses'] && p < 0.12) paneMap['settings-ses'].style.opacity = '0';
+      return;
+    }
+
+    if (paneMap.panel) {
+      paneMap.panel.style.opacity = (p < 0.095 ? 1 : p > 0.13 ? 0 : 1 - smoothstep((p - 0.095) / 0.035)).toFixed(3);
+    }
+    if (paneMap.projects) {
+      var dp = p < 0.07 || p > 0.31 ? 0 : p < 0.105 ? smoothstep((p - 0.07) / 0.035)
+        : p <= 0.275 ? 1 : 1 - smoothstep((p - 0.275) / 0.035);
+      paneMap.projects.style.opacity = dp.toFixed(3);
+    }
+    if (paneMap['auto-warning']) {
+      var daw = p < 0.27 || p > 0.555 ? 0 : p < 0.31 ? smoothstep((p - 0.27) / 0.04) * 0.72
+        : p <= 0.52 ? 0.72 : (1 - smoothstep((p - 0.52) / 0.035)) * 0.72;
+      paneMap['auto-warning'].style.opacity = daw.toFixed(3);
+    }
+    if (paneMap.pet) {
+      paneMap.pet.style.opacity = (p < 0.67 ? 0 : p < 0.705 ? smoothstep((p - 0.67) / 0.035) : 1).toFixed(3);
+    }
+    if (paneMap.welcome && p >= 0.12) {
+      paneMap.welcome.style.opacity = (p < 0.67 ? 0 : p < 0.705 ? smoothstep((p - 0.67) / 0.035) * 0.85 : 0.85).toFixed(3);
+    }
+  }
+
+  function renderConstellation(p) {
+    if (p <= 0.825) {
+      if (inConstellation) clearConstellation();
+      return;
+    }
+    var c = smoothstep((p - 0.825) / 0.105);
+    inConstellation = true;
+    root.classList.toggle('is-close', c > 0.25);
+
+    if (paneMap['auto-warning']) paneMap['auto-warning'].style.opacity = '0';
+
+    if (isMobile) {
+      var mobIn = smoothstep((c - 0.15) / 0.85);
+      setPaneOffset('panel', -263 * c, 3619 * c, -240 * c, mobIn * 0.24);
+      setPaneOffset('approval', 248 * c, 1854 * c, -140 * c, mobIn * 0.28);
+      setPaneOffset('pet', -167 * c, 1123 * c, -210 * c, lerp(1, 0.28, c));
+      setPaneOffset('projects', 0, 0, 0, 0);
       setPaneOffset('settings-ses', 0, 0, 0, 0);
       setPaneOffset('welcome', 0, 0, 0, 0.72 * (1 - smoothstep(c * 1.6)));
       return;
     }
 
-    setPaneOffset('panel', 661 * vwScale * c, -817 * c, -360 * c, lerp(1, 0.26, dimFast));
-    setPaneOffset('projects', -498 * vwScale * c, 611 * c, -640 * c, lerp(1, 0.22, dimFast));
+    setPaneOffset('panel', 781 * vwScale * c, -787 * c, -460 * c, c * 0.26);
+    setPaneOffset('projects', -538 * vwScale * c, 611 * c, -780 * c, c * 0.22);
     setPaneOffset('approval', -1298 * vwScale * c, -48 * c, -180 * c, c * 0.30);
     setPaneOffset('settings-ses', 285 * vwScale * c, -417 * c, -60 * c, c * 0.24);
-    setPaneOffset('pet', -549 * vwScale * c, 169 * c, -210 * c, lerp(1, 0.32, c));
-    setPaneOffset('welcome', -620 * vwScale * c, 435 * c, -210 * c, lerp(0.85, 0.26, c));
+    setPaneOffset('pet', -509 * vwScale * c, 164 * c, -285 * c, lerp(1, 0.32, c));
+    setPaneOffset('welcome', -580 * vwScale * c, 430 * c, -210 * c, lerp(0.85, 0.26, c));
   }
 
   function writeFinalCounters() {
@@ -456,9 +609,21 @@
     statNodes.forEach(function (el) { el.textContent = el.getAttribute('data-count-to') + (el.getAttribute('data-count-suffix') || ''); });
   }
 
+  function startCounters(now) {
+    if (countersTriggered) return;
+    countersTriggered = true;
+    if (counterObserver) { counterObserver.disconnect(); counterObserver = null; }
+    if (!isWorld || motionStopped) {
+      writeFinalCounters();
+      return;
+    }
+    counterStart = now || performance.now();
+    scheduleTick();
+  }
+
   function updateCounters(now) {
     if (!countersTriggered || countersDone) return false;
-    var k = clamp((now - counterStart) / 1400, 0, 1), eased = 1 - Math.pow(1 - k, 3);
+    var k = clamp((now - counterStart) / COUNTER_DURATION_MS, 0, 1), eased = 1 - Math.pow(1 - k, 3);
     statNodes.forEach(function (el) {
       el.textContent = Math.round((parseInt(el.getAttribute('data-count-to'), 10) || 0) * eased) + (el.getAttribute('data-count-suffix') || '');
     });
@@ -469,15 +634,16 @@
   function renderFrame(p, now) {
     var cam = sampleCamera(p);
     var camX = isMobile ? cam[1] : cam[1] * vwScale;
-    var mx = finePointer && !isMobile ? smoothMx : 0, my = finePointer && !isMobile ? smoothMy : 0;
+    var mx = finePointer && !isMobile ? smoothMx * 5 : 0, my = finePointer && !isMobile ? smoothMy * 3 : 0;
     if (cameraEl) {
       cameraEl.style.transform = 'translate3d(' + (camX + mx).toFixed(1) + 'px,' + (cam[2] + my).toFixed(1) + 'px,' +
         cam[3].toFixed(1) + 'px) rotateX(' + cam[4].toFixed(2) + 'deg) rotateY(' + cam[5].toFixed(2) + 'deg)';
     }
+    renderPanes(p);
     renderPeak(p);
     renderWaveform(p);
     renderConstellation(p);
-    renderCopyOnly(p);
+    renderCopyOnly(p, now);
     return updateCounters(now);
   }
 
@@ -488,12 +654,12 @@
     lastFrameNow = now;
     var baseDamp = isMobile ? DAMPING.mobile : DAMPING.desktop;
     var damp = 1 - Math.pow(1 - baseDamp, dt / 16.667);
-    var mDamp = 1 - Math.pow(1 - 0.10, dt / 16.667);
+    var mDamp = 1 - Math.pow(1 - 0.12, dt / 16.667);
     smoothP += (targetP - smoothP) * damp;
     smoothMx += (targetMx - smoothMx) * mDamp;
     smoothMy += (targetMy - smoothMy) * mDamp;
     var pDone = Math.abs(targetP - smoothP) < 0.0001;
-    var mDone = Math.abs(targetMx - smoothMx) < 0.08 && Math.abs(targetMy - smoothMy) < 0.08;
+    var mDone = Math.abs(targetMx - smoothMx) < 0.004 && Math.abs(targetMy - smoothMy) < 0.004;
     if (pDone) smoothP = targetP;
     if (mDone) { smoothMx = targetMx; smoothMy = targetMy; }
     var busy = renderFrame(smoothP, now);
@@ -513,7 +679,7 @@
   window.addEventListener('scroll', function () {
     if (!isWorld) return;
     targetP = clamp(window.scrollY / maxScroll, 0, 1);
-    if (motionStopped) renderCopyOnly(targetP);
+    if (motionStopped) renderCopyOnly(targetP, performance.now());
     else scheduleTick();
   }, { passive: true });
 
@@ -525,8 +691,8 @@
   if (finePointer) {
     window.addEventListener('pointermove', function (e) {
       if (!isWorld || motionStopped || isMobile) return;
-      targetMx = (0.5 - e.clientX / Math.max(window.innerWidth, 1)) * 22;
-      targetMy = (0.5 - e.clientY / Math.max(window.innerHeight, 1)) * 14;
+      targetMx = clamp((0.5 - e.clientX / Math.max(window.innerWidth, 1)) * 2, -1, 1);
+      targetMy = clamp((0.5 - e.clientY / Math.max(window.innerHeight, 1)) * 2, -1, 1);
       scheduleTick();
     }, { passive: true });
   }
@@ -548,12 +714,9 @@
     counterObserver = new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
         if (!entry.isIntersecting || countersTriggered) return;
-        countersTriggered = true;
-        counterObserver.disconnect();
-        if (!isWorld || motionStopped) writeFinalCounters();
-        else { counterStart = performance.now(); scheduleTick(); }
+        startCounters(performance.now());
       });
-    }, { threshold: 0.05 });
+    }, { threshold: 0.01 });
     counterObserver.observe(sentinelEl);
   }
 
@@ -566,6 +729,15 @@
         root.style.removeProperty('--peak-desat');
         root.style.removeProperty('--vw-scale');
         mountWorldPanes(false);
+        if (uiaFocusEl) {
+          uiaFocusEl.style.left = '';
+          uiaFocusEl.style.top = '';
+          uiaFocusEl.style.width = '';
+          uiaFocusEl.style.height = '';
+          uiaFocusEl.style.opacity = '';
+        }
+        activeUia = 0;
+        uiaItems.forEach(function (el, idx) { el.classList.toggle('is-current', idx === 0); });
         scenes.forEach(function (sc, i) {
           sc.style.opacity = '';
           sc.classList.remove('is-active', 'is-interactive');
@@ -573,12 +745,16 @@
         });
         writeFinalCounters();
       } else {
-        mountWorldPanes(true); measure(true); observeCounters(); renderFrame(smoothP, performance.now());
+        mountWorldPanes(true); measure(true); observeCounters();
+        if (renderFrame(smoothP, performance.now())) scheduleTick();
       }
     });
   }
 
   langBtns.forEach(function (b) { b.addEventListener('click', function () { applyLang(b.getAttribute('data-lang'), true); }); });
   applyLang(detectLang(), false);
-  if (isWorld) { mountWorldPanes(true); measure(true); observeCounters(); smoothP = targetP; renderFrame(smoothP, performance.now()); }
+  if (isWorld) {
+    mountWorldPanes(true); measure(true); observeCounters(); smoothP = targetP;
+    if (renderFrame(smoothP, performance.now())) scheduleTick();
+  }
 })();

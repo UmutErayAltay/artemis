@@ -80,6 +80,7 @@
     <div class="world-grain" aria-hidden="true"></div>
     <div class="world-camera" id="world-camera">
       <div class="world-floor" aria-hidden="true"></div>
+      <div class="hero-ground-shadow" id="hero-ground-shadow" aria-hidden="true"></div>
       <!-- Panes ([data-pane]) mount here dynamically in world mode so zero images are duplicated -->
     </div>
 
@@ -115,7 +116,7 @@
           <a class="btn btn--primary" href="https://github.com/UmutErayAltay/artemis/releases" rel="noopener noreferrer" data-i18n="cta_download">Download</a>
           <a class="btn btn--quiet" href="https://github.com/UmutErayAltay/artemis" rel="noopener noreferrer" data-i18n="cta_github">GitHub</a>
         </div>
-        <p class="honest-note" data-i18n="hero_unsigned">Windows installers are unsigned; verify downloads against SHA256SUMS.txt.</p>
+        <p class="honest-note hero-unsigned" data-i18n="hero_unsigned">Windows installers are unsigned; verify downloads against SHA256SUMS.txt.</p>
       </div>
 
       <figure class="pane pane--panel" data-pane="panel">
@@ -133,16 +134,19 @@
         <div class="uia-card" aria-labelledby="uia-label">
           <p id="uia-label" class="uia-label" data-i18n="s2_illus">Illustration (example UIA controls, not a live capture)</p>
           <ul class="uia-list">
-            <li><span class="uia-kind">Window</span> <span class="uia-name">"Quarterly Notes"</span></li>
-            <li><span class="uia-kind">Edit</span> <span class="uia-name">"Document body"</span></li>
-            <li><span class="uia-kind">Button</span> <span class="uia-name">"Save"</span></li>
-            <li><span class="uia-kind">Button</span> <span class="uia-name">"Close"</span></li>
+            <li class="uia-item is-current" data-uia-step="0"><span class="uia-kind">Window</span> <span class="uia-name">"Quarterly Notes"</span></li>
+            <li class="uia-item" data-uia-step="1"><span class="uia-kind">Edit</span> <span class="uia-name">"Document body"</span></li>
+            <li class="uia-item" data-uia-step="2"><span class="uia-kind">Button</span> <span class="uia-name">"Save"</span></li>
+            <li class="uia-item" data-uia-step="3"><span class="uia-kind">Button</span> <span class="uia-name">"Close"</span></li>
           </ul>
         </div>
       </div>
 
       <figure class="pane pane--projects" data-pane="projects">
         <img src="assets/projects.png" width="1080" height="920" decoding="async" alt="Artemis Projects panel showing a draft specification with Prepare, Review, and Start stages" data-i18n-alt="alt_projects">
+        <div class="uia-overlay" aria-hidden="true">
+          <div class="uia-focus-box" id="uia-focus-box"></div>
+        </div>
       </figure>
     </section>
 
