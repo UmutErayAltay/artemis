@@ -57,6 +57,7 @@ REASONS = {
     "echo",
     "output_requires_wake",
     "no_wake",
+    "no_wake_kws",
     "stt_error",
     "stt_cancelled",
     "waiting_previous",

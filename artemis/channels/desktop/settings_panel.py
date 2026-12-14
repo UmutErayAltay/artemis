@@ -829,6 +829,9 @@ class SettingsPanel(QWidget):
         """Seçili katalog modelinin kullanılabilir yerel yolunu döndürür."""
         return voice_settings_section.stt_model_path(self)
 
+    def refresh_microphones(self) -> None:
+        voice_settings_section.refresh_microphones(self)
+
     def _gpu_probe_done(self, gpu_mb: object) -> None:
         voice_settings_section.gpu_probe_done(self, gpu_mb)
 

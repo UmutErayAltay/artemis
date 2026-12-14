@@ -1217,7 +1217,8 @@ def run_desktop(
         # Ayar okunamazsa arayüz Türkçe kalır.
         with contextlib.suppress(OSError, ValueError, yaml.YAMLError):
             set_language(load_settings(config_path).language)
-    maybe_connect(config_path)
+    if not demo:  # demoda gerçek config'e dokunan bağlantı sihirbazı açılmaz (U6)
+        maybe_connect(config_path)
     window = build_window(config_path, demo=demo, voice=voice, app=app)
     if server is not None:
         server.setParent(window)

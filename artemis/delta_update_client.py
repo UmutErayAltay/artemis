@@ -11,6 +11,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -150,6 +151,31 @@ def frozen_install_dir() -> Path | None:
     return install_dir
 
 
+_WORK_PREFIX = "artemis-update-"
+
+
+def sweep_stale_work_dirs(root: Path | None = None, *, min_age: float = 86400.0) -> int:
+    """Önceki güncellemelerden kalan eski `artemis-update-*` geçici klasörlerini siler (U4).
+
+    Başarılı hazırlıkta güncelleyici bu klasörden çalışır; bu yüzden yalnız eskiler silinir.
+    """
+    base = root or Path(tempfile.gettempdir())
+    removed = 0
+    try:
+        candidates = [p for p in base.glob(f"{_WORK_PREFIX}*") if p.is_dir() and not p.is_symlink()]
+    except OSError:
+        return 0
+    now = time.time()
+    for path in candidates:
+        try:
+            if now - path.stat().st_mtime >= min_age:
+                shutil.rmtree(path)
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def _remove_leftover(path: Path) -> None:
     """Önceki denemeden kalan hazırlık, yedek ya da başarısız klasörünü kaldırır."""
     try:
@@ -193,13 +219,36 @@ def prepare_delta_launch(
     for leftover in (staging, backup, failed):
         _remove_leftover(leftover)
 
-    resolved_work_dir = (
-        work_dir if work_dir is not None else Path(tempfile.mkdtemp(prefix="artemis-update-"))
-    )
+    sweep_stale_work_dirs()
     try:
+        resolved_work_dir = (
+            work_dir if work_dir is not None else Path(tempfile.mkdtemp(prefix=_WORK_PREFIX))
+        )
         resolved_work_dir.mkdir(parents=True, exist_ok=True)
     except OSError as error:
         raise update_delta.DeltaError("Çalışma klasörü oluşturulamadı.") from error
+    try:
+        return _prepare_in_work_dir(
+            plan, install_dir, current_pid, download, resolved_work_dir, staging, backup, failed
+        )
+    except BaseException:
+        # Hazırlık yarıda kalırsa kendi açtığımız geçici klasör bırakılmaz (U4).
+        if work_dir is None:
+            shutil.rmtree(resolved_work_dir, ignore_errors=True)
+        raise
+
+
+def _prepare_in_work_dir(
+    plan: DeltaPlan,
+    install_dir: Path,
+    current_pid: int,
+    download: Callable[[VerifiedAsset, Path], Path],
+    resolved_work_dir: Path,
+    staging: Path,
+    backup: Path,
+    failed: Path,
+) -> PreparedLaunch:
+    parent = install_dir.parent
 
     manifest_path = download(plan.manifest, resolved_work_dir)
     delta_path = download(plan.delta, resolved_work_dir)

@@ -55,7 +55,7 @@ def _describe(routine: Routine) -> str:
 
 
 class RoutinesSection(QWidget):
-    # Artık yayılmaz (silme panelde doğrudan); pencere bağlantıları bozulmasın diye durur.
+    # Makro kaydedici `routine_save`i bu sinyalle gönderir; silme panelde doğrudan yapılır.
     tool_requested = Signal(str, object)
 
     def __init__(

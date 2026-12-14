@@ -662,6 +662,16 @@ class TelegramChannel:
 
     # ------------------------------------------------------------------ ses/fotoğraf/dosya
 
+    def _remove_photo_temp(self, name: str) -> None:
+        """Geçici fotoğrafı siler; Windows'ta iptalden sonra OCR iş parçacığı dosyayı tutuyorsa
+        silinemez: hata denetime yazılır, artık dosyayı sonraki açılış süpürür (G14)."""
+        try:
+            os.unlink(name)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            self._audit_download("photo", None, "temp_left")
+
     def _audit_download(self, kind: str, size: int | None, outcome: str) -> None:
         # İçerik ve dosya adı yazılmaz; yalnız tür, bayt sayısı ve sonuç.
         self.audit.emit("telegram_download", kind=kind, size=size, outcome=outcome)
@@ -821,8 +831,7 @@ class TelegramChannel:
                 self._refuse_media("photo", len(data), "error", t("Fotoğraf işlenemedi."))
                 return
         finally:
-            with contextlib.suppress(OSError):
-                os.unlink(name)
+            self._remove_photo_temp(name)
         if outcome.status != "ok":
             self._refuse_media("photo", len(data), f"ocr_{outcome.status}", outcome.message)
             return
@@ -971,6 +980,7 @@ class TelegramChannel:
         """Güncellemeleri işler. `give_up_on_conflict`: başka bir yoklayıcı (HTTP 409) varsa
         yeniden denemeden çıkar ve "HTTP 409" döner (masaüstü kanalı, ADR 0052)."""
         backoff = 1.0
+        sweep_stale_photo_temps()
         # Uzun yoklama iş parçacığında sürer; durdurma onu beklemeden fark edilir.
         stopper = asyncio.ensure_future(stop.wait())
         try:
@@ -1050,6 +1060,25 @@ def reset_startup_notice_state() -> None:
     """Testler için süreç içi açılış bildirimi kaydını sıfırlar."""
     with _NOTICE_SENT_LOCK:
         _NOTICE_SENT_KEYS.clear()
+
+
+def sweep_stale_photo_temps(directory: Path | None = None, *, min_age: float = 600.0) -> int:
+    """Önceki oturumdan kalan `artemis-tg-*.jpg` geçici dosyalarını siler (G14)."""
+    root = directory or Path(tempfile.gettempdir())
+    removed = 0
+    now = time.time()
+    try:
+        candidates = list(root.glob("artemis-tg-*.jpg"))
+    except OSError:
+        return 0
+    for path in candidates:
+        try:
+            if now - path.stat().st_mtime >= min_age:
+                path.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 async def run_telegram(config_path: Path) -> int:

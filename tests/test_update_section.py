@@ -210,3 +210,17 @@ def test_startup_check_respects_preference_and_source_runs(
     for item in (section, reopened, source_run):
         item.finish()
         item.deleteLater()
+
+
+def test_can_install_false_for_source_run(qt_app: QApplication, tmp_path: Path) -> None:
+    """U5: kaynaktan çalışırken can_install yanlış kalır (açılış bildirimi yalnız sayfa önerir)."""
+    announced: list[UpdateResult] = []
+    section = UpdateSection(check=_installer_result, frozen=False, prefs=_prefs(tmp_path))
+    section.update_available.connect(announced.append)
+    section._announce = True
+    section._on_check_clicked()
+    section._announce = True
+    _wait_for(qt_app, lambda: section._result is not None)
+    assert section.can_install is False
+    section.finish()
+    section.deleteLater()

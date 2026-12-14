@@ -480,9 +480,3 @@ def build_connections_box(section: ProviderSection, layout: QVBoxLayout) -> None
     conn.addLayout(button_row(
         section.delete_button, section.test_button, section.save_button,
     ))
-    if not hasattr(section, "status"):
-        section.status = QLabel()
-        section.status.setWordWrap(True)
-        # Uzun yol/adres tek "sözcük" sayılıp sütunu genişletmesin (yatay kaydırma çıkmasın).
-        section.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        layout.addWidget(section.status)

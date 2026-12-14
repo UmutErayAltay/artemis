@@ -50,3 +50,10 @@ def test_routine_dialog_has_no_danger_label(app: QApplication) -> None:
     assert dialog.yes_button.objectName() == "primary"
     assert dialog.yes_button.isEnabled() and dialog.no_button.isDefault()
 
+
+
+def test_summary_text_marks_newlines_and_tabs() -> None:
+    from artemis.channels.desktop.approval_dialog import _summary_text
+
+    assert _summary_text("a\nb\tc\r\nd") == "a ↵ b ⇥ c ↵ d"
+    assert _summary_text("x   y") == "x y"

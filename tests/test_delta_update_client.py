@@ -538,3 +538,59 @@ def test_download_verified_asset_rejects_invalid_info(tmp_path: Path) -> None:
                 url, name, size, sha256, tmp_path / "dl", stream=_stream_of(data)
             )
         assert str(exc_info.value) == "Dosya bilgisi eksik."
+
+
+def test_prepare_delta_launch_wraps_mkdtemp_oserror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """K13: mkdtemp OSError'u DeltaError olur (iş parçacığı ölmez)."""
+    install_dir, plan, _sources, _manifest = _build_tree(tmp_path)
+
+    def boom(**_kw: object) -> str:
+        raise OSError("disk dolu")
+
+    monkeypatch.setattr("artemis.delta_update_client.tempfile.mkdtemp", boom)
+    with pytest.raises(update_delta.DeltaError, match="Çalışma klasörü"):
+        prepare_delta_launch(
+            plan, install_dir, current_pid=1, download=lambda *_a: tmp_path  # type: ignore[arg-type,return-value]
+        )
+
+
+def test_prepare_delta_launch_removes_own_temp_dir_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """U4: hazırlık başarısız olursa kendi açtığı artemis-update-* klasörü silinir."""
+    import tempfile as _tempfile
+
+    install_dir, plan, _sources, _manifest = _build_tree(tmp_path)
+    made = tmp_path / "artemis-update-x"
+    monkeypatch.setattr(
+        "artemis.delta_update_client.tempfile.mkdtemp",
+        lambda **_kw: (made.mkdir(), str(made))[1],
+    )
+    monkeypatch.setattr(_tempfile, "tempdir", str(tmp_path / "bos"))
+
+    def failing(_asset: VerifiedAsset, _dest: Path) -> Path:
+        raise update_delta.DeltaError("indirilemedi")
+
+    with pytest.raises(update_delta.DeltaError):
+        prepare_delta_launch(plan, install_dir, current_pid=1, download=failing)
+    assert not made.exists()
+
+
+def test_sweep_stale_work_dirs_removes_only_old(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from artemis.delta_update_client import sweep_stale_work_dirs
+
+    old = tmp_path / "artemis-update-old"
+    new = tmp_path / "artemis-update-new"
+    other = tmp_path / "baska"
+    for d in (old, new, other):
+        d.mkdir()
+    past = time.time() - 3 * 86400
+    os.utime(old, (past, past))
+    os.utime(other, (past, past))
+    assert sweep_stale_work_dirs(tmp_path) == 1
+    assert not old.exists() and new.exists() and other.exists()

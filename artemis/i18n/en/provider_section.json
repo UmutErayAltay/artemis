@@ -68,6 +68,8 @@
   "Sunucu API anahtarını reddetti; anahtarı kontrol edin.": "Server rejected the API key; check the key.",
   "Sunucu beklenmeyen yanıt verdi (HTTP {code}).": "Server returned an unexpected response (HTTP {code}).",
   "Sunucuya ulaşılamadı (adres doğru mu, sunucu çalışıyor mu?).": "Could not reach the server (is the address correct and the server running?).",
+  "Sunucu adresi geçersiz.": "The server address is invalid.",
+  "API anahtarı geçersiz karakter içeriyor.": "The API key contains invalid characters.",
   "Test başlatılmadı.": "Test was not started.",
   "Test durduruldu": "Test stopped",
   "Test durduruluyor…": "Stopping test…",
