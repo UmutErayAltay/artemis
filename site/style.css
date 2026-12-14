@@ -21,15 +21,16 @@
    Typography: System stack only (Segoe UI Variable / Segoe UI / system-ui).
 
    SCENE SCROLL WINDOWS (normalized p in [0, 1] over 400vh desktop / 450vh mobile travel)
-     1. Hero (calm, centre):          [0.00, 0.00 -> 0.055, 0.085] (8.5%, 34vh, greets at p=0)
-     2. Reads screen (lead):          [0.095, 0.12 -> 0.20, 0.225] (13.0%, 52vh)
-        Authored silence / approach:  [0.225 -> 0.29]              (6.5%, 26vh, camera + cursor move)
-     3. THE PEAK "the stop" (split):  [0.29, 0.325 -> 0.50, 0.535] (24.5%, 98vh, largest room)
-          - Camera freeze beat:       [0.35 -> 0.45]               (10.0%, 40vh desktop / 45vh mobile)
-          - Approval pane forward:    [0.39 -> 0.51]               (approval.png + live dialog)
-     4. It speaks (trail + wave):     [0.55, 0.575 -> 0.655, 0.68] (13.0%, 52vh)
-     5. Runs on your machine (lead):  [0.695, 0.72 -> 0.795, 0.82] (12.5%, 50vh, counters at ~0.715)
-     6. Close (centre, holds):        [0.84, 0.88 -> 1.00, 1.00]   (16.0%, 64vh, constellation holds)
+     1. Hero (calm, centre):          [0.00, 0.00 -> 0.035/0.04, 0.08] (8.0%, 32vh, push-in)
+     2. Reads screen (lead):          [0.095, 0.115 -> 0.19, 0.21]     (11.5%, 46vh)
+     3. An ordinary day (strip):      [0.225, 0.245 -> 0.315, 0.335]   (11.0%, 44vh, welcome.png dimmed)
+        Authored silence / approach:  [0.335 -> 0.375]                 (4.0%, 16vh, camera + cursor move)
+     4. THE PEAK "the stop" (split):  [0.375, 0.40 -> 0.56, 0.59]      (21.5%, 86vh, largest room)
+          - Camera freeze beat:       [0.415 -> 0.505]                 (9.0%, 36vh desktop / 40.5vh mobile)
+          - Approval pane forward:    [0.445 -> 0.565]                 (approval.png + live dialog)
+     5. It speaks (trail + wave):     [0.605, 0.625 -> 0.705, 0.725]   (12.0%, 48vh)
+     6. Runs on your machine (lead):  [0.74, 0.76 -> 0.835, 0.855]     (11.5%, 46vh, 1s counters)
+     7. Close (centre, holds):        [0.87, 0.895 -> 1.00, 1.00]      (13.0%, 52vh, constellation holds)
    ========================================================================== */
 
 :root {
@@ -54,6 +55,8 @@
   --grid-line: rgba(155, 167, 175, 0.075);
   --edge-light: rgba(231, 236, 239, 0.09);
   --shadow-pane: 0 28px 64px rgba(17, 21, 24, 0.82), 0 6px 18px rgba(17, 21, 24, 0.55);
+  --shadow-hero-ground: 0 48px 96px -14px rgba(0, 0, 0, 0.78), 0 24px 44px -10px rgba(0, 0, 0, 0.62), 0 8px 18px rgba(0, 0, 0, 0.46);
+  --hero-floor-shadow: rgba(0, 0, 0, 0.56);
   --scrim-solid: rgba(17, 21, 24, 0.92);
   --scrim-mid: rgba(17, 21, 24, 0.72);
   --scrim-clear: rgba(17, 21, 24, 0);
@@ -108,6 +111,8 @@
     --grid-line: rgba(85, 98, 108, 0.11);
     --edge-light: rgba(252, 253, 254, 0.7);
     --shadow-pane: 0 24px 52px rgba(24, 30, 35, 0.16), 0 4px 12px rgba(24, 30, 35, 0.08);
+    --shadow-hero-ground: 0 44px 84px -14px rgba(15, 20, 24, 0.22), 0 18px 34px -8px rgba(15, 20, 24, 0.14), 0 6px 14px rgba(15, 20, 24, 0.09);
+    --hero-floor-shadow: rgba(15, 20, 24, 0.16);
     --scrim-solid: rgba(241, 244, 247, 0.94);
     --scrim-mid: rgba(241, 244, 247, 0.78);
     --scrim-clear: rgba(241, 244, 247, 0);
@@ -421,10 +426,11 @@ html.is-world .waypoint-rail {
 }
 
 .display--hero {
-  font-size: clamp(3rem, min(6.5vw, 9.5vh), 5.75rem);
+  font-size: clamp(2.125rem, min(3.8vw, 5.4vh), 3.625rem);
   font-weight: 700;
-  line-height: 0.96;
-  letter-spacing: -0.042em;
+  line-height: 1.04;
+  letter-spacing: -0.036em;
+  max-width: 22ch;
 }
 
 .display--close {
@@ -435,18 +441,18 @@ html.is-world .waypoint-rail {
 }
 
 .status-line {
-  margin: 0 0 var(--sp-3);
+  margin: 0 0 var(--sp-2);
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--accent);
 }
 
 .hero-slogan {
-  margin: var(--sp-4) 0 0;
-  max-width: 54ch;
-  font-size: clamp(1.0625rem, 1.45vw, 1.25rem);
-  line-height: 1.54;
-  color: var(--text);
+  margin: var(--sp-3) 0 0;
+  max-width: 64ch;
+  font-size: clamp(0.96875rem, 1.25vw, 1.125rem);
+  line-height: 1.48;
+  color: var(--muted);
   text-wrap: pretty;
 }
 
@@ -467,12 +473,19 @@ html.is-world .waypoint-rail {
   color: var(--muted);
 }
 
+.hero-unsigned {
+  margin-top: 22px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
 .action-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
-  margin-top: var(--sp-6);
+  margin-top: var(--sp-5);
 }
 
 .scene-body--centre .action-row {
@@ -562,16 +575,191 @@ html.is-world .waypoint-rail {
   line-height: 1.45;
 }
 
+.uia-item {
+  padding: 2px 8px;
+  margin: 0 -8px;
+  border-left: 2px solid transparent;
+  border-radius: var(--r-sm);
+  transition: color 180ms var(--ease-out), border-color 180ms var(--ease-out);
+}
+
 .uia-kind {
-  color: var(--accent);
+  color: var(--muted);
+  transition: color 180ms var(--ease-out);
 }
 
 .uia-name {
   color: var(--text);
+  transition: color 180ms var(--ease-out);
 }
 
-/* ---------- Scene 3 (THE PEAK): Interactive Approval Dialog ---------- */
-/* Danger token (--error) is intentionally scoped strictly to Scene 3. */
+.uia-item.is-current {
+  border-left-color: var(--accent);
+}
+
+.uia-item.is-current .uia-kind,
+.uia-item.is-current .uia-name {
+  color: var(--accent);
+}
+
+.pane--projects {
+  position: relative;
+}
+
+.pane--projects img {
+  width: 100%;
+  filter: brightness(1.16) contrast(1.04);
+}
+
+.uia-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.uia-focus-box {
+  position: absolute;
+  left: 0.4%;
+  top: 21.5%;
+  width: 55.0%;
+  height: 78.0%;
+  border: 1px solid #5fd0c5;
+  border-radius: var(--r-sm);
+  background: transparent;
+  box-shadow: none;
+  transition: left 220ms var(--ease-out), top 220ms var(--ease-out),
+    width 220ms var(--ease-out), height 220ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+
+/* ---------- Scene 3: An Ordinary Day (Conversation Strip) ---------- */
+
+.day-copy {
+  width: 100%;
+}
+
+.day-strip {
+  width: 100%;
+  max-width: 500px;
+  padding: var(--sp-5);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pane), inset 0 1px 0 var(--edge-light);
+}
+
+.day-label {
+  margin: 0 0 var(--sp-3);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.day-user {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background-color: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.day-voice-dot {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.day-user-text {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+
+.day-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  background-color: transparent;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  line-height: 1.35;
+}
+
+.day-chip-name {
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.day-chip-tag {
+  font-family: var(--font-text);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.day-reply {
+  list-style: none;
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.day-bullet {
+  position: relative;
+  padding-left: 14px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.day-bullet::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.56em;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--r-sm);
+  background-color: var(--accent);
+}
+
+.day-beat {
+  margin: var(--sp-4) 0 0;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+html.is-world:not(.is-motion-stopped) .day-step {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+}
+
+html.is-world:not(.is-motion-stopped) .day-step.is-shown {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* ---------- Scene 4 (THE PEAK): Interactive Approval Dialog ---------- */
+/* Danger token (--error) is intentionally scoped strictly to the Peak scene. */
 
 .peak-copy {
   width: 100%;
@@ -927,8 +1115,14 @@ html.is-world:not(.is-motion-stopped) .close-cta-ring {
   font-size: 0.78125rem;
   line-height: 1.45;
   color: var(--text);
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   scrollbar-width: thin;
+}
+
+.verify-pre code {
+  white-space: inherit;
+  overflow-wrap: inherit;
 }
 
 .copy-btn {
@@ -1064,6 +1258,17 @@ html:not(.is-world) .scene--local {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
 }
 
+html:not(.is-world) .scene-body--day {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: var(--sp-8);
+  align-items: center;
+}
+
+html:not(.is-world) .scene-body--day .day-strip {
+  justify-self: end;
+}
+
 html:not(.is-world) .scene--peak .scene-body--split,
 html:not(.is-world) .scene--local .scene-body--lead {
   grid-row: 1 / span 2;
@@ -1112,8 +1317,14 @@ html:not(.is-world) .pipe-tick {
 @media (max-width: 860px) {
   html:not(.is-world) .scene--screen,
   html:not(.is-world) .scene--peak,
-  html:not(.is-world) .scene--local {
+  html:not(.is-world) .scene--local,
+  html:not(.is-world) .scene-body--day {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  html:not(.is-world) .scene-body--day .day-strip {
+    justify-self: start;
+    max-width: 100%;
   }
 
   html:not(.is-world) .scene--peak .scene-body--split,
@@ -1176,6 +1387,28 @@ html.is-world .world-floor {
   pointer-events: none;
 }
 
+/* Soft ambient plain-dark ground shadow beneath the Hero monolith (no colored glow) */
+html.is-world .hero-ground-shadow {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(74vw, 1380px);
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse 50% 50% at 50% 50%,
+    var(--hero-floor-shadow) 0%,
+    rgba(0, 0, 0, 0) 70%
+  );
+  transform: translate3d(
+      -50%,
+      calc(-50% + clamp(395px, 48vh, 465px) - 57.3vh + min(43.2vw, 816px)),
+      -180px
+    )
+    rotateX(82deg);
+  pointer-events: none;
+}
+
 /* Hide unmounted panes briefly before app.js moves them into #world-camera */
 html.is-world .copy-layer [data-pane] {
   position: absolute;
@@ -1195,8 +1428,8 @@ html.is-world .world-camera .pane {
   box-shadow: var(--shadow-pane), inset 0 1px 0 var(--edge-light);
   backface-visibility: hidden;
   transform: translate3d(
-      calc(-50% + var(--px, 0px) + var(--cx, 0px)),
-      calc(-50% + var(--py, 0px) + var(--cy, 0px)),
+      calc(-50% + var(--px, 0px) + var(--cx, 0px) + var(--pmx, 0px)),
+      calc(-50% + var(--py, 0px) + var(--cy, 0px) + var(--pmy, 0px)),
       calc(var(--pz, -260px) + var(--cz, 0px))
     )
     rotateY(var(--ry, 0deg))
@@ -1257,36 +1490,39 @@ html.is-world .world-camera .pane:not(.pane--approval) {
 
 /* Desktop 3D monolith placement along the camera path (scaled by --vw-scale) */
 html.is-world .pane--panel {
-  width: min(60vw, 76vh, 840px);
+  width: min(71vw, 1340px);
   --px: 0px;
-  --py: clamp(216px, 28.5vh, 270px);
-  --pz: -260px;
-  --ry: 0deg;
-  --rx: 4deg;
+  --py: calc(clamp(395px, 48vh, 465px) - 57.3vh + min(21.6vw, 408px));
+  --pz: -160px;
+  --ry: -2deg;
+  --rx: 6deg;
+  border-color: var(--control-border);
+  box-shadow: var(--shadow-hero-ground), inset 0 1px 0 var(--edge-light);
 }
 
 html.is-world .pane--projects {
-  width: min(44vw, 600px);
-  --px: calc(1060px * var(--vw-scale, 1));
+  width: min(46vw, 740px);
+  --px: calc(1220px * var(--vw-scale, 1));
   --py: 0px;
-  --pz: -280px;
-  --ry: -10deg;
-  --rx: 1deg;
+  --pz: -140px;
+  --ry: -4deg;
+  --rx: 0.5deg;
+  border-color: var(--control-border);
 }
 
 html.is-world .pane--auto-warn {
   width: min(28vw, 380px);
-  --px: calc(1760px * var(--vw-scale, 1));
+  --px: calc(1880px * var(--vw-scale, 1));
   --py: -215px;
   --pz: -520px;
   --ry: -6deg;
   --rx: 2deg;
-  opacity: 0.72;
+  opacity: 0;
 }
 
 html.is-world .pane--target {
   width: clamp(260px, 31vw, 410px);
-  --px: calc(1860px * var(--vw-scale, 1));
+  --px: calc(1980px * var(--vw-scale, 1));
   --py: 8px;
   --pz: -250px;
   --ry: -4deg;
@@ -1327,7 +1563,7 @@ html.is-world .pane--target {
 
 html.is-world .pane--approval {
   width: clamp(260px, 34vw, 480px);
-  --px: calc(1860px * var(--vw-scale, 1));
+  --px: calc(1980px * var(--vw-scale, 1));
   --py: 36px;
   --pz: -240px;
   --ry: -4deg;
@@ -1338,7 +1574,7 @@ html.is-world .pane--approval {
 
 html.is-world .pane--settings {
   width: min(44vw, 620px);
-  --px: calc(2940px * var(--vw-scale, 1));
+  --px: calc(3060px * var(--vw-scale, 1));
   --py: -175px;
   --pz: -760px;
   --ry: -10deg;
@@ -1347,22 +1583,23 @@ html.is-world .pane--settings {
 }
 
 html.is-world .pane--pet {
-  width: min(44vw, 620px);
-  --px: calc(3740px * var(--vw-scale, 1));
-  --py: -150px;
-  --pz: -190px;
-  --ry: -3deg;
-  --rx: 1deg;
+  width: min(49vw, 900px);
+  --px: calc(3820px * var(--vw-scale, 1));
+  --py: -145px;
+  --pz: -115px;
+  --ry: -2deg;
+  --rx: 0.5deg;
+  border-color: var(--control-border);
 }
 
 html.is-world .pane--welcome {
   width: min(46vw, 640px);
-  --px: calc(3780px * var(--vw-scale, 1));
-  --py: 120px;
+  --px: calc(3860px * var(--vw-scale, 1));
+  --py: 125px;
   --pz: -490px;
-  --ry: -7deg;
+  --ry: -6deg;
   --rx: 2deg;
-  opacity: 0.85;
+  opacity: 0;
 }
 
 /* Peak bespoke SVG cursor & closing danger ring overlay (desktop right half) */
@@ -1462,6 +1699,24 @@ html.is-world .scene-scrim--split {
   );
 }
 
+html.is-world .scene--screen .scene-scrim--lead {
+  background: linear-gradient(
+    to right,
+    var(--scrim-solid) 0%,
+    var(--scrim-mid) 34%,
+    var(--scrim-clear) 50%
+  );
+}
+
+html.is-world .scene-scrim--day {
+  background: linear-gradient(
+    to right,
+    var(--scrim-solid) 0%,
+    var(--scrim-mid) 36%,
+    var(--scrim-clear) 58%
+  );
+}
+
 html.is-world .scene-scrim--trail {
   background:
     linear-gradient(
@@ -1496,7 +1751,7 @@ html.is-world .scene-body--centre {
 
 html.is-world .scene--hero .scene-body--centre {
   justify-content: flex-start;
-  padding-top: clamp(3.75rem, 7.5vh, 6.5rem);
+  padding-top: clamp(3.25rem, 6.2vh, 5.25rem);
 }
 
 html.is-world .scene--close .scene-body--centre {
@@ -1512,6 +1767,20 @@ html.is-world .scene-body--split {
   max-width: min(46vw, 560px);
   padding-left: clamp(1.5rem, 4.5vw, 5rem);
   padding-right: var(--sp-6);
+}
+
+html.is-world .scene-body--day {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  align-items: center;
+  gap: clamp(1.75rem, 4vw, 4rem);
+  max-width: 1240px;
+  margin: 0 auto;
+  padding-left: clamp(1.5rem, 4.5vw, 5rem);
+}
+
+html.is-world .scene-body--day .day-strip {
+  justify-self: end;
 }
 
 html.is-world .scene-body--trail {
@@ -1546,7 +1815,7 @@ html.is-world .scroll-spacer {
 
 html.is-world .counter-sentinel {
   position: absolute;
-  top: 77%;
+  top: 79%;
   left: 0;
   width: 1px;
   height: 12%;
@@ -1568,7 +1837,9 @@ html.is-world .counter-sentinel {
   }
 
   .display--hero {
-    font-size: clamp(2.5rem, 11vw, 3.25rem);
+    font-size: clamp(1.625rem, 7vw, 2.25rem);
+    line-height: 1.08;
+    max-width: 18ch;
   }
 
   .display--close {
@@ -1576,8 +1847,8 @@ html.is-world .counter-sentinel {
   }
 
   .hero-slogan {
-    font-size: 0.9375rem;
-    line-height: 1.5;
+    font-size: 0.875rem;
+    line-height: 1.48;
   }
 
   .scene-sub {
@@ -1603,6 +1874,10 @@ html.is-world .counter-sentinel {
     transform: translate3d(-50%, 160px, -540px) rotateX(78deg);
   }
 
+  html.is-world .hero-ground-shadow {
+    display: none;
+  }
+
   /* Portrait vertical stack in 3D space (camera moves vertically along Y, zero yaw) */
   html.is-world .world-camera .pane {
     width: min(84vw, 336px);
@@ -1616,17 +1891,17 @@ html.is-world .counter-sentinel {
     height: auto;
   }
 
-  html.is-world .pane--panel     { width: min(84vw, 330px); --py: -175px; --pz: -140px; }
-  html.is-world .pane--projects  { width: min(68vw, 255px); --py:  480px; --pz: -150px; }
-  html.is-world .pane--auto-warn { width: min(72vw, 290px); --py: 1015px; --pz: -380px; opacity: 0.48; }
-  html.is-world .pane--target    { width: min(82vw, 320px); --py: 1150px; --pz: -150px; }
-  html.is-world .pane--approval  { width: min(80vw, 310px); --py: 1150px; --pz: -120px; }
-  html.is-world .pane--settings  { width: min(84vw, 330px); --py: 1820px; --pz: -340px; opacity: 0.42; }
-  html.is-world .pane--pet       { width: min(90vw, 360px); --py: 2370px; --pz: -110px; }
-  html.is-world .pane--welcome   { width: min(82vw, 320px); --py: 2495px; --pz: -310px; opacity: 0.72; }
+  html.is-world .pane--panel     { width: min(86vw, 350px); --py: -175px; --pz: -140px; --ry: 0deg; --rx: 3deg; }
+  html.is-world .pane--projects  { width: min(76vw, 300px); --py:  760px; --pz: -140px; --ry: 0deg; --rx: 2deg; }
+  html.is-world .pane--auto-warn { width: min(72vw, 290px); --py: 1580px; --pz: -380px; opacity: 0; }
+  html.is-world .pane--target    { width: min(82vw, 320px); --py: 1700px; --pz: -150px; }
+  html.is-world .pane--approval  { width: min(80vw, 300px); --py: 1700px; --pz: -120px; }
+  html.is-world .pane--settings  { width: min(84vw, 330px); --py: 2640px; --pz: -320px; opacity: 0; }
+  html.is-world .pane--pet       { width: min(87vw, 375px); --py: 3560px; --pz: -65px;  --ry: 0deg; --rx: 1deg; }
+  html.is-world .pane--welcome   { width: min(82vw, 320px); --py: 3685px; --pz: -310px; opacity: 0; }
 
   html.is-world .peak-reticle {
-    top: 23%;
+    top: calc(50% - 145px);
     left: 50%;
     width: min(80vw, 320px);
     transform: translate3d(-50%, -50%, 0);
@@ -1635,6 +1910,8 @@ html.is-world .counter-sentinel {
   /* Band scrim protects lower-half copy across full mobile width */
   html.is-world .scene-scrim--centre,
   html.is-world .scene-scrim--lead,
+  html.is-world .scene--screen .scene-scrim--lead,
+  html.is-world .scene-scrim--day,
   html.is-world .scene-scrim--split,
   html.is-world .scene-scrim--trail {
     background: linear-gradient(
@@ -1657,6 +1934,7 @@ html.is-world .counter-sentinel {
 
   html.is-world .scene-body,
   html.is-world .scene-body--lead,
+  html.is-world .scene-body--day,
   html.is-world .scene-body--split,
   html.is-world .scene-body--trail {
     max-width: 100%;
@@ -1664,6 +1942,16 @@ html.is-world .counter-sentinel {
     justify-content: flex-end;
     align-items: flex-start;
     text-align: left;
+  }
+
+  html.is-world .scene-body--day {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  html.is-world .scene-body--day .day-strip {
+    justify-self: auto;
   }
 
   html.is-world .scene--hero .scene-body--centre {
@@ -1693,6 +1981,51 @@ html.is-world .counter-sentinel {
     margin-top: var(--sp-3);
     padding: var(--sp-3);
     max-width: 100%;
+  }
+
+  .day-strip {
+    margin-top: var(--sp-3);
+    padding: var(--sp-3) 14px;
+    max-width: 100%;
+  }
+
+  .day-label {
+    margin-bottom: var(--sp-2);
+    font-size: 0.72rem;
+  }
+
+  .day-user {
+    padding: var(--sp-2) var(--sp-3);
+    gap: var(--sp-2);
+  }
+
+  .day-user-text {
+    font-size: 0.875rem;
+  }
+
+  .day-chips {
+    margin-top: var(--sp-2);
+  }
+
+  .day-chip {
+    padding: 3px 8px;
+    font-size: 0.72rem;
+  }
+
+  .day-reply {
+    margin-top: var(--sp-3);
+    gap: 5px;
+  }
+
+  .day-bullet {
+    font-size: 0.8125rem;
+    line-height: 1.42;
+  }
+
+  .day-beat {
+    margin-top: var(--sp-3);
+    padding-top: var(--sp-2);
+    font-size: 0.75rem;
   }
 
   .approval-dialog {
@@ -1756,6 +2089,11 @@ html.is-world .counter-sentinel {
     font-size: 0.75rem;
   }
 
+  .hero-unsigned {
+    margin-top: var(--sp-4);
+    font-size: 0.72rem;
+  }
+
   .close-lockup {
     gap: var(--sp-3);
   }
@@ -1785,11 +2123,26 @@ html.is-world .counter-sentinel {
   }
 
   .verify-box {
-    padding: 5px 5px 5px 10px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
+    padding: var(--sp-3);
   }
 
   .verify-pre {
-    font-size: 0.72rem;
+    width: 100%;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    overflow-x: visible;
+  }
+
+  .copy-btn {
+    align-self: flex-start;
+    min-height: 36px;
+    padding: 6px 14px;
   }
 
   .close-links {
@@ -1819,9 +2172,16 @@ html.is-world .counter-sentinel {
 
 :root.is-motion-stopped .world-camera .pane {
   translate: none !important;
+  --pmx: 0px !important;
+  --pmy: 0px !important;
 }
 
 :root.is-motion-stopped .scene-body {
+  transform: none !important;
+}
+
+:root.is-motion-stopped .day-step {
+  opacity: 1 !important;
   transform: none !important;
 }
 
@@ -1866,6 +2226,11 @@ html.is-world .counter-sentinel {
   }
 
   .scene-body {
+    transform: none !important;
+  }
+
+  .day-step {
+    opacity: 1 !important;
     transform: none !important;
   }
 }
