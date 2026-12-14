@@ -22,14 +22,15 @@
 
    SCENE SCROLL WINDOWS (normalized p in [0, 1] over 400vh desktop / 450vh mobile travel)
      1. Hero (calm, centre):          [0.00, 0.00 -> 0.035/0.04, 0.08] (8.0%, 32vh, push-in)
-     2. Reads screen (lead):          [0.10, 0.125 -> 0.24, 0.26]      (16.0%, 64vh)
-        Authored silence / approach:  [0.26 -> 0.31]                   (5.0%, 20vh, camera + cursor move)
-     3. THE PEAK "the stop" (split):  [0.31, 0.34 -> 0.505, 0.535]     (22.5%, 90vh, largest room)
-          - Camera freeze beat:       [0.355 -> 0.455]                 (10.0%, 40vh desktop / 45vh mobile)
-          - Approval pane forward:    [0.395 -> 0.515]                 (approval.png + live dialog)
-     4. It speaks (trail + wave):     [0.55, 0.575 -> 0.66, 0.685]     (13.5%, 54vh)
-     5. Runs on your machine (lead):  [0.70, 0.725 -> 0.81, 0.835]     (13.5%, 54vh, 1s counters)
-     6. Close (centre, holds):        [0.85, 0.88 -> 1.00, 1.00]       (15.0%, 60vh, constellation holds)
+     2. Reads screen (lead):          [0.095, 0.115 -> 0.19, 0.21]     (11.5%, 46vh)
+     3. An ordinary day (strip):      [0.225, 0.245 -> 0.315, 0.335]   (11.0%, 44vh, welcome.png dimmed)
+        Authored silence / approach:  [0.335 -> 0.375]                 (4.0%, 16vh, camera + cursor move)
+     4. THE PEAK "the stop" (split):  [0.375, 0.40 -> 0.56, 0.59]      (21.5%, 86vh, largest room)
+          - Camera freeze beat:       [0.415 -> 0.505]                 (9.0%, 36vh desktop / 40.5vh mobile)
+          - Approval pane forward:    [0.445 -> 0.565]                 (approval.png + live dialog)
+     5. It speaks (trail + wave):     [0.605, 0.625 -> 0.705, 0.725]   (12.0%, 48vh)
+     6. Runs on your machine (lead):  [0.74, 0.76 -> 0.835, 0.855]     (11.5%, 46vh, 1s counters)
+     7. Close (centre, holds):        [0.87, 0.895 -> 1.00, 1.00]      (13.0%, 52vh, constellation holds)
    ========================================================================== */
 
 :root {
@@ -425,10 +426,11 @@ html.is-world .waypoint-rail {
 }
 
 .display--hero {
-  font-size: clamp(2.85rem, min(5.8vw, 8.2vh), 5.25rem);
+  font-size: clamp(2.125rem, min(3.8vw, 5.4vh), 3.625rem);
   font-weight: 700;
-  line-height: 0.96;
-  letter-spacing: -0.042em;
+  line-height: 1.04;
+  letter-spacing: -0.036em;
+  max-width: 22ch;
 }
 
 .display--close {
@@ -447,10 +449,10 @@ html.is-world .waypoint-rail {
 
 .hero-slogan {
   margin: var(--sp-3) 0 0;
-  max-width: 56ch;
-  font-size: clamp(1rem, 1.35vw, 1.1875rem);
-  line-height: 1.5;
-  color: var(--text);
+  max-width: 64ch;
+  font-size: clamp(0.96875rem, 1.25vw, 1.125rem);
+  line-height: 1.48;
+  color: var(--muted);
   text-wrap: pretty;
 }
 
@@ -630,8 +632,134 @@ html.is-world .waypoint-rail {
     opacity 180ms var(--ease-out);
 }
 
-/* ---------- Scene 3 (THE PEAK): Interactive Approval Dialog ---------- */
-/* Danger token (--error) is intentionally scoped strictly to Scene 3. */
+/* ---------- Scene 3: An Ordinary Day (Conversation Strip) ---------- */
+
+.day-copy {
+  width: 100%;
+}
+
+.day-strip {
+  width: 100%;
+  max-width: 500px;
+  padding: var(--sp-5);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pane), inset 0 1px 0 var(--edge-light);
+}
+
+.day-label {
+  margin: 0 0 var(--sp-3);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.day-user {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background-color: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.day-voice-dot {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.day-user-text {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+
+.day-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 10px;
+  background-color: transparent;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  line-height: 1.35;
+}
+
+.day-chip-name {
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.day-chip-tag {
+  font-family: var(--font-text);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.day-reply {
+  list-style: none;
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.day-bullet {
+  position: relative;
+  padding-left: 14px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.day-bullet::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.56em;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--r-sm);
+  background-color: var(--accent);
+}
+
+.day-beat {
+  margin: var(--sp-4) 0 0;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+html.is-world:not(.is-motion-stopped) .day-step {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+}
+
+html.is-world:not(.is-motion-stopped) .day-step.is-shown {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* ---------- Scene 4 (THE PEAK): Interactive Approval Dialog ---------- */
+/* Danger token (--error) is intentionally scoped strictly to the Peak scene. */
 
 .peak-copy {
   width: 100%;
@@ -1130,6 +1258,17 @@ html:not(.is-world) .scene--local {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
 }
 
+html:not(.is-world) .scene-body--day {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: var(--sp-8);
+  align-items: center;
+}
+
+html:not(.is-world) .scene-body--day .day-strip {
+  justify-self: end;
+}
+
 html:not(.is-world) .scene--peak .scene-body--split,
 html:not(.is-world) .scene--local .scene-body--lead {
   grid-row: 1 / span 2;
@@ -1178,8 +1317,14 @@ html:not(.is-world) .pipe-tick {
 @media (max-width: 860px) {
   html:not(.is-world) .scene--screen,
   html:not(.is-world) .scene--peak,
-  html:not(.is-world) .scene--local {
+  html:not(.is-world) .scene--local,
+  html:not(.is-world) .scene-body--day {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  html:not(.is-world) .scene-body--day .day-strip {
+    justify-self: start;
+    max-width: 100%;
   }
 
   html:not(.is-world) .scene--peak .scene-body--split,
@@ -1257,7 +1402,7 @@ html.is-world .hero-ground-shadow {
   );
   transform: translate3d(
       -50%,
-      calc(-50% + clamp(385px, 46vh, 445px) - 57.3vh + min(43.2vw, 816px)),
+      calc(-50% + clamp(395px, 48vh, 465px) - 57.3vh + min(43.2vw, 816px)),
       -180px
     )
     rotateX(82deg);
@@ -1347,7 +1492,7 @@ html.is-world .world-camera .pane:not(.pane--approval) {
 html.is-world .pane--panel {
   width: min(71vw, 1340px);
   --px: 0px;
-  --py: calc(clamp(385px, 46vh, 445px) - 57.3vh + min(21.6vw, 408px));
+  --py: calc(clamp(395px, 48vh, 465px) - 57.3vh + min(21.6vw, 408px));
   --pz: -160px;
   --ry: -2deg;
   --rx: 6deg;
@@ -1563,6 +1708,15 @@ html.is-world .scene--screen .scene-scrim--lead {
   );
 }
 
+html.is-world .scene-scrim--day {
+  background: linear-gradient(
+    to right,
+    var(--scrim-solid) 0%,
+    var(--scrim-mid) 36%,
+    var(--scrim-clear) 58%
+  );
+}
+
 html.is-world .scene-scrim--trail {
   background:
     linear-gradient(
@@ -1615,6 +1769,20 @@ html.is-world .scene-body--split {
   padding-right: var(--sp-6);
 }
 
+html.is-world .scene-body--day {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  align-items: center;
+  gap: clamp(1.75rem, 4vw, 4rem);
+  max-width: 1240px;
+  margin: 0 auto;
+  padding-left: clamp(1.5rem, 4.5vw, 5rem);
+}
+
+html.is-world .scene-body--day .day-strip {
+  justify-self: end;
+}
+
 html.is-world .scene-body--trail {
   display: flex;
   flex-direction: column;
@@ -1647,10 +1815,10 @@ html.is-world .scroll-spacer {
 
 html.is-world .counter-sentinel {
   position: absolute;
-  top: 75%;
+  top: 79%;
   left: 0;
   width: 1px;
-  height: 16%;
+  height: 12%;
   pointer-events: none;
 }
 
@@ -1669,7 +1837,9 @@ html.is-world .counter-sentinel {
   }
 
   .display--hero {
-    font-size: clamp(2.5rem, 11vw, 3.25rem);
+    font-size: clamp(1.625rem, 7vw, 2.25rem);
+    line-height: 1.08;
+    max-width: 18ch;
   }
 
   .display--close {
@@ -1677,8 +1847,8 @@ html.is-world .counter-sentinel {
   }
 
   .hero-slogan {
-    font-size: 0.9375rem;
-    line-height: 1.5;
+    font-size: 0.875rem;
+    line-height: 1.48;
   }
 
   .scene-sub {
@@ -1741,6 +1911,7 @@ html.is-world .counter-sentinel {
   html.is-world .scene-scrim--centre,
   html.is-world .scene-scrim--lead,
   html.is-world .scene--screen .scene-scrim--lead,
+  html.is-world .scene-scrim--day,
   html.is-world .scene-scrim--split,
   html.is-world .scene-scrim--trail {
     background: linear-gradient(
@@ -1763,6 +1934,7 @@ html.is-world .counter-sentinel {
 
   html.is-world .scene-body,
   html.is-world .scene-body--lead,
+  html.is-world .scene-body--day,
   html.is-world .scene-body--split,
   html.is-world .scene-body--trail {
     max-width: 100%;
@@ -1770,6 +1942,16 @@ html.is-world .counter-sentinel {
     justify-content: flex-end;
     align-items: flex-start;
     text-align: left;
+  }
+
+  html.is-world .scene-body--day {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  html.is-world .scene-body--day .day-strip {
+    justify-self: auto;
   }
 
   html.is-world .scene--hero .scene-body--centre {
@@ -1799,6 +1981,51 @@ html.is-world .counter-sentinel {
     margin-top: var(--sp-3);
     padding: var(--sp-3);
     max-width: 100%;
+  }
+
+  .day-strip {
+    margin-top: var(--sp-3);
+    padding: var(--sp-3) 14px;
+    max-width: 100%;
+  }
+
+  .day-label {
+    margin-bottom: var(--sp-2);
+    font-size: 0.72rem;
+  }
+
+  .day-user {
+    padding: var(--sp-2) var(--sp-3);
+    gap: var(--sp-2);
+  }
+
+  .day-user-text {
+    font-size: 0.875rem;
+  }
+
+  .day-chips {
+    margin-top: var(--sp-2);
+  }
+
+  .day-chip {
+    padding: 3px 8px;
+    font-size: 0.72rem;
+  }
+
+  .day-reply {
+    margin-top: var(--sp-3);
+    gap: 5px;
+  }
+
+  .day-bullet {
+    font-size: 0.8125rem;
+    line-height: 1.42;
+  }
+
+  .day-beat {
+    margin-top: var(--sp-3);
+    padding-top: var(--sp-2);
+    font-size: 0.75rem;
   }
 
   .approval-dialog {
@@ -1863,7 +2090,7 @@ html.is-world .counter-sentinel {
   }
 
   .hero-unsigned {
-    margin-top: var(--sp-5);
+    margin-top: var(--sp-4);
     font-size: 0.72rem;
   }
 
@@ -1953,6 +2180,11 @@ html.is-world .counter-sentinel {
   transform: none !important;
 }
 
+:root.is-motion-stopped .day-step {
+  opacity: 1 !important;
+  transform: none !important;
+}
+
 :root.is-motion-stopped .world-camera .pane:not(.pane--approval) {
   filter: none;
 }
@@ -1994,6 +2226,11 @@ html.is-world .counter-sentinel {
   }
 
   .scene-body {
+    transform: none !important;
+  }
+
+  .day-step {
+    opacity: 1 !important;
     transform: none !important;
   }
 }

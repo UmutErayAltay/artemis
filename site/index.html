@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Artemis: local-first voice assistant for Windows</title>
-  <meta name="description" content="The voice assistant for Windows that asks before it acts: local-first, and it won't run side effects triggered by untrusted web, email or screen content.">
+  <meta name="description" content="Talk to your Windows PC and it gets things done: it hears you, reads your screen, handles files, mail and calendar, and runs on your own machine. It asks before anything risky.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Artemis: local-first voice assistant for Windows">
-  <meta property="og:description" content="The voice assistant for Windows that asks before it acts: local-first, and it won't run side effects triggered by untrusted web, email or screen content.">
+  <meta property="og:description" content="Talk to your Windows PC and it gets things done: it hears you, reads your screen, handles files, mail and calendar, and runs on your own machine. It asks before anything risky.">
   <meta property="og:url" content="https://umuterayaltay.github.io/artemis/">
   <meta property="og:image" content="https://umuterayaltay.github.io/artemis/assets/panel.png">
   <meta property="og:image:alt" content="Artemis desktop panel showing a demo conversation and completed tool steps">
@@ -59,16 +59,19 @@
     <a class="wp-link" href="#scene-screen" data-wp="1" aria-label="Screen" title="Screen" data-i18n-aria="wp_1" data-i18n-title="wp_1">
       <span class="wp-dot" aria-hidden="true"></span>
     </a>
-    <a class="wp-link" href="#scene-peak" data-wp="2" aria-label="The stop" title="The stop" data-i18n-aria="wp_2" data-i18n-title="wp_2">
+    <a class="wp-link" href="#scene-day" data-wp="2" aria-label="An ordinary day" title="An ordinary day" data-i18n-aria="wp_2" data-i18n-title="wp_2">
       <span class="wp-dot" aria-hidden="true"></span>
     </a>
-    <a class="wp-link" href="#scene-voice" data-wp="3" aria-label="Voice" title="Voice" data-i18n-aria="wp_3" data-i18n-title="wp_3">
+    <a class="wp-link" href="#scene-peak" data-wp="3" aria-label="The stop" title="The stop" data-i18n-aria="wp_3" data-i18n-title="wp_3">
       <span class="wp-dot" aria-hidden="true"></span>
     </a>
-    <a class="wp-link" href="#scene-local" data-wp="4" aria-label="Local" title="Local" data-i18n-aria="wp_4" data-i18n-title="wp_4">
+    <a class="wp-link" href="#scene-voice" data-wp="4" aria-label="Voice" title="Voice" data-i18n-aria="wp_4" data-i18n-title="wp_4">
       <span class="wp-dot" aria-hidden="true"></span>
     </a>
-    <a class="wp-link" href="#scene-close" data-wp="5" aria-label="Download" title="Download" data-i18n-aria="wp_5" data-i18n-title="wp_5">
+    <a class="wp-link" href="#scene-local" data-wp="5" aria-label="Local" title="Local" data-i18n-aria="wp_5" data-i18n-title="wp_5">
+      <span class="wp-dot" aria-hidden="true"></span>
+    </a>
+    <a class="wp-link" href="#scene-close" data-wp="6" aria-label="Download" title="Download" data-i18n-aria="wp_6" data-i18n-title="wp_6">
       <span class="wp-dot" aria-hidden="true"></span>
     </a>
   </nav>
@@ -84,7 +87,7 @@
       <!-- Panes ([data-pane]) mount here dynamically in world mode so zero images are duplicated -->
     </div>
 
-    <!-- Peak signature overlay: custom SVG cursor and closing danger ring (visible only in Scene 3) -->
+    <!-- Peak signature overlay: custom SVG cursor and closing danger ring (visible only in Scene 4: Peak) -->
     <div class="peak-reticle" id="peak-cursor-layer" aria-hidden="true">
       <svg class="peak-svg" viewBox="0 0 420 280" width="420" height="280" fill="none">
         <g id="peak-ring" class="peak-ring-group" transform="translate(278 136)">
@@ -110,8 +113,8 @@
       <div class="scene-scrim scene-scrim--centre" aria-hidden="true"></div>
       <div class="scene-body scene-body--centre">
         <p class="status-line" data-i18n="hero_status">Technical Preview</p>
-        <h1 id="hero-heading" class="display display--hero" tabindex="-1">Artemis</h1>
-        <p class="hero-slogan" data-i18n="hero_slogan">The voice assistant for Windows that asks before it acts: local-first, and it won't run side effects triggered by untrusted web, email or screen content.</p>
+        <h1 id="hero-heading" class="display display--hero" tabindex="-1" data-i18n="hero_headline">Talk to your Windows PC and it gets things done.</h1>
+        <p class="hero-slogan" data-i18n="hero_slogan">It hears you, reads your screen, handles files, mail and calendar, and runs on your own machine. It asks before anything risky.</p>
         <div class="action-row">
           <a class="btn btn--primary" href="https://github.com/UmutErayAltay/artemis/releases" rel="noopener noreferrer" data-i18n="cta_download">Download</a>
           <a class="btn btn--quiet" href="https://github.com/UmutErayAltay/artemis" rel="noopener noreferrer" data-i18n="cta_github">GitHub</a>
@@ -150,8 +153,52 @@
       </figure>
     </section>
 
-    <!-- Scene 3: THE PEAK ("the stop") -->
-    <section id="scene-peak" class="scene scene--peak" data-scene="2" aria-labelledby="peak-heading">
+    <!-- Scene 3: An ordinary day -->
+    <section id="scene-day" class="scene scene--day" data-scene="2" aria-labelledby="day-heading">
+      <div class="scene-scrim scene-scrim--day" aria-hidden="true"></div>
+      <div class="scene-body scene-body--day">
+        <div class="day-copy">
+          <h2 id="day-heading" class="display" tabindex="-1" data-i18n="s_day_title">An ordinary day, by voice.</h2>
+          <p class="scene-sub" data-i18n="s_day_sub">It reads your mail and calendar, and can operate Windows apps for you.</p>
+        </div>
+
+        <div class="day-strip" aria-labelledby="day-strip-label">
+          <p id="day-strip-label" class="day-label" data-i18n="day_illus">Illustration, example conversation</p>
+
+          <div class="day-user day-step is-shown" data-day-step="0">
+            <svg class="day-voice-dot" viewBox="0 0 20 14" width="20" height="14" fill="none" aria-hidden="true">
+              <circle cx="4" cy="7" r="3" fill="currentColor"/>
+              <line x1="10.5" y1="5" x2="10.5" y2="9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              <line x1="14" y1="2.5" x2="14" y2="11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              <line x1="17.5" y1="4.5" x2="17.5" y2="9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <p class="day-user-text" data-i18n="day_user">Summarize my unread mail.</p>
+          </div>
+
+          <div class="day-chips" aria-label="Tool steps" data-i18n-aria="day_tools_aria">
+            <span class="day-chip day-step is-shown" data-day-step="1">
+              <code class="day-chip-name">mail_unread</code>
+              <span class="day-chip-tag" data-i18n="day_ro">read-only</span>
+            </span>
+            <span class="day-chip day-step is-shown" data-day-step="2">
+              <code class="day-chip-name">calendar_events</code>
+              <span class="day-chip-tag" data-i18n="day_ro">read-only</span>
+            </span>
+          </div>
+
+          <ul class="day-reply">
+            <li class="day-bullet day-step is-shown" data-day-step="3" data-i18n="day_b1">3 unread: invoice from Print Shop Demo, Thursday invite from Team Desk, and a weekly digest.</li>
+            <li class="day-bullet day-step is-shown" data-day-step="4" data-i18n="day_b2">Thursday 10:00 is free in your calendar.</li>
+            <li class="day-bullet day-step is-shown" data-day-step="5" data-i18n="day_b3">No conflicts with your 14:00 review slot.</li>
+          </ul>
+
+          <p class="day-beat day-step is-shown" data-day-step="6" data-i18n="day_beat">It only read. Nothing was sent or changed.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scene 4: THE PEAK ("the stop") -->
+    <section id="scene-peak" class="scene scene--peak" data-scene="3" aria-labelledby="peak-heading">
       <div class="scene-scrim scene-scrim--split" aria-hidden="true"></div>
       <div class="scene-body scene-body--split">
         <div class="peak-copy">
@@ -191,8 +238,8 @@
       </figure>
     </section>
 
-    <!-- Scene 4: It speaks -->
-    <section id="scene-voice" class="scene scene--voice" data-scene="3" aria-labelledby="voice-heading">
+    <!-- Scene 5: It speaks -->
+    <section id="scene-voice" class="scene scene--voice" data-scene="4" aria-labelledby="voice-heading">
       <div class="scene-scrim scene-scrim--trail" aria-hidden="true"></div>
       <div class="scene-body scene-body--trail">
         <div class="voice-copy">
@@ -221,8 +268,8 @@
       </figure>
     </section>
 
-    <!-- Scene 5: Runs on your machine -->
-    <section id="scene-local" class="scene scene--local" data-scene="4" aria-labelledby="local-heading">
+    <!-- Scene 6: Runs on your machine -->
+    <section id="scene-local" class="scene scene--local" data-scene="5" aria-labelledby="local-heading">
       <div class="scene-scrim scene-scrim--lead" aria-hidden="true"></div>
       <div class="scene-body scene-body--lead">
         <h2 id="local-heading" class="display" tabindex="-1" data-i18n="s5_title">Runs locally with artemis-4b.</h2>
@@ -255,8 +302,8 @@
       </figure>
     </section>
 
-    <!-- Scene 6: Close (resolves and holds) -->
-    <section id="scene-close" class="scene scene--close" data-scene="5" aria-labelledby="close-heading">
+    <!-- Scene 7: Close (resolves and holds) -->
+    <section id="scene-close" class="scene scene--close" data-scene="6" aria-labelledby="close-heading">
       <div class="scene-scrim scene-scrim--centre" aria-hidden="true"></div>
       <div class="scene-body scene-body--centre">
         <div class="close-lockup">
