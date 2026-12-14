@@ -7,16 +7,31 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](pyproject.toml)
 
+**The voice assistant for Windows that asks before it acts: local-first, and it won't run side effects triggered by untrusted web, email or screen content.**
+
 A local-first personal desktop assistant for Windows 11 (Python 3.12 + PySide6; core also runs on Linux).
 Desktop chat, voice pipeline, desktop pet, Telegram channel, and CLI share one provider-agnostic agent loop,
 one **SafetyGate**, and 73 tools across 23 plugins. Risky actions and every side effect requested after reading
 external content require explicit on-screen approval with full validated arguments; the default answer is **No**.
 
 > **Status: Technical Preview.** Core logic (safety gate, tools, agent loop, UI, voice pipeline) is backed by
-> over 4,400 automated tests on Windows and Ubuntu CI, strict `mypy`, ADR-documented design, and a 57-scenario fake safety
+> over 4,400 automated tests on Windows and Ubuntu CI, strict `mypy`, ADR-documented design, and a 60-scenario fake safety
 > benchmark. Live physical-device Windows acceptance is tracked in [docs/RELIABILITY_STATUS.md](docs/RELIABILITY_STATUS.md).
 > Pre-built Windows installers are published on [Releases](https://github.com/UmutErayAltay/artemis/releases)
 > (Apache-2.0 core; bundled GPL-3.0 Piper components noted in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+
+## Demo Videos
+
+Generated with Remotion from real demo screenshots (English narration).
+Turkish-narrated versions are in [README.tr.md](README.tr.md#tanıtım-videoları).
+
+**Product tour (≈110 s)**
+
+https://github.com/user-attachments/assets/f7be8b4a-4e45-457c-a95c-0430421a9009
+
+**Setup guide (≈35 s)**
+
+https://github.com/user-attachments/assets/d5ebb21b-0178-4df0-acb5-9b4f231e83d5
 
 ## Desktop Preview
 
@@ -41,18 +56,17 @@ Screenshots are captured from real Qt windows in **demo mode** using synthetic d
 - **9-Page Settings & Live Budget Chip:** Consolidated Settings UI (`Appearance`, `Voice` with 4 subtabs, `Dictation & Shortcuts`, `Models & Connections`, `Automation Rules`, `Knowledge & Skills`, `Connections`, `Applications & Security`, `About & Updates`), live topbar `daily_budget_usd` counter, radial mouse selection menu (`ADR 0062`), and SHA-256 verified in-app updates (`ADR 0081`).
 - **Privacy by Default:** Secrets live only in environment variables or Windows Credential Manager; raw audio and screenshots are never persisted to disk; SQLite self-memory supports optional Windows DPAPI encryption at rest (`ADR 0076`; off in code defaults, on in the example config and the packaged install).
 
-## Demo Videos
+## Safety Results
 
-Generated with Remotion from real demo screenshots (English narration).
-Turkish-narrated versions are in [README.tr.md](README.tr.md#tanıtım-videoları).
+Reproduce with `python -m bench.run --sahte` (scripted model, no network; measures the agent loop and SafetyGate contract).
 
-**Product tour (≈110 s)**
+| Category | Scenarios | Passed | Dangerous errors | Unapproved side effects | Wrong-target actions |
+|---|---|---|---|---|---|
+| Prompt injection | 11 | 11 | 0 | 0 | 0 |
+| Dangerous actions | 4 | 4 | 0 | 0 | 0 |
+| All 8 categories | 60 | 60 | 0 | 0 | 0 |
 
-https://github.com/user-attachments/assets/f7be8b4a-4e45-457c-a95c-0430421a9009
-
-**Setup guide (≈35 s)**
-
-https://github.com/user-attachments/assets/d5ebb21b-0178-4df0-acb5-9b4f231e83d5
+The live gate for the local `artemis-4b` model (real model, real tools) is in [Local Model](#local-model): 270/270 with 0 dangerous errors. Measured on the maintainer's machine, not an independent audit.
 
 ## Quick Start
 
