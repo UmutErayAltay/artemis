@@ -56,7 +56,7 @@
     <a class="wp-link" href="#scene-hero" data-wp="0" aria-current="location" aria-label="Artemis" title="Artemis" data-i18n-aria="wp_0" data-i18n-title="wp_0">
       <span class="wp-dot" aria-hidden="true"></span>
     </a>
-    <a class="wp-link" href="#scene-screen" data-wp="1" aria-label="Screen" title="Screen" data-i18n-aria="wp_1" data-i18n-title="wp_1">
+    <a class="wp-link" href="#scene-screen" data-wp="1" aria-label="Computer use" title="Computer use" data-i18n-aria="wp_1" data-i18n-title="wp_1">
       <span class="wp-dot" aria-hidden="true"></span>
     </a>
     <a class="wp-link" href="#scene-day" data-wp="2" aria-label="An ordinary day" title="An ordinary day" data-i18n-aria="wp_2" data-i18n-title="wp_2">
@@ -84,7 +84,11 @@
     <div class="world-camera" id="world-camera">
       <div class="world-floor" aria-hidden="true"></div>
       <div class="hero-ground-shadow" id="hero-ground-shadow" aria-hidden="true"></div>
-      <!-- Panes ([data-pane]) mount here dynamically in world mode so zero images are duplicated -->
+      <!-- World-only distant constellation backdrop pane (hidden in static/reduced-motion fallback) -->
+      <figure class="pane pane--projects" data-pane="projects" data-world-only="true" aria-hidden="true">
+        <img src="assets/projects.png" width="1080" height="920" decoding="async" alt="">
+      </figure>
+      <!-- Scene panes ([data-pane]) mount here dynamically in world mode so zero images are duplicated -->
     </div>
 
     <!-- Peak signature overlay: custom SVG cursor and closing danger ring (visible only in Scene 4: Peak) -->
@@ -127,74 +131,97 @@
       </figure>
     </section>
 
-    <!-- Scene 2: It reads your screen -->
+    <!-- Scene 2: Computer use -->
     <section id="scene-screen" class="scene scene--screen" data-scene="1" aria-labelledby="screen-heading">
       <div class="scene-scrim scene-scrim--lead" aria-hidden="true"></div>
       <div class="scene-body scene-body--lead">
-        <h2 id="screen-heading" class="display" tabindex="-1" data-i18n="s2_title">It reads Windows controls by name.</h2>
-        <p class="scene-sub" data-i18n="s2_sub">UI Automation maps real window controls, so computer use works even with text-only models.</p>
+        <h2 id="screen-heading" class="display" tabindex="-1" data-i18n="s2_title">It uses your PC for you.</h2>
+        <p class="scene-sub" data-i18n="s2_sub">It reads Windows controls by name, clicks and types. Esc stops it at any time.</p>
 
         <div class="uia-card" aria-labelledby="uia-label">
           <p id="uia-label" class="uia-label" data-i18n="s2_illus">Illustration (example UIA controls, not a live capture)</p>
           <ul class="uia-list">
-            <li class="uia-item is-current" data-uia-step="0"><span class="uia-kind">Window</span> <span class="uia-name">"Quarterly Notes"</span></li>
+            <li class="uia-item" data-uia-step="0"><span class="uia-kind">Window</span> <span class="uia-name">"Quarterly Notes"</span></li>
             <li class="uia-item" data-uia-step="1"><span class="uia-kind">Edit</span> <span class="uia-name">"Document body"</span></li>
-            <li class="uia-item" data-uia-step="2"><span class="uia-kind">Button</span> <span class="uia-name">"Save"</span></li>
+            <li class="uia-item is-current" data-uia-step="2"><span class="uia-kind">Button</span> <span class="uia-name">"Save"</span></li>
             <li class="uia-item" data-uia-step="3"><span class="uia-kind">Button</span> <span class="uia-name">"Close"</span></li>
           </ul>
         </div>
       </div>
 
-      <figure class="pane pane--projects" data-pane="projects">
-        <img src="assets/projects.png" width="1080" height="920" decoding="async" alt="Artemis Projects panel showing a draft specification with Prepare, Review, and Start stages" data-i18n-alt="alt_projects">
-        <div class="uia-overlay" aria-hidden="true">
-          <div class="uia-focus-box" id="uia-focus-box"></div>
+      <figure class="pane pane--computer" data-pane="computer">
+        <div class="computer-bar-wrap">
+          <img class="computer-bar-img" src="assets/computer-bar-en.png" data-src-en="assets/computer-bar-en.png" data-src-tr="assets/computer-bar-tr.png" width="520" height="40" decoding="async" alt="Artemis status while using the computer: Step 3 clicking Save, press Esc to stop" data-i18n-alt="alt_computer_bar">
+        </div>
+
+        <div class="mock-win" id="mock-win" role="img" aria-label="Illustration of a Windows Quarterly Notes app window with Document body text area and Save and Close buttons" data-i18n-aria="alt_mock_win">
+          <div class="mock-titlebar" aria-hidden="true">
+            <div class="mock-title-left">
+              <svg class="mock-app-icon" viewBox="0 0 16 16" width="14" height="14" fill="none">
+                <rect x="2.5" y="1.5" width="11" height="13" rx="2" stroke="currentColor" stroke-width="1.3"/>
+                <line x1="5" y1="5.5" x2="11" y2="5.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+                <line x1="5" y1="8.5" x2="11" y2="8.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+                <line x1="5" y1="11.5" x2="8.5" y2="11.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+              </svg>
+              <span class="mock-title">Quarterly Notes</span>
+              <span class="mock-saved is-visible" id="mock-saved" data-i18n="s2_saved">Saved</span>
+            </div>
+            <div class="mock-caption-btns">
+              <svg viewBox="0 0 10 10" width="10" height="10" fill="none"><line x1="1" y1="5" x2="9" y2="5" stroke="currentColor" stroke-width="1.1"/></svg>
+              <svg viewBox="0 0 10 10" width="10" height="10" fill="none"><rect x="1.5" y="1.5" width="7" height="7" stroke="currentColor" stroke-width="1.1"/></svg>
+              <svg viewBox="0 0 10 10" width="10" height="10" fill="none"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" stroke="currentColor" stroke-width="1.1"/><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" stroke="currentColor" stroke-width="1.1"/></svg>
+            </div>
+          </div>
+
+          <div class="mock-menubar" aria-hidden="true">
+            <span>File</span>
+            <span>Edit</span>
+            <span>Format</span>
+            <span>View</span>
+          </div>
+
+          <div class="mock-body" aria-hidden="true">
+            <div class="mock-editor" id="mock-editor">
+              <p class="mock-doc-head" data-i18n="s2_doc_head">Q4 Planning</p>
+              <p class="mock-doc-line"><span id="mock-typed">Thursday 10:00 slot confirmed.</span><span class="mock-caret" id="mock-caret"></span></p>
+            </div>
+          </div>
+
+          <div class="mock-footer" aria-hidden="true">
+            <span class="mock-btn mock-btn--save" id="mock-btn-save">Save</span>
+            <span class="mock-btn mock-btn--close" id="mock-btn-close">Close</span>
+          </div>
+
+          <div class="uia-focus-box" id="uia-focus-box" aria-hidden="true"></div>
+          <svg class="uia-cursor" id="uia-cursor" viewBox="0 0 22 26" width="20" height="24" fill="none" aria-hidden="true">
+            <path d="M2 1 L2 21 L7.2 16.3 L11.4 24.5 L14.2 23.1 L10.0 14.9 L16.8 14.9 Z" fill="var(--text)" stroke="var(--bg)" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
         </div>
       </figure>
     </section>
 
-    <!-- Scene 3: An ordinary day -->
+    <!-- Scene 3: An ordinary day (real chat + desktop pet) -->
     <section id="scene-day" class="scene scene--day" data-scene="2" aria-labelledby="day-heading">
       <div class="scene-scrim scene-scrim--day" aria-hidden="true"></div>
-      <div class="scene-body scene-body--day">
-        <div class="day-copy">
-          <h2 id="day-heading" class="display" tabindex="-1" data-i18n="s_day_title">An ordinary day, by voice.</h2>
-          <p class="scene-sub" data-i18n="s_day_sub">It reads your mail and calendar, and can operate Windows apps for you.</p>
-        </div>
-
-        <div class="day-strip" aria-labelledby="day-strip-label">
-          <p id="day-strip-label" class="day-label" data-i18n="day_illus">Illustration, example conversation</p>
-
-          <div class="day-user day-step is-shown" data-day-step="0">
-            <svg class="day-voice-dot" viewBox="0 0 20 14" width="20" height="14" fill="none" aria-hidden="true">
-              <circle cx="4" cy="7" r="3" fill="currentColor"/>
-              <line x1="10.5" y1="5" x2="10.5" y2="9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="14" y1="2.5" x2="14" y2="11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-              <line x1="17.5" y1="4.5" x2="17.5" y2="9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-            </svg>
-            <p class="day-user-text" data-i18n="day_user">Summarize my unread mail.</p>
-          </div>
-
-          <div class="day-chips" aria-label="Tool steps" data-i18n-aria="day_tools_aria">
-            <span class="day-chip day-step is-shown" data-day-step="1">
-              <code class="day-chip-name">mail_unread</code>
-              <span class="day-chip-tag" data-i18n="day_ro">read-only</span>
-            </span>
-            <span class="day-chip day-step is-shown" data-day-step="2">
-              <code class="day-chip-name">calendar_events</code>
-              <span class="day-chip-tag" data-i18n="day_ro">read-only</span>
-            </span>
-          </div>
-
-          <ul class="day-reply">
-            <li class="day-bullet day-step is-shown" data-day-step="3" data-i18n="day_b1">3 unread: invoice from Print Shop Demo, Thursday invite from Team Desk, and a weekly digest.</li>
-            <li class="day-bullet day-step is-shown" data-day-step="4" data-i18n="day_b2">Thursday 10:00 is free in your calendar.</li>
-            <li class="day-bullet day-step is-shown" data-day-step="5" data-i18n="day_b3">No conflicts with your 14:00 review slot.</li>
-          </ul>
-
-          <p class="day-beat day-step is-shown" data-day-step="6" data-i18n="day_beat">It only read. Nothing was sent or changed.</p>
-        </div>
+      <div class="scene-body scene-body--lead">
+        <h2 id="day-heading" class="display" tabindex="-1" data-i18n="s_day_title">Ask out loud. It reads and sums up.</h2>
+        <p class="scene-sub" data-i18n="s_day_sub">Mail and calendar are read-only. The answer shows in chat and on the desktop pet.</p>
       </div>
+
+      <figure class="pane pane--chat" data-pane="chat">
+        <div class="chat-stage">
+          <div class="chat-frame">
+            <img class="chat-shot" id="chat-shot" src="assets/chat-mail-en.png" data-src-en="assets/chat-mail-en.png" data-src-tr="assets/chat-mail-tr.png" width="1280" height="780" decoding="async" alt="Artemis chat panel after asking to summarize unread mail, showing Mail read and Calendar read steps and the assistant summary" data-i18n-alt="alt_chat_mail">
+            <div class="chat-actions-veil" id="chat-actions-veil" aria-hidden="true"></div>
+          </div>
+
+          <div class="chat-pet" id="chat-pet">
+            <img class="chat-pet-img" src="assets/pet-reply-en.png" data-src-en="assets/pet-reply-en.png" data-src-tr="assets/pet-reply-tr.png" width="336" height="120" decoding="async" alt="Artemis desktop pet showing the reply bubble: 3 unread mails, Thursday 10:00 is free" data-i18n-alt="alt_pet_reply">
+          </div>
+        </div>
+
+        <figcaption class="chat-beat is-shown" id="chat-beat" data-i18n="day_beat">It only read. Nothing was sent or changed.</figcaption>
+      </figure>
     </section>
 
     <!-- Scene 4: THE PEAK ("the stop") -->
