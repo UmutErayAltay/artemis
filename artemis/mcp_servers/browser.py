@@ -13,6 +13,8 @@ TEST KANCASI (yalnız test): `ARTEMIS_BROWSER_FAKE=<json yolu>` Playwright yerin
 sahte arka ucu seçer. Dosya biçimi `FakeBackend` docstring'indedir. Sahte arka uç aynı
 `check_url` korumasından geçer; kontrolü gevşetmez, yalnız Chromium'u taklit eder.
 `ARTEMIS_BROWSER_ALLOW_LOCAL=1` yalnız HOST denetimini gevşetir, şema denetimini asla.
+Sahte dosyada `dns: {host: [adres, ...]}` varsa host çözümü gerçek DNS yerine bu eşlemeden
+yapılır (listede olmayan host çözülemez); testler ağa çıkmaz.
 """
 
 from __future__ import annotations
@@ -51,14 +53,32 @@ Resolver = Callable[[str], list[str]]
 # --- URL politikası ---------------------------------------------------------------------
 
 
+def _fake_dns() -> dict[str, list[str]] | None:
+    """Test kancası: sahte arka uç dosyasındaki `dns` eşlemesi; yoksa gerçek DNS kullanılır."""
+    path = os.environ.get(FAKE_BACKEND_ENV)
+    if not path:
+        return None
+    try:
+        spec = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    dns = spec.get("dns") if isinstance(spec, dict) else None
+    return dns if isinstance(dns, dict) else None
+
+
 def make_resolver() -> Resolver:
     """`socket.getaddrinfo` sarmalayıcısı; aynı host aynı çağrıda bir kez çözülür.
 
     Önbellek, bir sayfanın yüzlerce alt isteğinde DNS'i tekrarlamamak içindir.
     """
     cache: dict[str, list[str]] = {}
+    fake_dns = _fake_dns()
 
     def resolve(host: str) -> list[str]:
+        if fake_dns is not None:
+            if host not in fake_dns:
+                raise socket.gaierror("sahte DNS: host tanımlı değil")
+            return list(fake_dns[host])
         if host not in cache:
             infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
             cache[host] = sorted({str(info[4][0]) for info in infos})

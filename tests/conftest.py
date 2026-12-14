@@ -25,6 +25,13 @@ def block_external_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolated_cwd(monkeypatch, tmp_path):
+    # Göreli varsayılan state_dir (`.artemis`) depo köküne gerçek durum yazmasın (kural 8, #116 T1).
+    # Depo dosyası okuyan testler `ROOT` ile mutlak yol kullanır.
+    monkeypatch.chdir(tmp_path)
+
+
+@pytest.fixture(autouse=True)
 def isolated_credentials(monkeypatch):
     # Gerçek oturum anahtarları sağlayıcı testine veya hata çıktısına taşınmaz.
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
@@ -40,6 +47,11 @@ def isolated_user_data_dir(monkeypatch, tmp_path_factory):
     base = tmp_path_factory.mktemp("userdata")
     monkeypatch.setenv("APPDATA", str(base))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(base))
+    # Git testleri kullanıcının global/sistem git ayarını (gpgsign, hooksPath) almasın (#117 T6).
+    empty_gitconfig = base / "gitconfig"
+    empty_gitconfig.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_gitconfig))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -61,6 +73,32 @@ def no_real_gpu_probe(monkeypatch):
     except ImportError:
         return
     monkeypatch.setattr(voice_settings_section, "start_gpu_probe", lambda panel: None)
+
+
+@pytest.fixture(autouse=True)
+def no_real_global_hotkeys(monkeypatch):
+    # demo=False DesktopWindow gerçek Ctrl+Space vb. kısayolları Windows'a kaydetmesin (kural 8,
+    # #116 T2). Kısayol sınıfının kendi testleri `hotkey` modülünden gerçeğini içe aktarır.
+    try:
+        from artemis.channels.desktop import app as desktop_app
+        from artemis.channels.desktop import computer_host, dictation
+        from artemis.channels.desktop.hotkey import parse_hotkey
+    except ImportError:
+        return
+
+    class FakeHotkey:
+        def __init__(self, text, on_press, on_release=None, **kwargs):
+            parse_hotkey(text)  # gerçek sınıf gibi geçersiz metinde ValueError atar
+
+        def start(self):
+            return True
+
+        def stop(self):
+            return None
+
+    for module in (desktop_app, computer_host, dictation):
+        monkeypatch.setattr(module, "GlobalHotkey", FakeHotkey)
+    monkeypatch.setattr(desktop_app, "PushToTalkHotkey", FakeHotkey)
 
 
 @pytest.fixture(autouse=True)

@@ -406,7 +406,7 @@ def test_package_ema_addon_write_manifest_and_apply_pin(tmp_path: Path) -> None:
 
 def test_release_windows_ships_updater_and_delta_assets() -> None:
     """ADR 0094: güncelleyici pakete girer; manifest ve fark paketleri SHA256SUMS ile yayımlanır."""
-    text = Path(".github/workflows/release-windows.yml").read_text(encoding="utf-8")
+    text = WORKFLOW_PATH.read_text(encoding="utf-8")
     assert "packaging/updater.spec" in text
     assert "dist/Artemis/artemis-updater.exe" in text
     assert "scripts/make_update_assets.py" in text
@@ -421,9 +421,40 @@ def test_release_windows_ships_stable_installer_name() -> None:
 
     from artemis.update_check import _INSTALLER_NAME_RE
 
-    text = Path(".github/workflows/release-windows.yml").read_text(encoding="utf-8")
+    text = WORKFLOW_PATH.read_text(encoding="utf-8")
     assert 'Destination "dist/installer/Artemis-Setup.exe"' in text
     assert "release-assets/Artemis-Setup*.exe" in text
     assert re.search(r"Setup\(-\.\*\)\?\\\.exe", text)  # SHA256SUMS kopyayı da kapsar
     assert not _INSTALLER_NAME_RE.match("Artemis-Setup.exe")
     assert _INSTALLER_NAME_RE.match("Artemis-Setup-0.2.17.exe")
+
+
+def test_release_gated_by_checks_and_installs_with_constraints() -> None:
+    """#116 U2 / #112 U1: yayın testlere bağlı, CI ve release aynı kilit dosyasıyla kurar."""
+    data = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    assert "checks" in data["jobs"]["build"]["needs"]
+    constraints = ROOT / "packaging" / "constraints.txt"
+    assert constraints.is_file()
+    for name in ("ci.yml", "release-windows.yml"):
+        text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        lines = text.splitlines()
+        installs = [ln for ln in lines if "pip install" in ln and "--upgrade pip" not in ln]
+        assert installs and all("-c packaging/constraints.txt" in ln for ln in installs), name
+
+
+def test_actions_pinned_to_commit_sha_and_dependabot_configured() -> None:
+    """#113 G2/G3: bütün eylemler 40 haneli SHA'ya sabit; dependabot pip + actions haftalık."""
+    for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "uses:" in line:
+                assert re.search(r"@[0-9a-f]{40}\b", line), f"{path.name}: {line.strip()}"
+    cfg = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    ecosystems = {u["package-ecosystem"]: u["schedule"]["interval"] for u in cfg["updates"]}
+    assert ecosystems == {"pip": "weekly", "github-actions": "weekly"}
+
+
+def test_privacy_txt_mentions_startup_update_check() -> None:
+    """#116 D1: açılış denetimi varsayılan açık; metin yalnız elle denetim demez."""
+    text = PRIVACY_TXT_PATH.read_text(encoding="utf-8")
+    assert "only when you manually click" not in text
+    assert "at startup" in text

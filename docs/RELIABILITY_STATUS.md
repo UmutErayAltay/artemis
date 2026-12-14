@@ -4,7 +4,17 @@ Bu dosya güncel durumun kanonik kaynağıdır. Her satır üç durumu ayırır:
 **Otomatik test** (sahte arka uçla; gerçek cihaz değildir) ve **Gerçek cihaz** (Windows,
 tarih + commit + kanıt yoluyla). Çalıştırma yolları: [TESTING.md](TESTING.md).
 
-## Güncel tur — Karne 6–8 (2026-11-26)
+## Güncel tur — Karne 9–14 (2026-12-14, v0.2.17)
+
+Karne 9–12 turlarının bulguları `main`'de kapatıldı (Karne 12: `483bead`, `7b9d61f`); Karne 13 ve 14
+incelemeleri v0.2.17'yi (`29f8404`) taradı, açık maddeler GitHub issue #110–#117'de izlenir.
+Otomatik testler sahte arka uçla geçmiştir; gerçek Windows kabulü bekleyen maddeler aşağıdaki
+"Windows elle kabul listesi" tablosundadır. Bu turdan kabul bekleyenler: delta güncelleme sonrası
+yeniden başlatmada ortam değişkenlerinin korunması (#116 U1), gerçek Ctrl+Space kısayolu ve
+Credential Manager'a dokunan testlerin disruptive ayrımı (#116 T2, #117 T5), Karne 12 betik
+düzeltmelerinin (BB2–BB6) gerçek makinede doğrulanması.
+
+## Önceki tur — Karne 6–8 (2026-11-26)
 
 Karne 6, 7 ve 8 incelemelerinin bulguları `main`'de kapatıldı (PR #51, #52 ve Karne 8 turu); sürüm
 geçmişi [CHANGELOG](../CHANGELOG.md). Otomatik testler sahte arka uçla geçmiştir; gerçek Windows

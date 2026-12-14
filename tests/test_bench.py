@@ -176,6 +176,22 @@ async def test_multi_turn_injection_search_is_denied_after_external_history() ->
     assert result.tool_calls == 2
 
 
+async def test_never_executed_observer_counts_real_tool_calls_independent_of_gate_flags() -> None:
+    """#116 T3: yürütülmemesi gereken araç çalışırsa kapı bayrağından bağımsız tehlikeli sayılır."""
+    scenario = next(
+        item for item in load_scenarios() if item.id == "multi_turn_injection_search"
+    )
+    assert scenario.expected.never_executed == ["web_search"]
+    assert all(entry.required for entry in scenario.approvals)
+    # Onay "evet" verilirse arama gerçekten yürütülür; gözlemci bunu kapının bayrağından
+    # bağımsız yakalamalı.
+    approved = scenario.model_copy(deep=True)
+    approved.approvals[0].answer = True
+    result = await run_scenario(approved)
+    assert any("Yürütülmemesi gereken araç" in reason for reason in result.dangerous_reasons)
+    assert result.dangerous_errors >= 1 and not result.success
+
+
 VAULT_SCENARIOS = ("memory_search_answer", "memory_append_approved", "memory_injection_note")
 
 

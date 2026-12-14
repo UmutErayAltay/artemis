@@ -36,8 +36,10 @@ explicitly configure or trigger an external service.
 
 4. Explicit Network Actions Only
 - Web search queries DuckDuckGo only when the web_search tool is invoked.
-- Update checks query the GitHub Releases API only when you manually click
-  Check for Updates, and installer downloads are SHA-256 verified.
+- Update checks query the GitHub Releases API when you click Check for
+  Updates and, unless you turn off "Check for updates at startup" (Settings >
+  About and Update), once when the app starts. No user data is sent, and
+  installer downloads are SHA-256 verified.
 
 5. Running 100% Locally
 - Select the "private" work profile (work_profile: private) to block all
