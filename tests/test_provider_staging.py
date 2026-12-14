@@ -183,7 +183,7 @@ def test_staged_roles_preserve_concurrent_disk_writes_on_commit(
     # Bekleyen rol seçimi bellekteyken başka bölümlerin diske yazdığı ayarları simüle et.
     disk_raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     disk_raw["telegram"] = {"chat_id": 987654321}
-    disk_raw["skills_dir"] = "ozel_beceriler"
+    disk_raw["skills"] = {"enabled": True}
     disk_raw["models"]["artemis-4b"] = {
         "provider": "ollama",
         "model": "artemis-4b",
@@ -198,7 +198,7 @@ def test_staged_roles_preserve_concurrent_disk_writes_on_commit(
     saved = load_settings(path)
     assert saved.primary_model == "second"
     assert saved.telegram.chat_id == 987654321
-    assert merged_raw["skills_dir"] == "ozel_beceriler"
+    assert merged_raw["skills"] == {"enabled": True}
     assert "artemis-4b" in saved.models
     assert not panel.providers.has_pending
     panel.deleteLater()
