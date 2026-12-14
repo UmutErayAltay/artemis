@@ -212,7 +212,8 @@ class InputGuardMixin(SessionCore):
         if action.type == "click_element":
             resolved = self._element_point(action)
             return (None, resolved) if isinstance(resolved, str) else (resolved, None)
-        if action.x is not None and action.y is not None:
+        # type/key gibi işaretçisiz eylemlerde fazladan x/y yok sayılır (oturumu bitirmez).
+        if action.type in _POINTER_ACTIONS and action.x is not None and action.y is not None:
             screen = screens[min(action.screen, len(screens)) - 1]
             try:
                 scaled = scale_point(action.x, action.y, screen.shot, screen.size)
@@ -376,11 +377,14 @@ class InputGuardMixin(SessionCore):
                 backend.scroll(point[0], point[1], action.dy or 0)
             elif action.type == "type":
                 why: list[str] = []
+                asked = [0]  # OSError'da yazılan sayı kaybolmasın: izin verilen kod noktası sayısı
 
                 def should_continue() -> bool:
                     reason = check()
                     if reason:
                         why.append(reason)
+                    else:
+                        asked[0] += 1
                     return reason is None
 
                 if action.clear:
@@ -390,7 +394,11 @@ class InputGuardMixin(SessionCore):
                         if reason:
                             return reason, 0, False
                         backend.press_keys(combo)
-                typed = backend.type_text(action.text or "", should_continue)
+                try:
+                    typed = backend.type_text(action.text or "", should_continue)
+                except OSError:
+                    # Yazım ortasında hata: son karakter gitmiş olabilir; üst sınır bildirilir.
+                    return "oserror", asked[0], action.clear
                 return (why[0] if why else "sent"), typed, action.clear
             elif action.type == "key":
                 parsed = parse_keys(action.keys or "")

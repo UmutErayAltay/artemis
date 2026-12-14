@@ -465,6 +465,12 @@ class DataPanel(QWidget):
             self._loaded_days = result.data["retention_days"]
             self.days.setValue(result.data["retention_days"])
             self._turn_total = result.data["turns"]
+            if result.data.get("action") == "retention":
+                # Saklama sonucu tur listesi taşımaz; boş liste "Kayıt yok" sanılmasın diye
+                # eski liste korunur ve güncel liste yeniden istenir.
+                self._render_history()
+                self._request_history()
+                return
             self._turns = list(result.data.get("recent_turns", []))
             self._render_history()
         elif tool_name == "reminder_list":

@@ -298,6 +298,9 @@ def test_resolve_action_point_modes() -> None:
         s._resolve_action_point(Action(type="click", x=1, y=1, screen=2), screens)[1]
     )
     assert s._resolve_action_point(Action(type="key", keys="enter"), screens) == (None, None)
+    # K8: type/key'deki görüntü dışı x/y oturumu "invalid" bitirmez, yok sayılır.
+    extra = Action(type="type", text="a", x=999, y=999)
+    assert s._resolve_action_point(extra, screens) == (None, None)
     s._elements = {1: _el(1, "Tamam")}
     point, why = s._resolve_action_point(Action(type="click_element", element=1), screens)
     assert why is None and point == (20, 15)

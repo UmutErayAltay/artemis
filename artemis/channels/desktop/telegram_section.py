@@ -167,6 +167,7 @@ class TelegramSection(QWidget):
         self._demo = demo
         self._channel_text = STATUS_STOPPED
         self._username: str | None = None
+        self._work_profile = "work"  # _config() her okumada günceller; Gizli profil engeli için
         self._job: TelegramJob | None = None
         self._on_done: Callable[[Any], None] | None = None
         layout = QVBoxLayout(self)
@@ -274,6 +275,7 @@ class TelegramSection(QWidget):
             settings = load_settings(self.config_path)
         except (OSError, ValueError):
             return None
+        self._work_profile = settings.work_profile
         return settings.telegram, settings.audit_path
 
     def _busy(self) -> bool:
@@ -288,7 +290,11 @@ class TelegramSection(QWidget):
     def refresh(self) -> None:
         loaded = self._config()
         enabled = loaded is not None and loaded[0].run_in_desktop
-        blocker = channel_blocker(loaded[0]) if loaded is not None else t("Ayarlar okunamadı.")
+        blocker = (
+            channel_blocker(loaded[0], work_profile=self._work_profile)
+            if loaded is not None
+            else t("Ayarlar okunamadı.")
+        )
         if loaded is None:
             self.status.setText(t("Ayarlar okunamadı."))
             token, chat_id = None, None

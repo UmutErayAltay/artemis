@@ -200,6 +200,10 @@ class CalendarMailSection(QWidget):
 
     def _start(self, job: Callable[[], str | None], secret: str, target: str, label: str) -> None:
         if self._busy():
+            # Alan çağrıdan önce temizlendi: sessiz dönmek sırrı kaybettirirdi, kullanıcı uyarılır.
+            self.message.setText(
+                t("Başka bir işlem sürüyor; kaydedilmedi. Bitince değeri yeniden yaz.")
+            )
             return
         self.message.setText(t("Deneniyor…"))
         thread = _Job(job)

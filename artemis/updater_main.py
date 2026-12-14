@@ -33,22 +33,9 @@ _UNINSTALL_SUBKEY: str = (
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
     r"\{8D6D4A7E-4D1B-4C9A-9D5F-3B2E7A1C6F04}_is1"
 )
-_ALLOWED_ENV_KEYS: tuple[str, ...] = (
-    "SYSTEMROOT",
-    "WINDIR",
-    "USERPROFILE",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "TEMP",
-    "TMP",
-    "PATH",
-    "PATHEXT",
-    "COMSPEC",
-    "HOMEDRIVE",
-    "HOMEPATH",
-    "USERNAME",
-    "PROGRAMDATA",
-)
+# PyInstaller çalışma zamanı değişkenleri: yeni onefile sürecine sızarsa eski sürümün geçici
+# klasörünü kullanmaya çalışır; kullanıcı ortamının geri kalanı korunur.
+_PYINSTALLER_ENV_PREFIXES: tuple[str, ...] = ("_PYI", "_MEIPASS", "PYI_")
 
 
 class LaunchedProcess(Protocol):
@@ -164,13 +151,22 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
-def minimal_env() -> dict[str, str]:
-    """Çocuk sürece yalnız izin listesindeki ortam değişkenlerini aktarır."""
-    return {key: os.environ[key] for key in _ALLOWED_ENV_KEYS if key in os.environ}
+def restart_env() -> dict[str, str]:
+    """Yeniden başlatılan uygulamaya kullanıcı ortamını (API anahtarları, token'lar) korur.
+
+    Güncelleyici uygulamanın ortamını zaten devralmıştır; daraltmak yalnız güncellemeden sonra
+    ortamdaki anahtarların sessizce kaybolmasına yol açıyordu. Yalnız PyInstaller'ın kendi
+    iç değişkenleri çıkarılır.
+    """
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if not key.upper().startswith(_PYINSTALLER_ENV_PREFIXES)
+    }
 
 
 def _launch(exe: Path) -> subprocess.Popen[bytes]:
-    """Uygulamayı ayrık biçimde, daraltılmış ortamla başlatır."""
+    """Uygulamayı ayrık biçimde, kullanıcı ortamıyla başlatır."""
     creationflags = 0
     if sys.platform == "win32":
         detached_process = int(getattr(subprocess, "DETACHED_PROCESS", 0) or 0)
@@ -180,7 +176,7 @@ def _launch(exe: Path) -> subprocess.Popen[bytes]:
         [str(exe)],
         cwd=str(exe.parent),
         close_fds=True,
-        env=minimal_env(),
+        env=restart_env(),
         creationflags=creationflags,
     )
 

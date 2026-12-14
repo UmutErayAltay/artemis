@@ -143,6 +143,15 @@ async def test_same_call_allowed_again_only_after_a_state_change(tmp_path):
     assert (result.stop_reason, result.tool_calls) == ("repeated_call", 1)
 
 
+async def test_earlier_side_effect_stays_blocked_after_other_side_effect(tmp_path):
+    # K4: başka bir yan etki başarılı olunca önceki yan etkinin imzası da silinip A-B-A
+    # ikinci kez yürüyordu; yalnız okuma/başarısız imzalar temizlenmeli.
+    script = [call("write", value=1), call("write", value=2), call("write", value=1)]
+    loop, _ = make_loop(tmp_path, script, approved=True)
+    result = await loop.run("yaz")
+    assert (result.stop_reason, result.tool_calls) == ("repeated_call", 2)
+
+
 async def test_denied_repeat_stops_without_second_approval(tmp_path):
     loop, _ = make_loop(tmp_path, [call("write"), call("write")])
     prompts = []

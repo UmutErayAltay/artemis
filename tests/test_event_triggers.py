@@ -439,6 +439,41 @@ async def test_system_resume_signal_sleep_gap_and_cooldown(tmp_path: Path) -> No
     assert len(panel.items) == 2
 
 
+async def test_system_resume_survives_failed_delivery_until_delivered(tmp_path: Path) -> None:
+    # F7: teslim edilemeyen uyanma olayı ilk tikte tüketilip kaybolmamalı.
+    clock = FakeClock()
+    panel = FakePanel()
+    healthy = [False]
+
+    def flaky_panel(*args: Any, **kwargs: Any) -> bool:
+        return panel(*args, **kwargs) if healthy[0] else False
+
+    runtime = _make_runtime(
+        tmp_path, items=(TriggerConfig(name="wake", kind="system_resume", suggest="x"),)
+    )
+    deliverer = Deliverer(
+        runtime.settings,
+        runtime.audit,
+        panel=lambda title, body: flaky_panel(title, body, "", ""),
+        routine_panel=flaky_panel,
+        toast=None,
+    )
+    scheduler = ProactiveScheduler(
+        runtime,
+        runtime.context.services["proactive_store"],
+        deliverer,
+        clock=clock,
+        monotonic_clock=FakeMono(100.0),
+    )
+    scheduler.notify_system_resume()
+    assert await scheduler.tick() == 0 and panel.items == []
+    clock.advance(seconds=30)
+    healthy[0] = True
+    assert await scheduler.tick() == 1 and len(panel.items) == 1
+    clock.advance(seconds=30)
+    assert await scheduler.tick() == 0  # teslimden sonra olay tüketildi
+
+
 # 5. Koşullu rutin öneri zincirleri ve tıklamayla SafetyGate akışı -------------------------------
 
 
