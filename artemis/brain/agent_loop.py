@@ -438,14 +438,12 @@ _ACTION_CLAIM = re.compile(
     r"oluştur(?:dum|uldu)|kur(?:dum|uldu)|ayarla(?:dım|ndı)|taşı(?:dım|ndı)|"
     r"çalıştır(?:dım|ıldı|ıyorum)|ettir(?:dim|ildi|iyorum)|duraklat(?:tım|ıldı|ıyorum)|"
     r"durdur(?:dum|uldu|uyorum)|"
-    # K12 B1 fiilleri yalnız birinci tekil kipte ("güncellendi" gibi edilgenler hata
-    # anlatımlarında geçer); yalın "oluştu" ("hata oluştu") kasten yok (#112 F1).
+    # B1 fiilleri yalnız birinci tekil kipte; yalın "oluştu" ve edilgenler kasten yok (#112 F1).
     r"kopyala(?:dım|yorum)|güncelle(?:dim|yorum)|ekle(?:dim|yorum)|"
     r"kaldır(?:dım|ıyorum)|indir(?:dim|iyorum)|yükle(?:dim|yorum)|"
     r"yeniden adlandır(?:dım|ıyorum)|sildi|siliyorum)\b",
     re.IGNORECASE,
 )
-# Hata/başarısızlık anlatan ya da kaydı bulamadığını söyleyen cümle iddia sayılmaz (#112 F1).
 _CLAIM_NEGATED = re.compile(
     r"\b(?:hata|sorun(?!suz)|başarısız)\w*|[ae]m[ae]d[ıi]m\b|göremiyorum|diye bir",
     re.IGNORECASE,
@@ -481,10 +479,8 @@ def unbacked_action_claim(answer: str, succeeded_tools: list[str], user_text: st
     """
     if succeeded_tools or _QUESTION.search(user_text):
         return False
-    if any(
-        _ACTION_CLAIM.search(sentence) and not _CLAIM_NEGATED.search(sentence)
-        for sentence in _SENTENCE_SPLIT.split(answer)
-    ):
+    sentences = _SENTENCE_SPLIT.split(answer)
+    if any(_ACTION_CLAIM.search(x) and not _CLAIM_NEGATED.search(x) for x in sentences):
         return True
     return bool(prompts_en.is_english() and prompts_en.ACTION_CLAIM.search(answer))
 
@@ -569,7 +565,6 @@ class _Turn:
     calls: int = 0
     local_calls: int = 0
     seen: set[str] = field(default_factory=set)
-    # Başarıyla yürümüş yan etkili çağrıların imzaları: bunlar durum değişse de tekrar edilemez.
     effects: set[str] = field(default_factory=set)
     denied: set[str] = field(default_factory=set)
     repeat_hinted: set[str] = field(default_factory=set)
@@ -1263,10 +1258,8 @@ class AgentLoop:
         if result.status == "denied":
             turn.denied.add(fingerprint)
         elif result.success and tool is not None and tool.risk is not Risk.READ_ONLY:
-            # Durum değişti (ör. klasör açıldı): önceki okuma/başarısız çağrıların aynısı artık
-            # meşru yeniden deneme ya da doğrulamadır; onların imzası temizlenir. Daha önce
-            # başarıyla yürümüş yan etkiler (bu çağrı dahil) yasak kalır: aynı ekleme/taşıma
-            # iki kez yürümez. Arada değişiklik yoksa aynı çağrı yine "tekrar" sayılır.
+            # Durum değişti: okuma/başarısız çağrıların imzası temizlenir (meşru yeniden deneme).
+            # Başarıyla yürümüş yan etkiler yasak kalır: aynı ekleme/taşıma iki kez yürümez.
             turn.effects.add(fingerprint)
             turn.seen &= turn.effects
             turn.seen.add(fingerprint)

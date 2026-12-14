@@ -13,5 +13,6 @@
   "Araştırma beklenmeyen hatayla bitti ({error}).": "Research ended with an unexpected error ({error}).",
   "Önceki süreç kesildi; sonuç doğrulanamadı, yeniden başlatılmadı.": "The previous process was interrupted; the result could not be verified and it was not restarted.",
   "Zaten çalışan bir araştırma var; bitmesini bekleyin.": "A research job is already running; wait for it to finish.",
-  "Arama sayacı bitti; yeni arama yapılmaz.": "The search limit is reached; no new search will be made."
+  "Arama sayacı bitti; yeni arama yapılmaz.": "The search limit is reached; no new search will be made.",
+  "Bu kimlikte çalışan araştırma yok.": "No running research with this ID."
 }

@@ -688,7 +688,15 @@ class MicTestWizard(QDialog):
             if self._meter_thread is sender:
                 self._meter_thread = None
         else:
-            self._meter_thread = None
+            # Gönderen çözülemediyse (kuyruklu sinyal) yeni ölçüm iş parçacığını körlemesine
+            # sıfırlama: yalnız çalışmayan güncel iş parçacığı bırakılır.
+            current = self._meter_thread
+            running = True
+            if current is not None:
+                with contextlib.suppress(RuntimeError):
+                    running = current.isRunning()
+            if current is not None and not running:
+                self._meter_thread = None
 
     def start_record(self) -> None:
         if self._record_thread is not None and self._record_thread.isRunning():
