@@ -7,7 +7,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](pyproject.toml)
 
-**The voice assistant for Windows that asks before it acts: local-first, and it won't run side effects triggered by untrusted web, email or screen content.**
+**Talk to your Windows PC and it gets things done: it hears you, reads your screen, handles files, mail and calendar, and runs on your own machine. It asks before anything risky.**
 
 A local-first personal desktop assistant for Windows 11 (Python 3.12 + PySide6; core also runs on Linux).
 Desktop chat, voice pipeline, desktop pet, Telegram channel, and CLI share one provider-agnostic agent loop,

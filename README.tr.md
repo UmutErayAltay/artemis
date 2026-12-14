@@ -7,7 +7,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](pyproject.toml)
 
-**Harekete geçmeden önce soran Windows sesli asistanı: yerel öncelikli; güvenilmeyen web, e-posta veya ekran içeriğinin tetiklediği yan etkileri çalıştırmaz.**
+**Windows bilgisayarınla konuş, işleri o halletsin: seni dinler, ekranı okur, dosya, e-posta ve takvimle ilgilenir, kendi makinende çalışır. Riskli bir şey yapmadan önce sorar.**
 
 Windows 11 için yerel öncelikli kişisel masaüstü asistanı (Python 3.12 + PySide6; çekirdek Linux'ta da çalışır).
 Masaüstü sohbeti, ses hattı, masaüstü pet, Telegram kanalı ve CLI; sağlayıcıdan bağımsız tek bir ajan döngüsünü,
