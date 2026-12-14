@@ -12,6 +12,7 @@ import asyncio
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -56,6 +57,13 @@ CHAT_SECRET = "GIZLI-SOHBET-METNI-0066"
 
 
 # Ortak yardımcılar -------------------------------------------------------------------
+
+
+# Kabul maddesi sınırında yakalanan beklenen hata aileleri (kör Exception yerine; K15).
+_CHECK_ERRORS = (
+    AssertionError, OSError, ValueError, RuntimeError, LookupError, TypeError,
+    AttributeError, TimeoutError, subprocess.SubprocessError,
+)
 
 
 class Clock:
@@ -564,7 +572,7 @@ def main() -> int:
             item_dir.mkdir(parents=True, exist_ok=True)
             try:
                 ok, detail = fn(item_dir)
-            except Exception as error:  # noqa: BLE001 - madde siniri
+            except _CHECK_ERRORS as error:  # madde siniri: beklenen hata aileleri
                 ok = False
                 detail = f"{type(error).__name__}: {error}"
             clean_detail = " ".join(str(detail).splitlines()).strip()

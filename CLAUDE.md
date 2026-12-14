@@ -111,8 +111,8 @@ kimliğine bağlıdır; iptal/süre/hedef girdiden hemen önce ve yazımda her k
 Telegram ve bildirimler (Faz 4, ADR 0016) aynı kapıdan geçer. Alıcı config'teki
 `telegram.chat_id`'dir ve sabittir; `notify_telegram` alıcı argümanı taşımaz, bu yüzden
 kendine bildirim 3. kuraldaki "dışarı mesaj" sayılmaz (SIDE_EFFECT + `outbound`). Başka bir
-kişiye mesaj atan araç CONFIRM_REQUIRED olur. Token yalnız `_TOKEN` ile biten ortam
-değişkeninden okunur; YAML, argv, log, `repr` ve alt süreç ortamına girmez. Telegram kanalı
+kişiye mesaj atan araç CONFIRM_REQUIRED olur. Token önce `_TOKEN` ile biten ortam
+değişkeninden, yoksa Windows Kimlik Yöneticisi'nden okunur (ADR 0051); YAML, argv, log, `repr` ve alt süreç ortamına girmez. Telegram kanalı
 yalnız özel, iletilmemiş, düz metin ve taze mesajları çalıştırır; onaylar düğmeyle sorulur,
 varsayılan hayırdır ve süre tur süresiyle sınırlıdır. Turda ya da geçmişte gizli (dosya/pano)
 içerik varsa onay ve yanıt Telegram'a gönderilmez. Dışarı giden her Telegram çağrısı
@@ -183,7 +183,7 @@ girmez, denetime metin yazılmaz; pano izni yoksa yalnız yerel modele gider. Se
 her yolda `finally` ile geri yazar. Bu kuralları gevşetmeyin; eylemleri araç olarak eklemeyin.
 
 Araştırma işi (ADR 0063) varsayılan kapalıdır (`research.enabled`). Güvenlik "özel veri yok" ilkesine
-dayanır: iş kendi `AgentLoop(system_prompt=...)`'unda boş geçmişle, yalnız `web_search` ile çalışır;
+dayanır: iş kendi `AgentLoop(system_prompt=...)`'unda boş geçmişle, yalnız `web_search` ve `web_fetch` ile çalışır;
 hafıza, companion, beceri ve kimlik bu döngüye ASLA eklenmez, araç listesi genişletilmez, kapı
 değiştirilmez. `research_start` HER ZAMAN onaylıdır (onay = `max_searches` kadar arama ön onayı),
 rapor dosya adı yalnız iş kimliğinden gelir, `research_result` dış veridir. Bu kuralları gevşetmeyin.
@@ -216,7 +216,8 @@ defterine dokunmaz (sahte depo).
 
 Pencere ve sistem kontrolü (Faz 7b, ADR 0031) `artemis/tools/system_control.py`'deki sabit
 PowerShell betikleriyle çalışır; değerler argv'ye değil ortama gider, `shutdown.exe` argv'si
-sabit bayraklardır. `power` aracında `sleep`/`shutdown`/`restart` CONFIRM_REQUIRED kalmalıdır;
+sabit bayraklardır. `power` aracında `shutdown`/`restart` CONFIRM_REQUIRED kalmalıdır (`lock`/`sleep`/`cancel_shutdown`
+temiz turda onaysızdır, ADR 0097);
 kapatma gecikmesi 30 sn altına inemez. Kilit, uyku ve kapatma `sent` döner, başarı denmez.
 `window_list` başlıkları `content_kind="screen"`'dir. Testler PowerShell çalıştırmaz.
 

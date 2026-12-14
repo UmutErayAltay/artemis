@@ -34,6 +34,13 @@ def _argument_text(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+def _summary_text(full: str) -> str:
+    """Özet satırı: yeni satır ve sekme görünür işaretle (↵, ⇥) gösterilir (G12)."""
+    marked = full.replace("\r\n", "\n").replace("\r", "\n")
+    marked = marked.replace("\n", " ↵ ").replace("\t", " ⇥ ")
+    return " ".join(marked.split())
+
+
 # Özet satırı bu uzunluğu aşan değeri keser; tam metin ipucunda ve ayrıntıda durur.
 _SUMMARY_LIMIT = 80
 # Bundan uzun ya da yol/adres taşıyan değer varsa ayrıntı kutusu açık gelir (kural 2).
@@ -103,7 +110,7 @@ class ApprovalDialog(QDialog):
         body_layout.addLayout(rows)
         for key, value in item.arguments.items():
             full = _argument_text(value)
-            shown = " ".join(full.split())
+            shown = _summary_text(full)
             if len(shown) > _SUMMARY_LIMIT:
                 shown = shown[: _SUMMARY_LIMIT - 1] + "…"
             row = QLabel(t("{key}: {shown}").format(key=key, shown=shown))

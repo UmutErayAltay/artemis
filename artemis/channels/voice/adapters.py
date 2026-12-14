@@ -835,11 +835,15 @@ class EdgeTTSynthesizer:
 
         async def feed() -> None:
             assert process.stdin is not None
+            fed = 0
             try:
                 async for packet in communicate.stream():
                     if cancelled.is_set():
                         break
                     if packet.get("type") == "audio":
+                        fed += len(packet["data"])
+                        if fed > _EDGE_MP3_MAX_BYTES:  # ffmpeg yolu için toplam bayt sınırı (SE9)
+                            raise RuntimeError("Edge TTS sesi boyut sınırını aştı.")
                         process.stdin.write(packet["data"])
                         await process.stdin.drain()
             except edge_errors as error:

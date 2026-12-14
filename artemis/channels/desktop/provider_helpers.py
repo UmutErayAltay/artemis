@@ -270,6 +270,11 @@ def probe_models(base_url: str, key: str | None) -> tuple[str, list[str]]:
         response = httpx.get(
             f"{base_url}/models", headers=headers, timeout=5, follow_redirects=False
         )
+    except httpx.InvalidURL:
+        return t("Sunucu adresi geçersiz."), []
+    except UnicodeEncodeError:
+        # ASCII olmayan anahtar başlığa yazılamaz; yoklama iş parçacığı sessizce ölmesin (K10).
+        return t("API anahtarı geçersiz karakter içeriyor."), []
     except httpx.HTTPError:
         return t("Sunucuya ulaşılamadı (adres doğru mu, sunucu çalışıyor mu?)."), []
     if response.status_code in {401, 403}:

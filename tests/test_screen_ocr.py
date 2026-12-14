@@ -263,3 +263,12 @@ def test_image_script_downscales_oversized_images_instead_of_exiting_4() -> None
     assert "System.Drawing" not in IMAGE_SCRIPT
     assert re.search(r"-gt \$maxDim\)\s*\{\s*exit 4", IMAGE_SCRIPT) is None
     assert "$width -le 0 -or $height -le 0" in IMAGE_SCRIPT
+
+
+@pytest.mark.parametrize(("code", "fragment"), [(2, "bulunamadı"), (4, "boyutu okunamadı")])
+def test_read_image_exit_codes_match_script(code: int, fragment: str) -> None:
+    """D7: fotoğraf OCR çıkış kodu mesajları betikle hizalıdır (2 = dosya yok, 4 = boyut)."""
+    from artemis.perception.screen import read_image
+
+    outcome = read_image("x.jpg", runner=FakeRunner(returncode=code), platform="win32")
+    assert outcome.status == "error" and fragment in outcome.message

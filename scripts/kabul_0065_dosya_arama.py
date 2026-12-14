@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -20,6 +21,12 @@ from artemis.channels.runtime import create_runtime  # noqa: E402
 from artemis.config.settings import FileSearchConfig, Settings  # noqa: E402
 from artemis.safety.audit import AuditLog  # noqa: E402
 from artemis.tools.file_index import SNIPPET_CHARS, FileIndex, is_secret_name  # noqa: E402
+
+# Kabul maddesi sınırında yakalanan beklenen hata aileleri (kör Exception yerine; K15).
+_CHECK_ERRORS = (
+    AssertionError, OSError, ValueError, RuntimeError, LookupError, TypeError,
+    AttributeError, TimeoutError, subprocess.SubprocessError,
+)
 
 
 def _make_settings(
@@ -439,7 +446,7 @@ def main() -> int:
             item_dir.mkdir(parents=True, exist_ok=True)
             try:
                 ok, detail = fn(item_dir)
-            except Exception as error:  # noqa: BLE001 - madde siniri
+            except _CHECK_ERRORS as error:  # madde siniri: beklenen hata aileleri
                 ok = False
                 detail = f"{type(error).__name__}: {error}"
             clean_detail = " ".join(str(detail).splitlines()).strip()

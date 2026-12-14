@@ -53,6 +53,13 @@ TARGET = 7
 SECRET = "GIZLI-METIN-ORNEGI"  # sahte test metni, gerçek sır değil; anahtarlik: yoksay
 
 
+# Kabul maddesi sınırında yakalanan beklenen hata aileleri (kör Exception yerine; K15).
+_CHECK_ERRORS = (
+    AssertionError, OSError, ValueError, RuntimeError, LookupError, TypeError,
+    AttributeError, TimeoutError, subprocess.SubprocessError,
+)
+
+
 class FakeHotkey:
     def start(self) -> bool:
         return True
@@ -598,7 +605,7 @@ def main() -> int:
             item_dir.mkdir(parents=True, exist_ok=True)
             try:
                 ok, detail = fn(item_dir)
-            except Exception as error:  # noqa: BLE001 - madde siniri
+            except _CHECK_ERRORS as error:  # madde siniri: beklenen hata aileleri
                 ok = False
                 detail = f"{type(error).__name__}: {error} (mantık)"
             clean_detail = " ".join(str(detail).splitlines()).strip()

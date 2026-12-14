@@ -748,6 +748,74 @@ async def test_edge_stream_yields_pcm_before_remote_stream_finishes(monkeypatch,
     assert "yanıt" not in audit_path.read_text(encoding="utf-8")
 
 
+async def test_edge_ffmpeg_path_rejects_stream_over_total_byte_cap(monkeypatch, tmp_path):
+    """SE9: ffmpeg yoluna beslenen toplam MP3 baytı sınırı aşarsa akış hata verir."""
+    output: asyncio.Queue[bytes | None] = asyncio.Queue()
+
+    class Stdin:
+        def write(self, _data):
+            pass
+
+        async def drain(self):
+            pass
+
+        def close(self):
+            output.put_nowait(None)
+
+        async def wait_closed(self):
+            pass
+
+    class Stdout:
+        async def read(self, _size):
+            return await output.get() or b""
+
+    class Process:
+        def __init__(self):
+            self.stdin = Stdin()
+            self.stdout = Stdout()
+            self.returncode = None
+
+        async def wait(self):
+            self.returncode = self.returncode or 0
+            return self.returncode
+
+        async def communicate(self):
+            return b"", b""
+
+        def terminate(self):
+            self.returncode = -15
+
+        def kill(self):
+            self.returncode = -9
+
+    async def create_process(*_args, **_kwargs):
+        return Process()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
+    monkeypatch.setattr("artemis.channels.voice.adapters.shutil.which", lambda _cmd: "/fake/ffmpeg")
+    monkeypatch.setattr("artemis.channels.voice.adapters._EDGE_MP3_MAX_BYTES", 10)
+
+    class Communicate:
+        def __init__(self, _text, _voice):
+            pass
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"x" * 11}
+
+    edge_module = ModuleType("edge_tts")
+    edge_module.Communicate = Communicate
+    monkeypatch.setattr(
+        "artemis.channels.voice.adapters.importlib.import_module",
+        lambda name: edge_module if name == "edge_tts" else None,
+    )
+    synth = EdgeTTSynthesizer(
+        VoiceConfig(tts_backend="edge", allow_cloud_tts_text=True, edge_voice="tr-TR-Voice"),
+        AuditLog(tmp_path / "audit.jsonl"),
+    )
+    with pytest.raises(RuntimeError, match="sınırını aştı"):
+        _ = [c async for c in synth.stream("yanıt", asyncio.Event())]
+
+
 async def test_edge_exception_family_normalizes_for_local_fallback(monkeypatch, tmp_path):
     class EdgeServiceError(Exception):
         pass

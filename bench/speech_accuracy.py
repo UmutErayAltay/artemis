@@ -126,16 +126,16 @@ def load_corpus(path: Path) -> tuple[Corpus, Path]:
             raise ValueError(f"{item.id}: expected_apps corpus.apps içinde olmalı")
         if item.target_app is not None and normalize(item.target_app) not in known_apps:
             raise ValueError(f"{item.id}: target_app corpus.apps içinde olmalı")
-    # Aynı konuşmacı hem dev hem test'te olursa test skoru ezberi ölçer (plan aşama 2).
+    # Aynı konuşmacı birden fazla bölmede (dev/test/heldout) olursa skor ezberi ölçer (aşama 2).
     splits: dict[str, set[str]] = {}
     for item in corpus.items:
         splits.setdefault(item.speaker_id, set()).add(item.split)
     leaked = sorted(
         speaker for speaker, names in splits.items()
-        if speaker != "unspecified" and {"dev", "test"} <= names
+        if speaker != "unspecified" and len(names) > 1
     )
     if leaked:
-        raise ValueError(f"Konuşmacı sızıntısı: dev ve test'te aynı konuşmacı ({len(leaked)})")
+        raise ValueError(f"Konuşmacı sızıntısı: birden çok bölmede aynı konuşmacı ({len(leaked)})")
     return corpus, path.resolve().parent
 
 
