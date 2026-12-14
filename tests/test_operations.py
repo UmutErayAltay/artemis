@@ -41,6 +41,13 @@ def _tool_flow(log: OperationLog, request: str, status: str = "ok", success: boo
     _feed(log, request, "turn_end", stop_reason="completed")
 
 
+def test_malformed_url_argument_does_not_raise() -> None:
+    # K12: "http://[::1" urlsplit'te ValueError atardı; arayüz kartı çökmesin.
+    from artemis.channels.desktop.operations import summarize_arguments
+
+    assert "http://[::1" in summarize_arguments({"url": "http://[::1"})
+
+
 def test_two_messages_two_cards_newest_first() -> None:
     log = _log()
     log.begin("r1", "ilk mesaj")

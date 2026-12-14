@@ -11,6 +11,7 @@ Durum rozeti dürüstlüktür: `status == "sent"` olan bir araç varsa tur "Tama
 
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -68,8 +69,8 @@ def _arg_text(key: str, value: Any, limit: int = _VALUE_LIMIT) -> str | None:
         return t("{count} karakter").format(count=len(str(value)))
     text = str(value)
     if key == "url":
-        parts = urlsplit(text)
-        text = parts.hostname or text
+        with contextlib.suppress(ValueError):  # "http://[::1" gibi bozuk adres çökertmesin (K12)
+            text = urlsplit(text).hostname or text
     elif key in _PATH_KEYS:
         text = text.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or text
     return truncate(text, limit)

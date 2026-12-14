@@ -63,6 +63,19 @@ def test_preset_fills_fields(app: QApplication, tmp_path: Path) -> None:
     assert not section.needs_key.isChecked()
 
 
+def test_save_with_broken_config_reports_instead_of_raising(
+    app: QApplication, tmp_path: Path
+) -> None:
+    # K12: panel açıkken config bozulursa Kaydet slotu çökmez, ileti gösterir.
+    path = config(tmp_path)
+    section = ProviderSection(path)
+    path.write_text("a: [unclosed", encoding="utf-8")
+    _fill(section, "yerel2", "http://127.0.0.1:1234/v1")
+    section._save()
+    assert section.status.text() == "Ayarlar okunamadı."
+    assert path.read_text(encoding="utf-8") == "a: [unclosed"  # bozuk dosya ezilmedi
+
+
 def test_xai_preset_passes_endpoint_rules(app: QApplication, tmp_path: Path) -> None:
     path = config(tmp_path)
     section = ProviderSection(path)

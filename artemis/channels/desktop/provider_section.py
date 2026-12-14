@@ -606,6 +606,14 @@ class ProviderSection(QWidget):
             raw["computer_use"] = {}
         return raw
 
+    def _raw_or_report(self) -> dict[str, object] | None:
+        """`_raw()` bozuk/okunamayan config'te çökmesin; kullanıcıya söyler (K12)."""
+        try:
+            return self._raw()
+        except (OSError, yaml.YAMLError):
+            self.status.setText(t("Ayarlar okunamadı."))
+            return None
+
     def _write(self, raw: dict[str, object]) -> bool:
         try:
             _write_validated(self.config_path, raw)
@@ -622,7 +630,9 @@ class ProviderSection(QWidget):
         if form is None:
             return
         name, url = form
-        raw = self._raw()
+        raw = self._raw_or_report()
+        if raw is None:
+            return
         endpoints: dict[str, object] = raw.setdefault("endpoints", {})  # type: ignore[assignment]
         endpoints[name] = {"base_url": url, "api_key": self.needs_key.isChecked()}
         if not self._write(raw):
@@ -660,7 +670,9 @@ class ProviderSection(QWidget):
                 )
             )
             return
-        raw = self._raw()
+        raw = self._raw_or_report()
+        if raw is None:
+            return
         raw["endpoints"].pop(name, None)  # type: ignore[attr-defined]
         if not self._write(raw):
             return
@@ -726,7 +738,9 @@ class ProviderSection(QWidget):
         if alias in settings.models:
             self.status.setText(t("Bu takma ad kullanımda; başka bir ad yazın."))
             return
-        raw = self._raw()
+        raw = self._raw_or_report()
+        if raw is None:
+            return
         models: dict[str, object] = raw.setdefault("models", {})  # type: ignore[assignment]
         entry: dict[str, str] = {
             "provider": "claude_cli" if connection == CLI_KEY else "openai_compatible",
@@ -808,7 +822,9 @@ class ProviderSection(QWidget):
                     )
                 )
                 return
-        raw = self._raw()
+        raw = self._raw_or_report()
+        if raw is None:
+            return
         raw["models"].pop(alias, None)  # type: ignore[attr-defined]
         if not self._write(raw):
             return
