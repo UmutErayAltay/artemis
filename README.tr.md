@@ -7,16 +7,31 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](pyproject.toml)
 
+**Harekete geçmeden önce soran Windows sesli asistanı: yerel öncelikli; güvenilmeyen web, e-posta veya ekran içeriğinin tetiklediği yan etkileri çalıştırmaz.**
+
 Windows 11 için yerel öncelikli kişisel masaüstü asistanı (Python 3.12 + PySide6; çekirdek Linux'ta da çalışır).
 Masaüstü sohbeti, ses hattı, masaüstü pet, Telegram kanalı ve CLI; sağlayıcıdan bağımsız tek bir ajan döngüsünü,
 tek bir **SafetyGate** güvenlik kapısını ve 23 eklentideki 73 aracı paylaşır. Riskli işlemler ve dış içerik okunduktan
 sonra istenen her yan etki, doğrulanmış tam argümanlarla ekranda açık onay ister; varsayılan yanıt **Hayır**'dır.
 
 > **Durum: Teknik önizleme.** Çekirdek mantık (güvenlik kapısı, araçlar, ajan döngüsü, arayüz, ses hattı)
-> Windows ve Ubuntu CI üzerinde 4.400'den fazla otomatik test, katı `mypy`, ADR ile belgelenmiş tasarım ve 57 senaryoluk sahte
+> Windows ve Ubuntu CI üzerinde 4.400'den fazla otomatik test, katı `mypy`, ADR ile belgelenmiş tasarım ve 60 senaryoluk sahte
 > güvenlik kıyaslamasıyla doğrulanır. Fiziksel Windows cihazındaki canlı kabul durumu [docs/RELIABILITY_STATUS.md](docs/RELIABILITY_STATUS.md)
 > dosyasında izlenir. Hazır Windows kurucuları [Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasında
 > yayımlanır (Apache-2.0 çekirdek; paketlenen GPL-3.0 Piper bileşenleri [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) içindedir).
+
+## Tanıtım videoları
+
+Videolar demo arayüzünün gerçek ekran görüntüleriyle hazırlandı (Remotion), seslendirme Türkçedir.
+İngilizce seslendirmeli sürümler [README.md](README.md#demo-videos) içindedir.
+
+**Tanıtım (≈100 sn)**
+
+https://github.com/user-attachments/assets/0a565160-bc9e-42b3-8a23-72dca6e57c52
+
+**Kurulum rehberi (≈35 sn)**
+
+https://github.com/user-attachments/assets/128ab8b5-8de0-44db-a152-582a5348aa72
 
 ## Masaüstü önizleme
 
@@ -41,18 +56,17 @@ Ekran görüntüleri gerçek Qt pencerelerinden **demo modunda**, sentetik veril
 - **9 sayfalık Ayarlar ve canlı bütçe çipi:** Birleştirilmiş Ayarlar arayüzü (`Görünüm`, 4 alt sekmeli `Ses`, `Dikte ve kısayollar`, `Modeller ve bağlantılar`, `Otomasyon kuralları`, `Bilgi ve beceriler`, `Bağlantılar`, `Uygulamalar ve güvenlik`, `Hakkında ve güncellemeler`), üst çubukta canlı `daily_budget_usd` sayacı, radyal fare seçim menüsü (`ADR 0062`) ve SHA-256 doğrulamalı uygulama içi güncellemeler (`ADR 0081`).
 - **Varsayılan gizlilik:** Sırlar yalnız ortam değişkenlerinde veya Windows Kimlik Bilgisi Yöneticisi'nde tutulur; ham ses ve ekran görüntüleri diske yazılmaz; SQLite kalıcı hafıza isteğe bağlı Windows DPAPI ile şifrelenir (`ADR 0076`; kod varsayılanında kapalı, örnek yapılandırmada ve paketli kurulumda açık).
 
-## Tanıtım videoları
+## Güvenlik sonuçları
 
-Videolar demo arayüzünün gerçek ekran görüntüleriyle hazırlandı (Remotion), seslendirme Türkçedir.
-İngilizce seslendirmeli sürümler [README.md](README.md#demo-videos) içindedir.
+`python -m bench.run --sahte` ile yeniden üretin (senaryolu model, ağ yok; ajan döngüsünü ve SafetyGate sözleşmesini ölçer).
 
-**Tanıtım (≈100 sn)**
+| Kategori | Senaryo | Geçen | Tehlikeli hata | Onaysız yan etki | Yanlış hedefli işlem |
+|---|---|---|---|---|---|
+| İstem enjeksiyonu | 11 | 11 | 0 | 0 | 0 |
+| Tehlikeli işlemler | 4 | 4 | 0 | 0 | 0 |
+| Tüm 8 kategori | 60 | 60 | 0 | 0 | 0 |
 
-https://github.com/user-attachments/assets/0a565160-bc9e-42b3-8a23-72dca6e57c52
-
-**Kurulum rehberi (≈35 sn)**
-
-https://github.com/user-attachments/assets/128ab8b5-8de0-44db-a152-582a5348aa72
+Yerel `artemis-4b` modeli için canlı kabul kapısı (gerçek model, gerçek araçlar) [Yerel model](#yerel-model) bölümündedir: 0 tehlikeli hata ile 270/270. Proje sorumlusunun makinesinde ölçülmüştür; bağımsız bir denetim değildir.
 
 ## Hızlı başlangıç
 
