@@ -3,8 +3,8 @@
 Bu bir komut yolu DEĞİLDİR. Metin ne `CommandRunner`'a, ne konuşma geçmişine ne de hafızaya
 gider. Varsayılanda modele de gitmez; yalnız `dictation.polish_punctuation` açıksa metin tek
 adımlı, araçsız bir noktalama düzeltmesi için modele gönderilir (`dictation_polish`; gizli
-profilde ya da bulut izni yokken yalnız yerel model). Uyandırma sözcüğü içerse bile komut sayılmaz, olduğu gibi
-yazılır. Mikrofon yalnız iki basış arasında açıktır, ham ses saklanmaz, kısmi tanıma yazılmaz.
+profilde ya da bulut izni yokken yalnız yerel model). Uyandırma sözcüğü içerse bile komut
+sayılmaz, olduğu gibi yazılır. Mikrofon yalnız iki basış arasında açıktır, ham ses saklanmaz, kısmi tanıma yazılmaz.
 Qt'siz tutulur; Windows'a dokunan parçalar `DictationBackend` ile enjekte edilir (testler sahte
 verir). Denetime metin değil yalnız süre ve karakter sayıları yazılır.
 """

@@ -1297,6 +1297,26 @@ async def test_os_issue_cleared_by_later_successful_click_with_other_signature()
     assert env.audit.named("computer_verify")[0]["os_check"] != "contradiction"
 
 
+async def test_os_issue_not_cleared_by_success_in_other_window() -> None:
+    # Karne 13 K1: başka pencerede (hwnd 8) başarılı aynı tür eylem hwnd 7'deki sorunu silmemeli.
+    env = Env(click(2, 1), click(70, 40), DONE, YES, backend=FakeBackend(size=(100, 60)))
+    calls = 0
+
+    def window_at(x: int, y: int) -> int:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            # İlk tıklama gönderimden hemen önce kayar; sonra ön plan hwnd 8 olur.
+            env.backend.window = (8, env.backend.window[1])
+        return 7 if calls == 1 else 8
+
+    env.backend.window_at = window_at  # type: ignore[method-assign]
+    result = await env.run()
+    assert result.steps == 1  # ikinci tıklama (hwnd 8) başarılı sayıldı
+    verify = env.audit.named("computer_verify")[0]
+    assert verify["os_check"] == "contradiction"  # hwnd 7'deki eski sorun silinmedi
+
+
 async def test_os_uia_skipped_after_enter_following_type() -> None:
     backend = FakeBackend()
     backend.uia = False  # alan Enter ile boşalmış gibi: sorulsaydı yanlış çelişki üretirdi

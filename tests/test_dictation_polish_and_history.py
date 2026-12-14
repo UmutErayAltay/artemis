@@ -22,7 +22,6 @@ from artemis.brain.models import Completion, Message, ToolCall
 from artemis.channels.desktop.bridge import DesktopBridge, State
 from artemis.channels.desktop.dictation import Dictation
 from artemis.channels.desktop.dictation_polish import make_dictation_polisher
-from artemis.channels.desktop.selection import SelectionBackend
 from artemis.channels.runtime import Runtime, create_runtime
 from artemis.config.settings import (
     DictationConfig,
@@ -403,48 +402,6 @@ async def test_dictation_session_emits_history_and_keeps_audit_keys() -> None:
     dict_events = [fields for name, fields in audit.events if name == "dictation"]
     assert len(dict_events) == 1
     assert set(dict_events[0]) == {"duration_seconds", "chars", "typed", "outcome"}
-
-
-def test_repaste_dictation_types_into_target_and_falls_back_to_clipboard(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    world = World()
-    clip_data: list[str] = []
-    focus_ok = [True]
-
-    def write_clip(text: str) -> bool:
-        clip_data.append(text)
-        return True
-
-    def focus_win(_hwnd: int) -> bool:
-        return focus_ok[0]
-
-    sel_backend = SelectionBackend(
-        window=world.backend(),
-        read_clipboard=lambda: "",
-        write_clipboard=write_clip,
-        send_copy=lambda: None,
-        modifiers_down=lambda: False,
-        focus_window=focus_win,
-    )
-    monkeypatch.setattr(bridge_module, "windows_backend", world.backend)
-    monkeypatch.setattr(bridge_module, "windows_selection_backend", lambda _b: sel_backend)
-    bridge = _bridge_with_polish(tmp_path, _RecordingPolishProvider([]), polish=False)
-    try:
-        assert bridge.repaste_dictation("tekrar yaz", target_hwnd=7)
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline and world.typed != "tekrar yaz":
-            time.sleep(0.01)
-        assert world.typed == "tekrar yaz"
-
-        focus_ok[0] = False
-        assert bridge.repaste_dictation("panoya düş", target_hwnd=7)
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline and not clip_data:
-            time.sleep(0.01)
-        assert clip_data == ["panoya düş"]
-    finally:
-        bridge.shutdown()
 
 
 def test_ram_only_dictation_history_deque_max_5_and_clear() -> None:

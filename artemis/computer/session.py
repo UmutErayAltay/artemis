@@ -93,6 +93,7 @@ from artemis.computer.session_types import (
     _Layout,
     _Screen,
     _signature,
+    _signature_hwnd,
     _Stale,
     _StepView,
 )
@@ -745,8 +746,12 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             return self._input_failed(action, issue_key, outcome, typed, turn_id, cleared)
 
         # Başarılı adım, aynı türdeki eski girdi sorunlarını da düşürür: imza metin/konum hash'i
-        # içerdiği için farklı imzalı yeniden deneme eski kaydı silmezdi (K12 C1).
-        for old_key in [key for key in self._os_issues if key[:1] == issue_key[:1]]:
+        # içerdiği için farklı imzalı yeniden deneme eski kaydı silmezdi (K12 C1). Başka pencerede
+        # kalmış sorun düşmez: yalnız aynı tür ve aynı pencere (hwnd) temizlenir (Karne 13 K1).
+        for old_key in [
+            key for key in self._os_issues
+            if key[:1] == issue_key[:1] and _signature_hwnd(key) == _signature_hwnd(issue_key)
+        ]:
             del self._os_issues[old_key]
         if action.type == "type":
             self._last_typed = (action.text or "", target_id)

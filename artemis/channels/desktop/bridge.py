@@ -364,10 +364,6 @@ class DesktopBridge:
             return False
         return True
 
-    def repaste_dictation(self, text: str, target_hwnd: int | None = None) -> bool:
-        """Son dikte metnini dış hedef pencereye yeniden yazar; yoksa panoya kopyalar."""
-        return dictation_bridge.repaste_dictation(self, text, target_hwnd)
-
     def _reload_dictation_settings_on_worker(self, dictation: DictationConfig) -> None:
         dictation_bridge.reload_dictation_settings_on_worker(self, dictation)
 

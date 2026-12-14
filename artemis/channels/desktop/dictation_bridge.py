@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
-import os
 from typing import TYPE_CHECKING
 
 from artemis.brain.models import Completion, Message
 from artemis.channels.desktop.dictation import (
     Dictation,
-    clean_transcript,
-    foreground_target,
-    type_into_target,
 )
 from artemis.channels.desktop.dictation_polish import PolishFn, make_dictation_polisher
 from artemis.config.settings import DictationConfig
@@ -96,58 +91,3 @@ def toggle_dictation_on_worker(bridge: DesktopBridge) -> None:
             polish=polish,
         )
     bridge._dictation.toggle()
-
-
-def repaste_dictation(
-    bridge: DesktopBridge, text: str, target_hwnd: int | None = None
-) -> bool:
-    """Son dikte metnini dış hedef pencereye yeniden yazar; yoksa panoya kopyalar."""
-    cleaned = clean_transcript(text)
-    if not cleaned:
-        return False
-    loop = bridge._loop
-    if loop is None or bridge._runtime is None or bridge._shutdown:
-        return False
-    try:
-        loop.call_soon_threadsafe(_schedule_repaste, bridge, cleaned, target_hwnd)
-    except RuntimeError:
-        return False
-    return True
-
-
-def _schedule_repaste(
-    bridge: DesktopBridge, text: str, target_hwnd: int | None
-) -> None:
-    if bridge._shutdown:
-        return
-    task = asyncio.create_task(_repaste_async(bridge, text, target_hwnd))
-    task.add_done_callback(lambda done: done.cancelled() or done.exception())
-
-
-async def _repaste_async(
-    bridge: DesktopBridge, text: str, target_hwnd: int | None
-) -> None:
-    from artemis.channels.desktop import bridge as bridge_mod
-
-    target = target_hwnd
-    if target is None and bridge._dictation is not None:
-        target = bridge._dictation.last_target
-    backend = bridge_mod.windows_backend()
-    sel_backend = bridge_mod.windows_selection_backend(backend)
-    try:
-        if target is not None and await asyncio.to_thread(sel_backend.focus_window, target):
-            own_pid = os.getpid()
-            if foreground_target(backend, own_pid) == target:
-                outcome, _typed = await type_into_target(
-                    backend,
-                    text,
-                    target,
-                    own_pid,
-                    closing=lambda: bridge._shutdown,
-                    esc_unavailable=lambda: None,
-                )
-                if outcome == "typed":
-                    return
-        await asyncio.to_thread(sel_backend.write_clipboard, text)
-    except (OSError, RuntimeError, ValueError):
-        return

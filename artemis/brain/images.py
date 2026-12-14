@@ -26,6 +26,7 @@ from artemis.safety.audit import AuditLog
 
 TIMEOUT = 240.0
 MAX_RESPONSE_BYTES = 25 * 1024 * 1024
+_ERROR_BODY_LIMIT = 64 * 1024
 
 
 def _is_image(data: bytes) -> bool:
@@ -58,9 +59,17 @@ def _send(
         ):
             if response.status_code in _MEDIA_REJECT_STATUS_CODES:
                 # Akış yanıtında hata gövdesi okunmadan _check_status -> response.text
-                # httpx.ResponseNotRead (StreamError) fırlatır.
+                # httpx.ResponseNotRead fırlatır. Gövde sınırsız okunmaz: sınıflandırma
+                # yalnız ilk 4096 karakteri kullanır, sunucu dev gövde gönderebilir.
+                head = bytearray()
                 with suppress(httpx.HTTPError, httpx.StreamError):
-                    response.read()
+                    for chunk in response.iter_bytes():
+                        head += chunk
+                        if len(head) >= _ERROR_BODY_LIMIT:
+                            break
+                _check_status(
+                    httpx.Response(response.status_code, content=bytes(head[:_ERROR_BODY_LIMIT]))
+                )
             _check_status(response)
             for chunk in response.iter_bytes():
                 body += chunk
