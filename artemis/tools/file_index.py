@@ -290,6 +290,7 @@ class FileIndex:
                 index = _SHARED[key] = cls(settings, audit)
             else:
                 index.settings = settings
+                index.audit = audit
             return index
 
     # Bağlantı ve durum ------------------------------------------------------------------
@@ -388,15 +389,17 @@ class FileIndex:
         rules = Rules(self.settings)
         if rules.problems:
             self._note = rules.problems[0]
-        if not rules.roots:
-            return
         with self._lock:
             if self._cancel.is_set():
+                return
+            if not rules.roots and not self.path.exists():
                 return
             with closing(self._connect()) as db:
                 known = {
                     p: (s, m) for p, s, m in db.execute("SELECT path, size, mtime_ns FROM files")
                 }
+        if not rules.roots and not known:
+            return
         seen: set[str] = set()
         pending: list[tuple[str, int, int, str, str]] = []
         indexed = 0

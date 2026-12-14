@@ -710,3 +710,145 @@ def test_ui_demo_disabled(qapp: QApplication, tmp_path: Path) -> None:
     assert not creator.send_button.isEnabled() and not creator.animate_button.isEnabled()
     creator.shutdown()
     sec.deleteLater()
+
+
+def test_private_profile_blocks_generate_image_and_audits(tmp_path: Path) -> None:
+    rec = Recorder()
+    settings = make_settings(tmp_path, work_profile="private")
+    with pytest.raises(ProviderError, match="Gizli profil"):
+        images.generate_image(
+            settings,
+            "resim",
+            "gizli tarif",
+            reference=tiny_png(),
+            audit=AuditLog(settings.audit_path),
+            transport=rec.transport,
+        )
+    assert rec.requests == []
+    events = audit_events(tmp_path)
+    assert any(
+        e["event"] == "cloud_blocked_by_profile" and e["profile"] == "private" for e in events
+    )
+    assert not any(e["event"] == "cloud_transfer" for e in events)
+
+
+def test_ui_private_profile_disables_image_controls_and_blocks_worker(
+    qapp: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    settings = make_settings(tmp_path, work_profile="private")
+    fake = UiFake()
+    monkeypatch.setattr(panel_mod, "load_settings", lambda _path: settings)
+    monkeypatch.setattr(panel_mod, "generate_image", fake)
+    sec = PetSection(tmp_path / "pets", None, config_path=tmp_path / "c.yaml")
+    request.addfinalizer(sec.deleteLater)
+    creator = sec.creator
+    assert creator is not None
+    request.addfinalizer(creator.shutdown)
+
+    creator.method.setCurrentIndex(1)
+    assert not creator.send_button.isEnabled()
+    assert not creator.input.isEnabled()
+    assert not creator.animate_button.isEnabled()
+    assert "Gizli profil" in creator.warning.text()
+    assert "Gizli profil" in creator.send_button.toolTip()
+
+    creator.input.setText("gizli kedi")
+    creator.send()
+    assert creator._image_call is None
+    assert fake.aliases == []
+
+    # Çalışma profiline geçilince düğmeler tekrar açılır, Gizli'ye dönülünce kapanır.
+    creator.set_work_profile("work")
+    assert creator.send_button.isEnabled()
+    assert creator.input.isEnabled()
+    creator.set_work_profile("private")
+    assert not creator.send_button.isEnabled()
+
+    # İşçi iş parçacığı doğrudan çağrılsa bile Gizli profilde bulut çağrısını reddeder.
+    received: list[tuple[object, str]] = []
+    call = panel_mod.ImageCall(
+        tmp_path / "c.yaml",
+        "resim",
+        lambda _call, gen: gen("kedi", None, "1024x1024"),
+    )
+    call.done.connect(lambda res, err: received.append((res, err)))
+    call.run()
+    assert len(received) == 1
+    assert received[0][0] is None and "Gizli profil" in received[0][1]
+    assert fake.aliases == []
+
+
+def test_generate_image_streamed_http_errors_loopback_audit_and_panel_recovery(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    current_status = [500]
+
+    class _ErrorHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers.get("content-length") or 0)
+            if length > 0:
+                self.rfile.read(length)
+            body = json.dumps({"error": {"message": "hata gövdesi"}}).encode("utf-8")
+            self.send_response(current_status[0])
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, _format: str, *_args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _ErrorHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base_url = f"http://127.0.0.1:{port}/v1"
+        chat = ModelConfig(
+            provider="ollama",
+            model="m",
+            input_per_million=Decimal(0),
+            output_per_million=Decimal(0),
+        )
+        settings = Settings(
+            workspace=tmp_path,
+            state_dir=tmp_path / "s",
+            audit_path=tmp_path / "a.jsonl",
+            endpoints={"proxy": EndpointConfig(base_url=base_url)},
+            models={"sohbet": chat, "resim": image_model()},
+            primary_model="sohbet",
+        )
+        for code in (400, 404, 415, 422, 500):
+            current_status[0] = code
+            with pytest.raises(ProviderError):
+                images.generate_image(
+                    settings, "resim", "bir kedi", audit=AuditLog(settings.audit_path)
+                )
+        calls = [e for e in audit_events(tmp_path) if e["event"] == "provider_call"]
+        assert len(calls) == 5
+        assert all(e["success"] is False for e in calls)
+
+        # ImageCall panel iş parçacığı takılmadan done(None, hata) yayar.
+        current_status[0] = 500
+        monkeypatch.setattr(panel_mod, "load_settings", lambda _path: settings)
+        done_events: list[tuple[object, str]] = []
+        image_call = panel_mod.ImageCall(
+            tmp_path / "c.yaml",
+            "resim",
+            lambda _call, gen: gen("kedi", None, "1024x1024"),
+        )
+        image_call.done.connect(lambda res, err: done_events.append((res, err)))
+        image_call.run()
+        assert len(done_events) == 1
+        assert done_events[0][0] is None and done_events[0][1]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5.0)

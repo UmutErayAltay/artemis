@@ -16,7 +16,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from uuid import uuid4
 
 from artemis.brain.errors import BudgetExceeded, ProviderError
@@ -99,6 +99,7 @@ _PRIVACY = (
 _BUSY = "Seçili metin eylemi sürüyor; bitmesini bekleyin."
 _DICTATION_ON = "Dikte sürerken seçili metin eylemi kullanılamaz."
 _NOT_RESTORED = "Pano eski haline getirilemedi; önceki metin kaybolmuş olabilir."
+_PARTIALLY_RESTORED = "Pano kısmen geri yüklendi; bazı biçimler geri konamadı."
 _NONTEXT_CLIPBOARD = (
     "Panoda metin dışı içerik (resim, dosya veya biçimli veri) var; "
     "veri kaybını önlemek için seçili metin alınmadı."
@@ -121,6 +122,9 @@ class ClipboardSnapshot:
     complete: bool = True
 
 
+ClipboardRestoreOutcome = Literal["full", "partial", "failed"]
+
+
 class _Audit(Protocol):
     def emit(self, event: str, **fields: Any) -> object: ...
 
@@ -138,7 +142,7 @@ class SelectionBackend:
     has_nontext_clipboard: Callable[[], bool] = lambda: False
     read_selection: Callable[[], tuple[str | None, bool]] | None = None
     backup_clipboard: Callable[[], object] | None = None
-    restore_clipboard: Callable[[object], bool] | None = None
+    restore_clipboard: Callable[[object], bool | ClipboardRestoreOutcome] | None = None
     foreground_process: Callable[[], tuple[str, int]] | None = None
 
 
@@ -253,7 +257,7 @@ def _backup_clipboard_formats(
         user32.CloseClipboard()
 
 
-def _restore_clipboard_formats(snapshot: object) -> bool:
+def _restore_clipboard_formats(snapshot: object) -> ClipboardRestoreOutcome:
     """Önceden yedeklenen HGLOBAL pano biçimlerini Windows panosuna geri yükler."""
     import ctypes
 
@@ -264,12 +268,12 @@ def _restore_clipboard_formats(snapshot: object) -> bool:
         entries = snapshot
         expected_complete = True
     else:
-        return False
+        return "failed"
     if not entries:
-        return False
+        return "failed"
     apis = _win_clipboard_apis()
     if apis is None:
-        return False
+        return "failed"
     user32, kernel32 = apis
     window = user32.CreateWindowExW(
         0, "STATIC", "Artemis Clipboard", 0, 0, 0, 0, 0, -3, None, None, None
@@ -306,9 +310,13 @@ def _restore_clipboard_formats(snapshot: object) -> bool:
             user32.CloseClipboard()
     finally:
         user32.DestroyWindow(window)
+    if allocated <= 0:
+        return "failed"
     # Atlanan biçim varsa veya tüm yedeklenen biçimler yazılamadıysa kısmi geri yükleme
-    # tam sayılmaz (kural 5).
-    return bool(expected_complete and allocated > 0 and allocated == len(entries))
+    # tam sayılmaz (kural 5), ancak yazılan biçimler düz metinle ezilmemelidir.
+    if expected_complete and allocated == len(entries):
+        return "full"
+    return "partial"
 
 
 def windows_selection_backend(window: DictationBackend) -> SelectionBackend:
@@ -626,13 +634,12 @@ class SelectionActions:
         """Panoyu yedekler, benzersiz bir işaret yazar, Ctrl+C gönderir, işaret değişince okur.
         Önce ikili/zengin pano biçimleri en iyi çaba yedeklenir ve her yolda geri konur."""
         backend = self._backend
-        has_nontext = False
-        with contextlib.suppress(OSError, RuntimeError, ValueError):
-            has_nontext = bool(await asyncio.to_thread(backend.has_nontext_clipboard))
+        # Pano meşgulken yoklama/yedekleme hatası bastırılırsa Ctrl+C yolu açık tarafa
+        # düşüp panodaki görseli silebilir; fail-closed olarak panoya dokunmadan çık.
+        has_nontext = bool(await asyncio.to_thread(backend.has_nontext_clipboard))
         snapshot: object = None
         if backend.backup_clipboard is not None:
-            with contextlib.suppress(OSError, ValueError, RuntimeError):
-                snapshot = await asyncio.to_thread(backend.backup_clipboard)
+            snapshot = await asyncio.to_thread(backend.backup_clipboard)
         if isinstance(snapshot, ClipboardSnapshot):
             snapshot_has_data = bool(snapshot.entries)
             snapshot_complete = snapshot.complete and snapshot_has_data
@@ -665,22 +672,29 @@ class SelectionActions:
                     break  # değişmedi: seçim yok
                 await asyncio.sleep(self._poll)
         finally:
-            restored = False
+            restore_outcome: ClipboardRestoreOutcome = "failed"
             if snapshot_has_data and backend.restore_clipboard is not None:
                 with contextlib.suppress(OSError, ValueError, RuntimeError):
-                    restored = bool(await asyncio.to_thread(backend.restore_clipboard, snapshot))
-            if not restored and previous is not None:
+                    raw_restore = await asyncio.to_thread(backend.restore_clipboard, snapshot)
+                    if raw_restore is True or raw_restore == "full":
+                        restore_outcome = "full"
+                    elif raw_restore == "partial":
+                        restore_outcome = "partial"
+            if restore_outcome == "failed" and previous is not None:
                 if not has_nontext and (
                     not isinstance(snapshot, ClipboardSnapshot) or snapshot.complete
                 ):
                     with contextlib.suppress(OSError, ValueError):
-                        restored = await asyncio.to_thread(backend.write_clipboard, previous)
+                        if await asyncio.to_thread(backend.write_clipboard, previous):
+                            restore_outcome = "full"
                 elif previous:
-                    # Eksik veya metin dışı biçimler geri konamadı: metni best-effort yaz
-                    # ama restored=False bırak ki uyarı gösterilsin.
+                    # Yedek geri yüklemesi hiç çalışmadı: metni best-effort yaz ama
+                    # uyarıyı koru. Kısmi geri yüklemede buraya girilmez (pano ezilmez).
                     with contextlib.suppress(OSError, ValueError):
                         await asyncio.to_thread(backend.write_clipboard, previous)
-            if not restored:
+            if restore_outcome == "partial":
+                self._emit("message", t(_PARTIALLY_RESTORED))
+            elif restore_outcome == "failed":
                 self._emit("message", t(_NOT_RESTORED))
         if foreground_target(backend.window, self._own_pid) != target:
             return None

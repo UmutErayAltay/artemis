@@ -67,6 +67,7 @@
   "PATH'te yok": "not in PATH",
   "PATH'te yok (ilk kullanımda ayrıca aranır)": "not in PATH (will also be searched on first use)",
   "Pano eski haline getirilemedi; önceki metin kaybolmuş olabilir.": "Clipboard could not be restored; previous text may have been lost.",
+  "Pano kısmen geri yüklendi; bazı biçimler geri konamadı.": "Clipboard was partially restored; some formats could not be restored.",
   "Panoda metin dışı içerik (resim, dosya veya biçimli veri) var; veri kaybını önlemek için seçili metin alınmadı.": "Clipboard contains non-text content (image, file, or formatted data); selected text was not captured to prevent data loss.",
   "Parola alanından seçili metin alınamaz.": "Selected text cannot be captured from password fields.",
   "Pencere değişti; seçili metin alınmadı.": "Window changed; selected text was not captured.",

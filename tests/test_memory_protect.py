@@ -435,3 +435,43 @@ def test_load_dpapi_caches_dll_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert first is second
     assert calls == ["kernel32", "crypt32"]
+
+
+def test_enabling_encryption_scrubs_plaintext_residue_from_db_and_wal(tmp_path: Path) -> None:
+    db_path = tmp_path / "memory.sqlite3"
+    sentinels = (
+        "DUZMETIN_SORU_ARTIK_918273",
+        "DUZMETIN_YANIT_ARTIK_645312",
+        "DUZMETIN_NOT_ARTIK_774411",
+    )
+    plain_store = MemoryStore(db_path, protector=PlainProtector())
+    plain_store.add_turn(
+        TurnRecord(
+            steps=(),
+            answer_private=False,
+            tainted=False,
+            turn_id="t-scrub",
+            created_at="2026-11-10T12:00:00+00:00",
+            user_text=sentinels[0],
+            answer=sentinels[1],
+        )
+    )
+    plain_store.add_note(sentinels[2], "t-scrub", max_notes=10)
+
+    wal_path = db_path.with_name(db_path.name + "-wal")
+    raw_before = db_path.read_bytes() + (wal_path.read_bytes() if wal_path.exists() else b"")
+    for token in sentinels:
+        assert token.encode("utf-8") in raw_before
+
+    enc_store = MemoryStore(db_path, protector=FakeProtector())
+    raw_db_after = db_path.read_bytes()
+    raw_wal_after = wal_path.read_bytes() if wal_path.exists() else b""
+    assert len(raw_wal_after) == 0
+    for token in sentinels:
+        encoded = token.encode("utf-8")
+        assert encoded not in raw_db_after
+        assert encoded not in raw_wal_after
+
+    assert enc_store.recent_turns(5)[0].user_text == sentinels[0]
+    assert enc_store.recent_turns(5)[0].answer == sentinels[1]
+    assert enc_store.list_notes()[0].text == sentinels[2]

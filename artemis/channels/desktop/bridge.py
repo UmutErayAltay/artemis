@@ -933,6 +933,44 @@ class DesktopBridge:
         else:
             self._events.put(State("context_reset", t("Yeni sohbet başladı.")))
 
+    def _run_voice_on_loop(self, action: Callable[[VoiceController], None]) -> None:
+        """Ses denetleyicisine dokunan çağrıyı işçi olay döngüsü iş parçacığında yürütür.
+
+        `_approve` `asyncio.to_thread` üzerinden çağrılır; `VoiceController` içindeki
+        `asyncio.Queue` ve `Task.cancel` çağrıları döngü dışından güvenli değildir.
+        """
+        if self._voice_controller is None:
+            return
+        loop = self._loop
+        if loop is None or self._loop_stopping or loop.is_closed():
+            return
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            controller = self._voice_controller
+            if controller is not None:
+                action(controller)
+            return
+        if not loop.is_running():
+            return
+        done = threading.Event()
+
+        def _invoke() -> None:
+            try:
+                controller = self._voice_controller
+                if controller is not None:
+                    action(controller)
+            finally:
+                done.set()
+
+        try:
+            loop.call_soon_threadsafe(_invoke)
+        except RuntimeError:
+            return
+        done.wait(timeout=2.0)
+
     def _approve(self, tool_name: str, arguments: dict[str, Any]) -> bool:
         """Onay yalnız ekrandaki penceredir; ses açıksa onay boyunca mikrofon duraklar.
 
@@ -940,14 +978,11 @@ class DesktopBridge:
         konuşması veya hoparlör sesi sonradan komut/"evet" olarak işlenmesin diye
         biriken sesi atar; sesli bir cevap hiçbir yoldan onay üretemez.
         """
-        controller = self._voice_controller
-        if controller is not None:
-            controller.pause_for_approval()
+        self._run_voice_on_loop(lambda ctrl: ctrl.pause_for_approval())
         try:
             return self._broker.approve(tool_name, arguments)
         finally:
-            if controller is not None:
-                controller.resume_after_approval()
+            self._run_voice_on_loop(lambda ctrl: ctrl.resume_after_approval())
 
     def _emit_voice_state(self, state: str) -> None:
         self._events.put(State("voice", state))

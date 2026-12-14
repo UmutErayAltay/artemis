@@ -155,11 +155,17 @@ class FileSearchSection(QWidget):
 
     def _reindex(self) -> None:
         settings = self._settings()
-        if settings is None or self._index is None:
+        if settings is None:
             return
+        # Dizinlemeden önce ortak örneğin ayarlarını (kök listesini) diskten tazele.
+        self._index = FileIndex.shared(settings, AuditLog(settings.audit_path))
         if not settings.file_search.enabled:
             self.notice.setText(
                 t("Dosya araması kapalı. Önce Dosya aramasını kullan kutusunu aç.")
+            )
+        elif not self._index.available:
+            self.notice.setText(
+                t("Bu SQLite sürümünde FTS5 yok; dosya araması kullanılamaz.")
             )
         elif self._index.start():
             self.notice.setText(t("Dizinleme başladı."))

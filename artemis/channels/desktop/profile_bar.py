@@ -56,6 +56,11 @@ def refresh_profile_button(window: DesktopWindow, profile: str) -> None:
     """Profil düğmesinin metin, stil ve menü işaretini disk yazmadan eşitler."""
     active = profile if is_valid_work_profile(profile) else "work"
     window._work_profile = active
+    settings_panel = getattr(window, "settings_panel", None)
+    pet = getattr(settings_panel, "pet", None)
+    creator = getattr(pet, "creator", None)
+    if creator is not None:
+        creator.set_work_profile(active)
     button = getattr(window, "profile_button", None)
     if button is None:
         return

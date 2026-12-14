@@ -19,6 +19,7 @@ from artemis.channels.desktop.bridge import DesktopBridge, State
 from artemis.channels.desktop.dictation import DictationBackend
 from artemis.channels.desktop.selection import (
     MAX_CHARS,
+    ClipboardRestoreOutcome,
     ClipboardSnapshot,
     SelectionActions,
     SelectionBackend,
@@ -64,6 +65,8 @@ class World:
         self.copy_error: Exception | None = None
         self.read_error: Exception | None = None
         self.nontext = False
+        self.nontext_error: Exception | None = None
+        self.backup_error: Exception | None = None
         self.uia_result: tuple[str | None, bool] = (None, False)
         self.copy_calls = 0
         self.focus_works = True
@@ -71,6 +74,7 @@ class World:
         self.clip_history: list[str] = []
         self.backup_data: object = None
         self.restore_ok = True
+        self.restore_result: bool | ClipboardRestoreOutcome | None = None
         self.restored_snapshots: list[object] = []
 
     def type_text(self, text: str, should_continue: Callable[[], bool]) -> int:
@@ -109,11 +113,20 @@ class World:
         self.focus_calls.append(hwnd)
         return self.focus_works
 
+    def has_nontext(self) -> bool:
+        if self.nontext_error is not None:
+            raise self.nontext_error
+        return self.nontext
+
     def backup(self) -> object:
+        if self.backup_error is not None:
+            raise self.backup_error
         return self.backup_data
 
-    def restore(self, snapshot: object) -> bool:
+    def restore(self, snapshot: object) -> bool | ClipboardRestoreOutcome:
         self.restored_snapshots.append(snapshot)
+        if self.restore_result is not None:
+            return self.restore_result
         return self.restore_ok
 
     def backend(self) -> SelectionBackend:
@@ -127,7 +140,7 @@ class World:
             self.copy,
             self.modifiers_down,
             self.focus,
-            lambda: self.nontext,
+            self.has_nontext,
             lambda: self.uia_result,
             backup_clipboard=self.backup,
             restore_clipboard=self.restore,
@@ -766,21 +779,24 @@ def test_backup_and_restore_clipboard_formats_detect_skipped_and_partial(
     assert snap.skipped_formats == 2
     assert snap.complete is False
     assert snap.entries == ((13, b"xxxx"),)
-    # Eksik yedek geri yüklenince tam geri yükleme sayılmaz.
-    assert _restore_clipboard_formats(snap) is False
+    # Eksik yedek geri yüklenince kısmi geri yükleme bildirilir (tam sayılmaz, ama ezilmez).
+    assert _restore_clipboard_formats(snap) == "partial"
 
-    # Tam yedekte 2 biçimden 1'i SetClipboardData'da kalırsa False döner; ikisi de yazarsa True.
+    # Tam yedekte 2 biçimden 1'i SetClipboardData'da kalırsa "partial", hepsi kalırsa "failed",
+    # ikisi de yazarsa "full" döner.
     complete_snap = ClipboardSnapshot(
         entries=((13, b"aa"), (49400, b"bb")), skipped_formats=0, complete=True
     )
     monkeypatch.setattr(
         sel, "_win_clipboard_apis", lambda: (_FakeUser32([], fail_set_fmt=49400), fake_k)
     )
-    assert _restore_clipboard_formats(complete_snap) is False
+    assert _restore_clipboard_formats(complete_snap) == "partial"
+    fail_all = ClipboardSnapshot(entries=((49400, b"bb"),), skipped_formats=0, complete=True)
+    assert _restore_clipboard_formats(fail_all) == "failed"
     monkeypatch.setattr(
         sel, "_win_clipboard_apis", lambda: (_FakeUser32([], fail_set_fmt=None), fake_k)
     )
-    assert _restore_clipboard_formats(complete_snap) is True
+    assert _restore_clipboard_formats(complete_snap) == "full"
 
 
 async def test_read_clipboard_oserror_refuses_without_crashing() -> None:
@@ -866,4 +882,45 @@ async def test_accept_selection_respects_privacy_truncation_and_dictation_exclus
     assert long_text[:12] not in str(rig.audit.events)
     await rig.run("fix")
     assert len(rig.calls) == 1
+
+
+async def test_busy_clipboard_probes_fail_closed_without_touching_clipboard() -> None:
+    # Pano meşgulken has_nontext_clipboard hatası bastırılıp Ctrl+C yoluna düşmemeli (K3).
+    busy_probe = Rig()
+    busy_probe.world.clip = ""
+    busy_probe.world.nontext_error = OSError("Pano başka bir uygulama tarafından kullanılıyor.")
+    await busy_probe.capture()
+    assert busy_probe.world.copy_calls == 0
+    assert busy_probe.world.clip_history == []
+    assert busy_probe.kinds("ready") == []
+    assert "pano kullanılamıyor" in busy_probe.kinds("message")[-1]
+    assert busy_probe.audit.named("selection_capture") == [{"outcome": "error", "chars": 0}]
+
+    # backup_clipboard meşgulken de aynı biçimde fail-closed davranmalı.
+    busy_backup = Rig()
+    busy_backup.world.clip = ""
+    busy_backup.world.backup_error = OSError("Pano başka bir uygulama tarafından kullanılıyor.")
+    await busy_backup.capture()
+    assert busy_backup.world.copy_calls == 0
+    assert busy_backup.world.clip_history == []
+    assert busy_backup.kinds("ready") == []
+    assert "pano kullanılamıyor" in busy_backup.kinds("message")[-1]
+    assert busy_backup.audit.named("selection_capture") == [{"outcome": "error", "chars": 0}]
+
+
+async def test_partial_restore_preserves_clipboard_and_emits_partial_warning() -> None:
+    # Kısmi geri yükleme sonrası pano düz metinle ezilmemeli, doğru uyarı verilmelidir (F2).
+    rig = Rig()
+    rig.world.nontext = False
+    rig.world.clip = "ESKI METIN"
+    rig.world.backup_data = ClipboardSnapshot(
+        entries=((13, b"a\x00"), (49400, b"html")), skipped_formats=1, complete=False
+    )
+    rig.world.restore_result = "partial"
+    await rig.capture()
+    assert rig.kinds("ready") == [f"{len(SECRET)} karakter seçildi."]
+    # Yalnız sentinel yazılmış olmalı; geri yükleme sonrası write_clipboard çağrılmaz.
+    assert len(rig.world.clip_history) == 1
+    assert rig.world.clip_history[0].startswith("artemis-secim-")
+    assert rig.kinds("message") == ["Pano kısmen geri yüklendi; bazı biçimler geri konamadı."]
 

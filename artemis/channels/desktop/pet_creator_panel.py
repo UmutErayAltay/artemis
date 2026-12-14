@@ -56,6 +56,7 @@ from artemis.channels.desktop.thread_shutdown import (
 )
 from artemis.channels.desktop.widgets import HelpTip, with_help
 from artemis.config.settings import ModelConfig, load_settings
+from artemis.config.work_profile import is_local_only_profile
 from artemis.i18n import t
 from artemis.safety.audit import AuditLog
 
@@ -121,6 +122,24 @@ class ImageCall(QThread):
         try:
             settings = load_settings(self._config_path)
             audit = AuditLog(settings.audit_path)
+            if is_local_only_profile(settings.work_profile):
+                model = settings.models.get(self._alias)
+                try:
+                    audit.emit(
+                        "cloud_blocked_by_profile",
+                        profile=settings.work_profile,
+                        requested_alias=self._alias,
+                        provider=model.provider if model is not None else "unknown",
+                        model=model.model if model is not None else self._alias,
+                        content_kind="pet_image_prompt",
+                    )
+                except OSError:
+                    raise ProviderError(
+                        "Sağlayıcı denetim kaydı güvenli biçimde yazılamadı."
+                    ) from None
+                raise ProviderError(
+                    t("Gizli profil etkin: resim üretimi bulut modeli kullandığı için engellendi.")
+                )
 
             def generate(prompt: str, reference: bytes | None, size: str) -> bytes:
                 return generate_image(
@@ -264,6 +283,7 @@ class CreatorPanel(QFrame):
         self._config_path = config_path
         self._pets_dir = pets_dir
         self._models: dict[str, ModelConfig] = {}
+        self._work_profile: str = "work"
         self._svg = ""  # son başarılı, temizlenmiş SVG
         self._sheet: QImage | None = None
         self._frames: list[QPixmap] = []
@@ -475,11 +495,19 @@ class CreatorPanel(QFrame):
         if self._demo:
             return
         try:
-            self._models = dict(load_settings(self._config_path).models)
+            loaded = load_settings(self._config_path)
         except (OSError, ValueError) as error:
             self.status.setText(t("Model listesi okunamadı: {error}").format(error=error))
             return
+        self._models = dict(loaded.models)
+        self._work_profile = loaded.work_profile
         self._fill_models()
+
+    def set_work_profile(self, profile: str) -> None:
+        """Çalışma profili değiştiğinde gizli profil kısıtlarını düğmelere uygular."""
+        self._work_profile = profile
+        self._update_warning()
+        self._update_buttons()
 
     def reload_models(self) -> None:
         """Refresh provider choices without clearing the current character or active request."""
@@ -498,6 +526,10 @@ class CreatorPanel(QFrame):
     def _image_mode(self) -> bool:
         return self.method.currentIndex() == 1
 
+    @property
+    def _image_blocked_by_profile(self) -> bool:
+        return self._image_mode and is_local_only_profile(self._work_profile)
+
     def _fill_models(self) -> None:
         """Model listesi yönteme göre süzülür: SVG için sohbet, resim yolu için resim modelleri."""
         want = "image" if self._image_mode else "chat"
@@ -514,7 +546,12 @@ class CreatorPanel(QFrame):
 
     def _update_warning(self) -> None:
         model = self._models.get(str(self.model_combo.currentData() or ""))
-        if model is None:
+        if self._image_blocked_by_profile:
+            text = t(
+                "Gizli profil etkin: resim üretimi buluta veri gönderdiği için kapalı; "
+                "SVG yöntemiyle yerel model kullanabilir veya çalışma profilini değiştirebilirsin."
+            )
+        elif model is None:
             text = ""
         elif self._image_mode:
             text = image_calls_note(model, len(pipe.ROWS)) + " " + t("Toplam süre yaklaşık 4-6 dk.")
@@ -532,14 +569,24 @@ class CreatorPanel(QFrame):
             self.reload_models()
         idle = not self._busy()
         ready = not self._demo and self.model_combo.count() > 0
+        image_blocked = self._image_blocked_by_profile
+        block_tip = (
+            t("Gizli profil etkin: resim üretimi buluta veri gönderdiği için kapalı.")
+            if image_blocked
+            else ""
+        )
         self.reset_button.setEnabled(not self._demo and idle)
-        self.send_button.setEnabled(ready and idle)
-        self.input.setEnabled(ready and idle)
+        self.send_button.setEnabled(ready and idle and not image_blocked)
+        self.send_button.setToolTip(block_tip)
+        self.input.setEnabled(ready and idle and not image_blocked)
         self.model_combo.setEnabled(ready and idle)
         self.method.setEnabled(not self._demo and idle)
         self.save_button.setEnabled(not self._demo and idle and self._sheet is not None)
         self.animate_button.setVisible(self._image_mode)
-        self.animate_button.setEnabled(ready and idle and self._base is not None)
+        self.animate_button.setEnabled(
+            ready and idle and not image_blocked and self._base is not None
+        )
+        self.animate_button.setToolTip(block_tip)
         self.cancel_button.setEnabled(not idle)  # SVG çağrısı da iptal edilebilir (yok sayılır)
         if self._call is not None:
             self.busy.setText(t("Model düşünüyor…"))
@@ -634,6 +681,8 @@ class CreatorPanel(QFrame):
         if not text or self._busy() or self._demo or alias is None:
             return
         if self._image_mode:
+            if self._image_blocked_by_profile:
+                return
             self._send_image(text, str(alias))
             return
         self.input.clear()
@@ -744,7 +793,13 @@ class CreatorPanel(QFrame):
 
     def animate(self) -> None:
         alias = self.model_combo.currentData()
-        if self._base is None or self._busy() or self._demo or alias is None:
+        if (
+            self._base is None
+            or self._busy()
+            or self._demo
+            or alias is None
+            or self._image_blocked_by_profile
+        ):
             return
         base, base_png = self._base, self._base_png
 

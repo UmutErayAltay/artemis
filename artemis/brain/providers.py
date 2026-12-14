@@ -338,7 +338,7 @@ def _classify_media_rejection(
         return _openrouter_404_media_rejection(response)
     try:
         raw_text = response.text[:4096]
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.StreamError):
         return None
     if not raw_text:
         return None
@@ -385,7 +385,7 @@ def _parsed_error_message(response: httpx.Response) -> str | None:
     """Ham gövdeyi değil yalnız ayrıştırılmış JSON `error` / `error.message` alanını döner."""
     try:
         parsed = json.loads(response.text[:4096])
-    except (json.JSONDecodeError, ValueError, httpx.HTTPError):
+    except (json.JSONDecodeError, ValueError, httpx.HTTPError, httpx.StreamError):
         return None
     if not isinstance(parsed, dict):
         return None
@@ -473,7 +473,7 @@ async def _post_lines(
                 saw_response = True
                 if response.status_code in _MEDIA_REJECT_STATUS_CODES:
                     # Akış yanıtında gövde okunmazsa response.text ResponseNotRead yükseltir.
-                    with suppress(httpx.HTTPError):
+                    with suppress(httpx.HTTPError, httpx.StreamError):
                         await response.aread()
                 _check_status(response)
                 async for line in response.aiter_lines():

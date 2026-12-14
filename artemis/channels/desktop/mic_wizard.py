@@ -170,6 +170,10 @@ async def run_step1_meter(
         watcher.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await watcher
+        if not consumer.done():
+            consumer.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await consumer
         await mic.close()
 
 
@@ -416,6 +420,7 @@ class MicTestWizard(QDialog):
         self._recorded_rate: int = voice_config.sample_rate
         self._stt_ran_for_pcm = False
         self._meter_thread: MicMeterThread | None = None
+        self._meter_threads: set[MicMeterThread] = set()
         self._record_thread: MicRecordPlayThread | None = None
         self._playback_thread: MicPlaybackThread | None = None
         self._stt_thread: MicSttTestThread | None = None
@@ -631,28 +636,59 @@ class MicTestWizard(QDialog):
         thread.finished.connect(self._on_meter_finished)
         thread.finished.connect(thread.deleteLater)
         self._meter_thread = thread
+        self._meter_threads.add(thread)
         self.meter_status.setText(t("Mikrofon dinleniyor…"))
         thread.start()
 
     def _stop_meter(self) -> None:
-        if shutdown_thread(
-            self._meter_thread,
-            ("level", self._on_meter_level),
-            ("failed", self._on_meter_failed),
-            ("finished", self._on_meter_finished),
-            wait_ms=_SHUTDOWN_WAIT_MS,
-        ) or (self._meter_thread is not None and not self._meter_thread.isRunning()):
-            self._meter_thread = None
+        candidates: list[MicMeterThread] = list(self._meter_threads)
+        if self._meter_thread is not None and self._meter_thread not in self._meter_threads:
+            candidates.append(self._meter_thread)
+        self._meter_thread = None
+        for thread in candidates:
+            detached = shutdown_thread(
+                thread,
+                ("level", self._on_meter_level),
+                ("failed", self._on_meter_failed),
+                ("finished", self._on_meter_finished),
+                wait_ms=_SHUTDOWN_WAIT_MS,
+            )
+            running = False
+            with contextlib.suppress(RuntimeError):
+                running = thread.isRunning()
+            if detached or not running:
+                for signal_name, slot in (
+                    ("level", self._on_meter_level),
+                    ("failed", self._on_meter_failed),
+                    ("finished", self._on_meter_finished),
+                ):
+                    signal = getattr(thread, signal_name, None)
+                    if signal is not None:
+                        with contextlib.suppress(RuntimeError, TypeError):
+                            signal.disconnect(slot)
+                self._meter_threads.discard(thread)
 
     def _on_meter_level(self, value: int) -> None:
+        sender = self.sender()
+        if sender is not None and sender is not self._meter_thread:
+            return
         self.meter_bar.setValue(value)
         self.meter_value.setText(t("%{value}").format(value=value))
 
     def _on_meter_failed(self, reason: str) -> None:
+        sender = self.sender()
+        if sender is not None and sender is not self._meter_thread:
+            return
         self.meter_status.setText(t("Mikrofon okunamadı: {reason}").format(reason=reason))
 
     def _on_meter_finished(self) -> None:
-        self._meter_thread = None
+        sender = self.sender()
+        if isinstance(sender, MicMeterThread):
+            self._meter_threads.discard(sender)
+            if self._meter_thread is sender:
+                self._meter_thread = None
+        else:
+            self._meter_thread = None
 
     def start_record(self) -> None:
         if self._record_thread is not None and self._record_thread.isRunning():
@@ -716,7 +752,9 @@ class MicTestWizard(QDialog):
         self.record_summary.setText(t("Kayıt/çalma başarısız: {reason}").format(reason=reason))
 
     def _on_record_finished(self) -> None:
-        self._record_thread = None
+        sender = self.sender()
+        if sender is None or sender is self._record_thread:
+            self._record_thread = None
         self.record_button.setEnabled(True)
         self.replay_button.setEnabled(bool(self._recorded_pcm))
         stt_running = self._stt_thread is not None and self._stt_thread.isRunning()
@@ -745,7 +783,9 @@ class MicTestWizard(QDialog):
         self.record_hint.setText(t("Kayıt çalınamadı: {reason}").format(reason=reason))
 
     def _on_replay_finished(self) -> None:
-        self._playback_thread = None
+        sender = self.sender()
+        if sender is None or sender is self._playback_thread:
+            self._playback_thread = None
         self.replay_button.setEnabled(bool(self._recorded_pcm))
 
     def start_stt_test(self) -> None:
@@ -780,7 +820,9 @@ class MicTestWizard(QDialog):
         self.stt_status.setText(t("Yerel tanıma başarısız: {reason}").format(reason=reason))
 
     def _on_stt_finished(self) -> None:
-        self._stt_thread = None
+        sender = self.sender()
+        if sender is None or sender is self._stt_thread:
+            self._stt_thread = None
         self.stt_run_button.setEnabled(bool(self._recorded_pcm))
 
     def finish_threads(self) -> None:

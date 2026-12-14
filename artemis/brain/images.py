@@ -12,14 +12,16 @@ import base64
 import binascii
 import json
 import time
+from contextlib import suppress
 from decimal import Decimal
 
 import httpx
 
 from artemis.brain.budget import BudgetLedger
 from artemis.brain.errors import BudgetExceeded, ProviderError, RetryableProviderError
-from artemis.brain.providers import _check_status, _endpoint_key
+from artemis.brain.providers import _MEDIA_REJECT_STATUS_CODES, _check_status, _endpoint_key
 from artemis.config.settings import Settings
+from artemis.config.work_profile import is_local_only_profile
 from artemis.safety.audit import AuditLog
 
 TIMEOUT = 240.0
@@ -54,12 +56,17 @@ def _send(
                 "POST", url, json=json_body, data=data, files=files, headers=headers
             ) as response,
         ):
+            if response.status_code in _MEDIA_REJECT_STATUS_CODES:
+                # Akış yanıtında hata gövdesi okunmadan _check_status -> response.text
+                # httpx.ResponseNotRead (StreamError) fırlatır.
+                with suppress(httpx.HTTPError, httpx.StreamError):
+                    response.read()
             _check_status(response)
             for chunk in response.iter_bytes():
                 body += chunk
                 if len(body) > MAX_RESPONSE_BYTES:
                     raise ProviderError("Resim yanıtı 25 MB sınırını aştı.")
-    except httpx.RequestError:
+    except (httpx.RequestError, httpx.StreamError):
         failed = True
     if failed:
         raise RetryableProviderError("Sağlayıcıya bağlanılamadı veya yanıt süresi doldu.")
@@ -94,6 +101,19 @@ def generate_image(
     model = settings.models.get(alias)
     if model is None or model.kind != "image" or model.provider != "openai_compatible":
         raise ProviderError("Seçilen model bir resim modeli değil.")
+    if is_local_only_profile(settings.work_profile):
+        _emit(
+            audit,
+            "cloud_blocked_by_profile",
+            profile=settings.work_profile,
+            requested_alias=alias,
+            provider=model.provider,
+            model=model.model,
+            content_kind="pet_image_prompt",
+        )
+        raise ProviderError(
+            "Gizli profil etkin: resim üretimi bulut modeli kullandığı için engellendi."
+        )
     priced = bool(
         model.input_per_million or model.output_per_million or model.image_cost_usd
     )

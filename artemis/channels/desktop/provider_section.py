@@ -7,7 +7,6 @@ seçilir. Anahtar YAML'a, loga ve mesajlara girmez; yalnız Kimlik Bilgisi Yöne
 from __future__ import annotations
 
 import contextlib
-import copy
 import html
 import json
 import os
@@ -205,7 +204,7 @@ class ProviderSection(QWidget):
         self._retrying = False
         self._last: tuple[Path, dict[str, object]] | None = None  # (rapor yolu, gösterilen rapor)
         self._suggested: tuple[str | None, str | None, str | None] = (None, None, None)
-        self._pending: dict[str, object] | None = None
+        self._pending: provider_staging.PendingChanges | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(24)
@@ -267,9 +266,9 @@ class ProviderSection(QWidget):
         """Kaydet düğmesine basılana dek bekletilen rol/düzen değişikliği var mı."""
         return self._pending is not None
 
-    def _stage(self, raw: dict[str, object]) -> None:
+    def _stage(self, pending: provider_staging.PendingChanges) -> None:
         """Rol değişikliğini diske yazmadan bekletir ve üst paneli kirli işaretler."""
-        provider_staging.stage(self, raw)
+        provider_staging.stage(self, pending)
 
     def commit_pending(self) -> bool:
         """Bekleyen rol seçimlerini doğrulanmış olarak diske yazar ve çalışma zamanını uyarır."""
@@ -593,10 +592,7 @@ class ProviderSection(QWidget):
         self.status.setText(message)
 
     def _raw(self) -> dict[str, object]:
-        if self._pending is not None:
-            loaded: object = copy.deepcopy(self._pending)
-        else:
-            loaded = yaml.safe_load(self.config_path.read_text(encoding="utf-8"))
+        loaded: object = yaml.safe_load(self.config_path.read_text(encoding="utf-8"))
         raw: dict[str, object] = loaded if isinstance(loaded, dict) else {}
         # `endpoints:`/`models:` null ise setdefault None dönerdi; boş sözlük yapılır.
         for key in ("endpoints", "models"):
@@ -604,7 +600,7 @@ class ProviderSection(QWidget):
                 raw[key] = {}
         if "computer_use" in raw and not isinstance(raw["computer_use"], dict):
             raw["computer_use"] = {}
-        return raw
+        return provider_staging.apply_pending(raw, self._pending)
 
     def _raw_or_report(self) -> dict[str, object] | None:
         """`_raw()` bozuk/okunamayan config'te çökmesin; kullanıcıya söyler (K12)."""
