@@ -120,10 +120,11 @@
         <h1 id="hero-heading" class="display display--hero" tabindex="-1" data-i18n="hero_headline">Talk to your Windows PC and it gets things done.</h1>
         <p class="hero-slogan" data-i18n="hero_slogan">It hears you, reads your screen, handles files, mail and calendar, and runs on your own machine. It asks before anything risky.</p>
         <div class="action-row">
-          <a class="btn btn--primary" href="https://github.com/UmutErayAltay/artemis/releases" rel="noopener noreferrer" data-i18n="cta_download">Download</a>
+          <a class="btn btn--primary" href="https://github.com/UmutErayAltay/artemis/releases/latest/download/Artemis-Setup.exe" rel="noopener noreferrer" data-i18n="cta_download">Download</a>
           <a class="btn btn--quiet" href="https://github.com/UmutErayAltay/artemis" rel="noopener noreferrer" data-i18n="cta_github">GitHub</a>
         </div>
         <p class="honest-note hero-unsigned" data-i18n="hero_unsigned">Windows installers are unsigned; verify downloads against SHA256SUMS.txt.</p>
+        <a class="release-link" href="https://github.com/UmutErayAltay/artemis/releases/latest" rel="noopener noreferrer" data-i18n="cta_release">Release notes and SHA256SUMS.txt</a>
       </div>
 
       <figure class="pane pane--panel" data-pane="panel">
@@ -344,7 +345,7 @@
           <svg class="close-cta-ring" viewBox="0 0 156 156" width="156" height="156" fill="none" aria-hidden="true">
             <circle class="close-ring-arc" cx="78" cy="78" r="73" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-dasharray="392 67" transform="rotate(-35 78 78)"/>
           </svg>
-          <a class="btn btn--primary close-download" href="https://github.com/UmutErayAltay/artemis/releases" rel="noopener noreferrer" data-i18n="cta_download">Download</a>
+          <a class="btn btn--primary close-download" href="https://github.com/UmutErayAltay/artemis/releases/latest/download/Artemis-Setup.exe" rel="noopener noreferrer" data-i18n="cta_download">Download</a>
         </div>
 
         <p class="close-promise" data-i18n="s6_promise">The default answer is No.</p>
@@ -352,9 +353,10 @@
         <div class="close-verify">
           <p class="honest-note close-verify-note" data-i18n="s6_verify">Windows 11 installer is unsigned and needs no admin rights. Match this SHA-256 output against SHA256SUMS.txt, or run Python 3.12 from source:</p>
           <div class="verify-box">
-            <pre class="verify-pre"><code id="verify-cmd">Get-FileHash .\Artemis-Setup-&lt;version&gt;.exe -Algorithm SHA256</code></pre>
+            <pre class="verify-pre"><code id="verify-cmd">Get-FileHash .\Artemis-Setup.exe -Algorithm SHA256</code></pre>
             <button type="button" class="copy-btn" id="copy-hash-btn" data-i18n="copy_cmd" data-i18n-aria="copy_aria" aria-label="Copy PowerShell SHA-256 verification command">Copy</button>
           </div>
+          <a class="release-link" href="https://github.com/UmutErayAltay/artemis/releases/latest" rel="noopener noreferrer" data-i18n="cta_release">Release notes and SHA256SUMS.txt</a>
           <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
         </div>
 

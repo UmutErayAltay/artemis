@@ -23,6 +23,7 @@
     hero_headline: ['Talk to your Windows PC and it gets things done.', 'Windows bilgisayarınla konuş, işleri o halletsin.'],
     hero_slogan: ['It hears you, reads your screen, handles files, mail and calendar, and runs on your own machine. It asks before anything risky.', 'Seni dinler, ekranı okur, dosya, e-posta ve takvimle ilgilenir, kendi makinende çalışır. Riskli bir şey yapmadan önce sorar.'],
     cta_download: ['Download', 'İndir'],
+    cta_release: ['Release notes and SHA256SUMS.txt', 'Sürüm notları ve SHA256SUMS.txt'],
     cta_github: ['GitHub', 'GitHub'],
     hero_unsigned: ['Windows installers are unsigned; verify downloads against SHA256SUMS.txt.', 'Windows kurucuları kod imzalı değildir; indirilen dosyayı SHA256SUMS.txt ile doğrulayın.'],
     s2_title: ['It uses your PC for you.', 'Bilgisayarını senin yerine kullanır.'],

@@ -5,6 +5,14 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 
 ## Yayımlanmamış (Unreleased)
 
+## 0.2.17 (2026-12-14)
+
+- İndirme: her sürümün kurucusu sabit adla (`Artemis-Setup.exe`) da yayımlanır; web sitesi ([umuterayaltay.github.io/artemis](https://umuterayaltay.github.io/artemis/)) ve README'deki "son sürümü indir" bağlantısı bu dosyayı indirir. Sürümlü kurucu (`Artemis-Setup-0.2.17.exe`) aynı dosyadır ve uygulama içi güncelleme onu kullanmaya devam eder.
+- Bilgisayar kullanımı: bir kez "hedef pencere değişti" sorunu kaydedilince sonraki başarılı adımlar da çelişkili sayılıyordu; düzeltildi.
+- Gizlilik: dosya okuma sonuçlarının içeriği artık denetim günlüğüne yazılmaz; `*_WEBHOOK_URL` ve `*PWD` gibi değişkenler de günlükte gizlenir. Disk doluyken araç hatası kaydı kaybolmaz.
+- Asistan: araç çağırmadan verilen "kopyaladım", "sildim" gibi iddialar daha geniş yakalanır; Türkçe karakter kullanmadan yazılan zor işler de doğru modele gider.
+- Ses: reddedilen eski bir söz artık çalışan turu ve ekrandaki onay penceresini iptal etmez; "Artemis'i aç" gibi ekli uyandırma komuta karışmaz.
+- Masaüstü: işlem kartındaki bozuk bir adres olay kuyruğunu düşürmez; bozuk config'te model ayarları hata iletisi gösterir; dikte ve pet kaydında disk hatası bildirilir.
 - Ayarlar: bozuk YAML artık ayar panelinin açılmasını çökertmez (`load_settings` hatası hem `ValueError` hem `yaml.YAMLError` olarak yakalanır); `voice.cuda_library_dirs` göreli yolları config klasörüne göre çözülür.
 
 ## 0.2.16 (2026-12-11)

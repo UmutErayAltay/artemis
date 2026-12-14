@@ -2433,3 +2433,14 @@ html.is-world .counter-sentinel {
     transform: none !important;
   }
 }
+
+/* Direct download goes to releases/latest/download; this quiet link keeps notes and checksums one click away. */
+.release-link {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.release-link:hover { color: var(--text); }

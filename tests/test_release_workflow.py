@@ -413,3 +413,17 @@ def test_release_windows_ships_updater_and_delta_assets() -> None:
     for pattern in ("Artemis-Manifest-*.json", "Artemis-Delta-*.zip"):
         assert f"dist/installer/{pattern}" in text
         assert f"release-assets/{pattern}" in text
+
+
+def test_release_windows_ships_stable_installer_name() -> None:
+    """Site "son sürümü indir" bağlantısı sabit adı ister; güncelleyici yine sürümlü adı seçer."""
+    import re
+
+    from artemis.update_check import _INSTALLER_NAME_RE
+
+    text = Path(".github/workflows/release-windows.yml").read_text(encoding="utf-8")
+    assert 'Destination "dist/installer/Artemis-Setup.exe"' in text
+    assert "release-assets/Artemis-Setup*.exe" in text
+    assert re.search(r"Setup\(-\.\*\)\?\\\.exe", text)  # SHA256SUMS kopyayı da kapsar
+    assert not _INSTALLER_NAME_RE.match("Artemis-Setup.exe")
+    assert _INSTALLER_NAME_RE.match("Artemis-Setup-0.2.17.exe")

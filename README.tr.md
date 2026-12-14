@@ -1,6 +1,6 @@
 # Artemis
 
-[English (README.md)](README.md) | **Türkçe**
+[English (README.md)](README.md) | **Türkçe** | [umuterayaltay.github.io/artemis](https://umuterayaltay.github.io/artemis/) | [Son sürüm kurucusunu indir](https://github.com/UmutErayAltay/artemis/releases/latest/download/Artemis-Setup.exe)
 
 [![CI](https://github.com/UmutErayAltay/artemis/actions/workflows/ci.yml/badge.svg)](https://github.com/UmutErayAltay/artemis/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/UmutErayAltay/artemis?include_prereleases)](https://github.com/UmutErayAltay/artemis/releases)
