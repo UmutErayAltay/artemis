@@ -50,7 +50,12 @@
     stat_err_l: ['Dangerous errors', 'Tehlikeli hata'],
     stat_gate_l: ['artemis-4b live gate', 'artemis-4b canlı kabul kapısı'],
     s5_caveat: ["Maintainer's own benchmark, not an independent audit.", 'Proje sorumlusunun kendi kıyaslamasıdır, bağımsız bir denetim değildir.'],
-    s6_note: ['Windows 11 installer needs no admin rights; verify SHA256SUMS.txt or run Python 3.12 from source.', 'Windows 11 kurucusu yönetici izni istemez; SHA256SUMS.txt doğrulayın veya Python 3.12 ile kaynaktan çalıştırın.'],
+    s6_promise: ['The default answer is No.', 'Varsayılan yanıt: Hayır.'],
+    s6_verify: ['Windows 11 installer is unsigned and needs no admin rights. Match this SHA-256 output against SHA256SUMS.txt, or run Python 3.12 from source:', 'Windows 11 kurucusu kod imzasızdır ve yönetici izni gerekmez. Bu SHA-256 çıktısını SHA256SUMS.txt ile karşılaştırın veya Python 3.12 ile kaynaktan çalıştırın:'],
+    copy_cmd: ['Copy', 'Kopyala'],
+    copy_done: ['Copied', 'Kopyalandı'],
+    copy_aria: ['Copy PowerShell SHA-256 verification command', 'PowerShell SHA-256 doğrulama komutunu kopyala'],
+    copy_status: ['Verification command copied.', 'Doğrulama komutu kopyalandı.'],
     link_discussions: ['Discussions', 'Tartışmalar'],
     link_issues: ['Issues', 'Sorunlar'],
     s6_license: ['Apache-2.0 core. Bundled GPL-3.0 Piper components noted in THIRD_PARTY_NOTICES.md.', 'Apache-2.0 çekirdek. Paketlenen GPL-3.0 Piper bileşenleri THIRD_PARTY_NOTICES.md dosyasındadır.'],
@@ -65,31 +70,35 @@
     alt_welcome: ['Artemis startup greeting view showing the pet emblem, work profile selector, and quick prompt buttons', 'Pet simgesini, çalışma profili seçicisini ve hızlı başlangıç düğmelerini gösteren Artemis açılış ekranı']
   };
 
+  /* Single pace constant: scroll travel in viewport heights (spacer = travel + 1 viewport) */
+  var SCROLL_TRAVEL_VH = { desktop: 4, mobile: 4.5 };
+  var DAMPING = { desktop: 0.20, mobile: 0.24 };
+
   /* Scene copy windows [inStart, inEnd, outStart, outEnd] on normalized track [0..1] */
   var WINDOWS = [
-    [0.00, 0.00, 0.08, 0.13], [0.13, 0.16, 0.23, 0.26], [0.32, 0.36, 0.52, 0.56],
-    [0.56, 0.59, 0.67, 0.70], [0.70, 0.73, 0.83, 0.86], [0.86, 0.90, 1.00, 1.00]
+    [0.00, 0.00, 0.055, 0.085], [0.095, 0.12, 0.20, 0.225], [0.29, 0.325, 0.50, 0.535],
+    [0.55, 0.575, 0.655, 0.68], [0.695, 0.72, 0.795, 0.82], [0.84, 0.88, 1.00, 1.00]
   ];
-  var WAYPOINTS = [0.00, 0.19, 0.43, 0.63, 0.78, 1.00];
+  var WAYPOINTS = [0.00, 0.16, 0.43, 0.62, 0.76, 1.00];
 
-  /* Camera keyframes [p, tx, ty, tz, rx, ry]. Plateau 0.37..0.46 freezes the Peak. */
+  /* Camera keyframes [p, tx, ty, tz, rx, ry]. Plateau 0.35..0.45 freezes the Peak (40vh desktop). */
   var CAM_DESKTOP = [
-    [0.00, 0, 0, 0, 2.0, 0.0],          [0.10, -120, -10, 40, 1.2, -1.0],
-    [0.17, -660, 0, 35, 0.2, 2.8],      [0.25, -840, 0, 55, 0.0, 2.2],
-    [0.31, -1240, 8, 130, 0.0, 1.4],    [0.37, -1560, 0, 220, 0.0, 0.8],
-    [0.46, -1560, 0, 220, 0.0, 0.8],    [0.54, -1620, 4, 180, 0.0, 0.4],
-    [0.60, -2480, 18, -40, -1.0, -1.4], [0.68, -2580, 18, -50, -0.6, -0.9],
-    [0.75, -3300, 6, -55, 1.8, 2.0],    [0.84, -3420, 20, -110, 2.4, 1.2],
-    [0.92, -3720, 230, -640, 5.0, 0.0], [1.00, -3740, 250, -690, 5.5, 0.0]
+    [0.00, 0, 0, 0, 2.0, 0.0],          [0.07, -110, -8, 35, 1.2, -0.8],
+    [0.125, -660, 0, 35, 0.2, 2.8],     [0.21, -840, 0, 55, 0.0, 2.2],
+    [0.285, -1240, 8, 130, 0.0, 1.4],   [0.35, -1560, 0, 220, 0.0, 0.8],
+    [0.45, -1560, 0, 220, 0.0, 0.8],    [0.52, -1620, 4, 180, 0.0, 0.4],
+    [0.58, -2480, 18, -40, -1.0, -1.4], [0.665, -2580, 18, -50, -0.6, -0.9],
+    [0.725, -3300, 6, -55, 1.8, 2.0],   [0.805, -3420, 20, -110, 2.4, 1.2],
+    [0.90, -1950, 0, -1040, 2.0, 0.0],  [1.00, -1900, 0, -1180, 1.5, 0.0]
   ];
   var CAM_MOBILE = [
-    [0.00, 0, 0, 0, 1.5, 0],            [0.10, 0, -120, 20, 1.0, 0],
-    [0.17, 0, -650, 10, 0.5, 0],        [0.25, 0, -780, 20, 0.2, 0],
-    [0.31, 0, -1120, 60, 0.0, 0],       [0.37, 0, -1330, 90, 0.0, 0],
-    [0.46, 0, -1330, 90, 0.0, 0],       [0.54, 0, -1420, 60, 0.0, 0],
-    [0.60, 0, -1990, -20, 0.5, 0],      [0.68, 0, -2120, -20, 0.5, 0],
-    [0.75, 0, -2580, -20, 1.0, 0],      [0.84, 0, -2700, -60, 1.5, 0],
-    [0.92, 0, -3180, -280, 3.0, 0],     [1.00, 0, -3220, -310, 3.2, 0]
+    [0.00, 0, 0, 0, 1.5, 0],            [0.07, 0, -110, 18, 1.0, 0],
+    [0.125, 0, -650, 10, 0.5, 0],       [0.21, 0, -780, 20, 0.2, 0],
+    [0.285, 0, -1120, 60, 0.0, 0],      [0.35, 0, -1330, 90, 0.0, 0],
+    [0.45, 0, -1330, 90, 0.0, 0],       [0.52, 0, -1420, 60, 0.0, 0],
+    [0.58, 0, -1990, -20, 0.5, 0],      [0.665, 0, -2120, -20, 0.5, 0],
+    [0.725, 0, -2580, -20, 1.0, 0],     [0.805, 0, -2700, -60, 1.5, 0],
+    [0.90, 0, -2920, -680, 1.8, 0],     [1.00, 0, -2950, -780, 1.5, 0]
   ];
 
   var $ = function (id) { return document.getElementById(id); };
@@ -101,6 +110,7 @@
   var wavePathEl = $('voice-wave-path'), toastEl = $('motion-toast'), readmeLink = $('close-readme-link');
   var escBtn = $('motion-toggle'), escBtnText = escBtn ? escBtn.querySelector('span') : null;
   var dlgStatusEl = $('dlg-status'), btnDeny = $('btn-deny'), btnApprove = $('btn-approve');
+  var copyBtn = $('copy-hash-btn'), verifyCmdEl = $('verify-cmd'), copyStatusEl = $('copy-status');
 
   var scenes = $$('.scene');
   var sceneBodies = scenes.map(function (s) { return s.querySelector('.scene-body'); });
@@ -120,7 +130,8 @@
 
   var lastW = 0, vwScale = 1, maxScroll = 1, targetP = 0, smoothP = 0;
   var targetMx = 0, targetMy = 0, smoothMx = 0, smoothMy = 0;
-  var rafId = 0, activeWp = 0, toastTimer = 0;
+  var rafId = 0, lastFrameNow = 0, activeWp = 0, toastTimer = 0;
+  var copyTimer = 0, copyActive = false, inConstellation = false;
   var countersTriggered = false, counterStart = 0, countersDone = false, counterObserver = null;
 
   function t(key) { return DICT[key] ? DICT[key][langIdx] : ''; }
@@ -155,7 +166,52 @@
     langBtns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-lang') === code)); });
     if (readmeLink) readmeLink.href = code === 'tr' ? 'https://github.com/UmutErayAltay/artemis/blob/main/README.tr.md' : 'https://github.com/UmutErayAltay/artemis#readme';
     if (escBtnText) escBtnText.textContent = t(motionStopped ? 'esc_resume' : 'esc_label');
+    if (copyBtn) copyBtn.textContent = t(copyActive ? 'copy_done' : 'copy_cmd');
     renderDialogStatus();
+  }
+
+  /* ---------- Scene 6 Verification Command Copy ---------- */
+
+  function markCopied() {
+    if (!copyBtn) return;
+    copyActive = true;
+    copyBtn.classList.add('is-copied');
+    copyBtn.textContent = t('copy_done');
+    if (copyStatusEl) copyStatusEl.textContent = t('copy_status');
+    clearTimeout(copyTimer);
+    copyTimer = window.setTimeout(function () {
+      copyActive = false;
+      copyBtn.classList.remove('is-copied');
+      copyBtn.textContent = t('copy_cmd');
+      if (copyStatusEl) copyStatusEl.textContent = '';
+    }, 2200);
+  }
+
+  function copyFallback(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (ok) markCopied();
+    } catch (e) {}
+  }
+
+  if (copyBtn && verifyCmdEl) {
+    copyBtn.addEventListener('click', function () {
+      var text = (verifyCmdEl.textContent || '').trim();
+      if (!text) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(markCopied, function () { copyFallback(text); });
+      } else {
+        copyFallback(text);
+      }
+    });
   }
 
   /* ---------- Scene 3 Interactive Dialog & Esc Motion Stop ---------- */
@@ -205,8 +261,22 @@
 
   /* ---------- World Mount, Measurement & Single-rAF Renderer ---------- */
 
+  function clearConstellation() {
+    inConstellation = false;
+    root.classList.remove('is-close');
+    paneHomes.forEach(function (item) {
+      item.el.style.removeProperty('--cx');
+      item.el.style.removeProperty('--cy');
+      item.el.style.removeProperty('--cz');
+    });
+    ['panel', 'projects', 'pet', 'welcome', 'auto-warning'].forEach(function (k) {
+      if (paneMap[k]) paneMap[k].style.opacity = '';
+    });
+  }
+
   function mountWorldPanes(enable) {
     if (!cameraEl) return;
+    if (!enable) clearConstellation();
     paneHomes.forEach(function (item) {
       if (enable) { cameraEl.appendChild(item.el); return; }
       item.el.style.opacity = '';
@@ -226,7 +296,8 @@
       vwScale = isMobile ? 1 : clamp(w / 1440, 0.70, 1.20);
       root.style.setProperty('--vw-scale', vwScale.toFixed(4));
     }
-    var totalH = Math.max(h, 540) * 8;
+    var travelVh = isMobile ? SCROLL_TRAVEL_VH.mobile : SCROLL_TRAVEL_VH.desktop;
+    var totalH = Math.max(h, 540) * (travelVh + 1);
     spacerEl.style.height = totalH + 'px';
     maxScroll = Math.max(totalH - h, 1);
     targetP = clamp(window.scrollY / maxScroll, 0, 1);
@@ -268,7 +339,13 @@
       if (sceneBodies[i] && !motionStopped) sceneBodies[i].style.setProperty('--copy-ty', st.shift.toFixed(1) + 'px');
       if (st.o > bestO) { bestO = st.o; bestIdx = i; }
     }
-    if (bestO <= 0.02) bestIdx = p < 0.32 ? 1 : 2;
+    if (bestO <= 0.02) {
+      var minD = 9;
+      for (var w = 0; w < WAYPOINTS.length; w++) {
+        var distW = Math.abs(p - WAYPOINTS[w]);
+        if (distW < minD) { minD = distW; bestIdx = w; }
+      }
+    }
     if (bestIdx !== activeWp) {
       activeWp = bestIdx;
       wpLinks.forEach(function (a, idx) {
@@ -279,41 +356,46 @@
   }
 
   function renderPeak(p) {
-    var desat = p < 0.36 || p > 0.55 ? 0 : p < 0.39 ? smoothstep((p - 0.36) / 0.03)
-      : p <= 0.49 ? 1 : 1 - smoothstep((p - 0.49) / 0.06);
+    var desat = p < 0.34 || p > 0.535 ? 0 : p < 0.37 ? smoothstep((p - 0.34) / 0.03)
+      : p <= 0.48 ? 1 : 1 - smoothstep((p - 0.48) / 0.055);
     root.style.setProperty('--peak-desat', desat.toFixed(3));
 
-    var appIn = smoothstep((p - 0.40) / 0.04), appOut = p > 0.53 ? smoothstep((p - 0.53) / 0.04) : 0;
     if (paneMap.approval) {
-      paneMap.approval.style.opacity = (appIn * (1 - appOut)).toFixed(3);
-      paneMap.approval.style.setProperty('--pz', ((isMobile ? -120 : -240) + appIn * (isMobile ? 95 : 150)).toFixed(1) + 'px');
+      if (p <= 0.60) {
+        var appIn = smoothstep((p - 0.39) / 0.04), appOut = p > 0.51 ? smoothstep((p - 0.51) / 0.035) : 0;
+        paneMap.approval.style.opacity = (appIn * (1 - appOut)).toFixed(3);
+        paneMap.approval.style.setProperty('--pz', ((isMobile ? -120 : -240) + appIn * (isMobile ? 95 : 150)).toFixed(1) + 'px');
+      } else {
+        paneMap.approval.style.setProperty('--pz', isMobile ? '-120px' : '-240px');
+        if (p <= 0.815) paneMap.approval.style.opacity = '0';
+      }
     }
     if (paneMap.target) {
-      paneMap.target.style.opacity = (p >= 0.27 && p <= 0.44 ? 1 - smoothstep((p - 0.40) / 0.035) : 0).toFixed(3);
+      paneMap.target.style.opacity = (p >= 0.24 && p <= 0.43 ? 1 - smoothstep((p - 0.39) / 0.035) : 0).toFixed(3);
     }
     if (!reticleEl || !cursorEl || !ringEl) return;
 
-    var retO = p < 0.29 || p > 0.49 ? 0 : p < 0.31 ? smoothstep((p - 0.29) / 0.02)
-      : p <= 0.46 ? 1 : 1 - smoothstep((p - 0.46) / 0.03);
+    var retO = p < 0.265 || p > 0.48 ? 0 : p < 0.285 ? smoothstep((p - 0.265) / 0.02)
+      : p <= 0.45 ? 1 : 1 - smoothstep((p - 0.45) / 0.03);
     reticleEl.style.opacity = retO.toFixed(3);
     if (retO <= 0.005) return;
 
-    var tr = smoothstep((p - 0.295) / 0.075);
+    var tr = smoothstep((p - 0.27) / 0.08);
     cursorEl.setAttribute('transform', 'translate(' + lerp(74, 272, tr).toFixed(1) + ' ' +
       (lerp(234, 134, tr) - Math.sin(tr * Math.PI) * 18).toFixed(1) + ')');
-    var rc = smoothstep((p - 0.365) / 0.045);
+    var rc = smoothstep((p - 0.345) / 0.045);
     ringEl.style.opacity = rc.toFixed(3);
     ringEl.setAttribute('transform', 'translate(278 136) scale(' + lerp(2.5, 1.0, rc).toFixed(3) + ')');
   }
 
   function renderWaveform(p) {
-    if (paneMap['settings-ses']) {
-      var sesIn = smoothstep((p - 0.53) / 0.045);
-      var sesOut = p > 0.685 ? smoothstep((p - 0.685) / 0.045) : 0;
+    if (paneMap['settings-ses'] && p <= 0.815) {
+      var sesIn = smoothstep((p - 0.53) / 0.04);
+      var sesOut = p > 0.665 ? smoothstep((p - 0.665) / 0.035) : 0;
       paneMap['settings-ses'].style.opacity = (sesIn * (1 - sesOut) * (isMobile ? 0.42 : 0.44)).toFixed(3);
     }
-    if (!wavePathEl || p < 0.54 || p > 0.72) return;
-    var s = clamp((p - 0.565) / 0.105, 0, 1), head = lerp(-0.06, 1.04, s), d = '';
+    if (!wavePathEl || p < 0.535 || p > 0.695) return;
+    var s = clamp((p - 0.555) / 0.105, 0, 1), head = lerp(-0.06, 1.04, s), d = '';
     for (var i = 0; i <= 72; i++) {
       var u = i / 72, dist = Math.abs(u - head);
       var env = (0.18 * Math.sin(u * Math.PI) + 0.88 * Math.exp(-dist * dist * 9)) * (0.45 + 0.55 * Math.sin(Math.min(s * 1.25, 1) * Math.PI * 0.82 + 0.22));
@@ -324,6 +406,49 @@
     for (var j = 0; j < pipeNodes.length; j++) {
       pipeNodes[j].classList.toggle('is-lit', head >= 0.08 + j * 0.205 - 0.06);
     }
+  }
+
+  function setPaneOffset(name, x, y, z, opacity) {
+    var el = paneMap[name];
+    if (!el) return;
+    el.style.setProperty('--cx', x.toFixed(1) + 'px');
+    el.style.setProperty('--cy', y.toFixed(1) + 'px');
+    el.style.setProperty('--cz', z.toFixed(1) + 'px');
+    el.style.opacity = opacity.toFixed(3);
+  }
+
+  function renderConstellation(p) {
+    var c = smoothstep((p - 0.815) / 0.115);
+    if (c <= 0.001) {
+      if (inConstellation) clearConstellation();
+      return;
+    }
+    inConstellation = true;
+    root.classList.toggle('is-close', c > 0.25);
+
+    var dimFast = smoothstep(c * 1.4);
+    var fadeOut = 1 - smoothstep(c * 2);
+    if (paneMap['auto-warning']) {
+      paneMap['auto-warning'].style.opacity = ((isMobile ? 0.48 : 0.72) * fadeOut).toFixed(3);
+    }
+
+    if (isMobile) {
+      var mobIn = smoothstep((c - 0.2) / 0.8);
+      setPaneOffset('panel', -263 * c, 2519 * c, -240 * c, mobIn * 0.24);
+      setPaneOffset('approval', 248 * c, 1304 * c, -140 * c, mobIn * 0.28);
+      setPaneOffset('pet', -167 * c, 1213 * c, -210 * c, lerp(1, 0.28, c));
+      setPaneOffset('projects', 0, 0, 0, fadeOut);
+      setPaneOffset('settings-ses', 0, 0, 0, 0);
+      setPaneOffset('welcome', 0, 0, 0, 0.72 * (1 - smoothstep(c * 1.6)));
+      return;
+    }
+
+    setPaneOffset('panel', 661 * vwScale * c, -817 * c, -360 * c, lerp(1, 0.26, dimFast));
+    setPaneOffset('projects', -498 * vwScale * c, 611 * c, -640 * c, lerp(1, 0.22, dimFast));
+    setPaneOffset('approval', -1298 * vwScale * c, -48 * c, -180 * c, c * 0.30);
+    setPaneOffset('settings-ses', 285 * vwScale * c, -417 * c, -60 * c, c * 0.24);
+    setPaneOffset('pet', -549 * vwScale * c, 169 * c, -210 * c, lerp(1, 0.32, c));
+    setPaneOffset('welcome', -620 * vwScale * c, 435 * c, -210 * c, lerp(0.85, 0.26, c));
   }
 
   function writeFinalCounters() {
@@ -351,6 +476,7 @@
     }
     renderPeak(p);
     renderWaveform(p);
+    renderConstellation(p);
     renderCopyOnly(p);
     return updateCounters(now);
   }
@@ -358,19 +484,28 @@
   function tick(now) {
     rafId = 0;
     if (!isWorld || motionStopped) return;
-    smoothP += (targetP - smoothP) * (isMobile ? 0.16 : 0.12);
-    smoothMx += (targetMx - smoothMx) * 0.08;
-    smoothMy += (targetMy - smoothMy) * 0.08;
-    var pDone = Math.abs(targetP - smoothP) < 0.00015;
+    var dt = lastFrameNow ? clamp(now - lastFrameNow, 4, 50) : 16.667;
+    lastFrameNow = now;
+    var baseDamp = isMobile ? DAMPING.mobile : DAMPING.desktop;
+    var damp = 1 - Math.pow(1 - baseDamp, dt / 16.667);
+    var mDamp = 1 - Math.pow(1 - 0.10, dt / 16.667);
+    smoothP += (targetP - smoothP) * damp;
+    smoothMx += (targetMx - smoothMx) * mDamp;
+    smoothMy += (targetMy - smoothMy) * mDamp;
+    var pDone = Math.abs(targetP - smoothP) < 0.0001;
     var mDone = Math.abs(targetMx - smoothMx) < 0.08 && Math.abs(targetMy - smoothMy) < 0.08;
     if (pDone) smoothP = targetP;
     if (mDone) { smoothMx = targetMx; smoothMy = targetMy; }
     var busy = renderFrame(smoothP, now);
     if (!pDone || !mDone || busy) rafId = requestAnimationFrame(tick);
+    else lastFrameNow = 0;
   }
 
   function scheduleTick() {
-    if (isWorld && !motionStopped && !rafId) rafId = requestAnimationFrame(tick);
+    if (isWorld && !motionStopped && !rafId) {
+      lastFrameNow = 0;
+      rafId = requestAnimationFrame(tick);
+    }
   }
 
   /* ---------- Passive Listeners, Waypoints & IntersectionObserver ---------- */

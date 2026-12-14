@@ -256,22 +256,29 @@
       <div class="scene-scrim scene-scrim--centre" aria-hidden="true"></div>
       <div class="scene-body scene-body--centre">
         <div class="close-lockup">
-          <svg class="close-mark" viewBox="0 0 32 32" width="44" height="44" aria-hidden="true">
-            <line x1="16" y1="5.5" x2="16" y2="9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-            <circle cx="16" cy="4.8" r="1.6" fill="currentColor"/>
-            <circle cx="16" cy="18.2" r="8.8" fill="none" stroke="currentColor" stroke-width="1.6"/>
-            <circle cx="12.9" cy="17" r="1.4" fill="currentColor"/>
-            <circle cx="19.1" cy="17" r="1.4" fill="currentColor"/>
-            <path d="M12.8 21.3 Q16 23.1 19.2 21.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
+          <span class="close-pet" aria-hidden="true">
+            <img class="close-pet-img" src="assets/pet.png" width="960" height="198" decoding="async" alt="">
+          </span>
           <h2 id="close-heading" class="display display--close" tabindex="-1">Artemis</h2>
         </div>
 
-        <div class="action-row">
-          <a class="btn btn--primary" href="https://github.com/UmutErayAltay/artemis/releases" rel="noopener noreferrer" data-i18n="cta_download">Download</a>
+        <div class="close-cta-wrap">
+          <svg class="close-cta-ring" viewBox="0 0 156 156" width="156" height="156" fill="none" aria-hidden="true">
+            <circle class="close-ring-arc" cx="78" cy="78" r="73" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-dasharray="392 67" transform="rotate(-35 78 78)"/>
+          </svg>
+          <a class="btn btn--primary close-download" href="https://github.com/UmutErayAltay/artemis/releases" rel="noopener noreferrer" data-i18n="cta_download">Download</a>
         </div>
 
-        <p class="scene-sub close-note" data-i18n="s6_note">Windows 11 installer needs no admin rights; verify SHA256SUMS.txt or run Python 3.12 from source.</p>
+        <p class="close-promise" data-i18n="s6_promise">The default answer is No.</p>
+
+        <div class="close-verify">
+          <p class="honest-note close-verify-note" data-i18n="s6_verify">Windows 11 installer is unsigned and needs no admin rights. Match this SHA-256 output against SHA256SUMS.txt, or run Python 3.12 from source:</p>
+          <div class="verify-box">
+            <pre class="verify-pre"><code id="verify-cmd">Get-FileHash .\Artemis-Setup-&lt;version&gt;.exe -Algorithm SHA256</code></pre>
+            <button type="button" class="copy-btn" id="copy-hash-btn" data-i18n="copy_cmd" data-i18n-aria="copy_aria" aria-label="Copy PowerShell SHA-256 verification command">Copy</button>
+          </div>
+          <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
+        </div>
 
         <nav aria-label="Project links" data-i18n-aria="links_aria">
           <ul class="close-links">
@@ -290,7 +297,7 @@
 
   </main>
 
-  <!-- Only element in document flow in world mode: 800vh height gives 700vh of scroll travel -->
+  <!-- Only element in document flow in world mode: 500vh desktop / 550vh mobile gives 400vh / 450vh scroll travel -->
   <div class="scroll-spacer" id="scroll-spacer" aria-hidden="true">
     <div class="counter-sentinel" id="counter-sentinel"></div>
   </div>
