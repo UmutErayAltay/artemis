@@ -396,11 +396,26 @@ def test_start_menu_and_task_manager_combos_are_blocked(combo: str) -> None:
 
 @pytest.mark.parametrize(
     "combo",
-    ["enter", "ctrl+enter", "shift+enter", "alt+f4", "delete", "shift+delete", "ctrl+d"],
+    [
+        "enter",
+        "ctrl+enter",
+        "shift+enter",
+        "space",
+        "shift+space",
+        "alt+f4",
+        "delete",
+        "shift+delete",
+        "ctrl+d",
+    ],
 )
 def test_enter_and_alt_f4_are_sensitive_regardless_of_model_flag(combo: str) -> None:
     action = Action(type="key", keys=combo, reason="deneme", sensitive=False)
     assert is_sensitive(action)
+
+
+def test_whitespace_type_is_sensitive_regardless_of_model_flag() -> None:
+    assert is_sensitive(Action(type="type", text=" ", reason="onayla", sensitive=False))
+    assert not is_sensitive(Action(type="type", text="merhaba", reason="yaz", sensitive=False))
 
 
 def test_plain_keys_stay_non_sensitive() -> None:

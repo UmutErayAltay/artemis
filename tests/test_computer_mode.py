@@ -144,11 +144,13 @@ def test_auto_mode_warning_decline_keeps_mode_off(
         window_status_module, "save_computer_mode", lambda path, mode: saved.append(mode)
     )
     monkeypatch.setattr(app_module.DesktopWindow, "_confirm_auto_mode", lambda self: False)
-    window.bridge = SimpleNamespace(set_computer_mode=lambda mode: saved.append("runtime") or True)
+    window.bridge = SimpleNamespace(
+        set_computer_mode=lambda mode: saved.append(f"runtime:{mode}") or True
+    )
 
     window.auto_button.setChecked(True)
 
-    assert saved == []
+    assert saved == ["accept", "runtime:accept"]
     assert window.auto_button.isChecked() is False
     assert window.settings_panel.computer_auto.isChecked() is False
     assert window.auto_button.accessibleDescription() == "Oto onay kapalı"
@@ -193,3 +195,179 @@ def test_runtime_failure_keeps_ui_consistent_and_reports_error(
     window.auto_button.setChecked(False)
     assert window.auto_button.isChecked() is True
     assert "uygulanamadı" in window.status_label.text()
+
+
+def _real_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, auto: bool = False
+) -> tuple[Any, Any, Path, list[Any]]:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    import artemis.channels.desktop.bridge as bridge_module
+    from artemis.brain.fake import ScriptedProvider
+    from artemis.channels.desktop.app import build_window
+    from artemis.channels.desktop.settings_io import save_computer_mode
+    from artemis.channels.desktop.settings_panel import SettingsPanel
+    from artemis.channels.runtime import create_runtime
+    from artemis.config.settings import load_settings
+    from tests.test_desktop_gui import _wait
+    from tests.test_settings_panel import config
+
+    current = QApplication.instance()
+    app = current if isinstance(current, QApplication) else QApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    path = config(tmp_path)
+    if auto:
+        save_computer_mode(path, "auto")
+    runtimes: list[Any] = []
+
+    def factory(config_path: Path, approve: Any, **kwargs: Any) -> Any:
+        settings = load_settings(config_path)
+        runtime = create_runtime(
+            config_path, approve, settings=settings, provider=ScriptedProvider([]), **kwargs
+        )
+        runtimes.append(runtime)
+        return runtime
+
+    monkeypatch.setattr(bridge_module, "create_runtime", factory)
+    monkeypatch.setattr(SettingsPanel, "_refresh_devices", lambda *_: None)
+    window = build_window(path, app=app)
+    _wait(app, lambda: window._worker_ready)
+    return app, window, path, runtimes
+
+
+def test_refresh_and_revert_do_not_trigger_live_auto_mode_handler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`computer_auto` bağı `quiet=True` olmalı: yenileme/geri alma canlı işleyiciyi tetiklemez."""
+    import artemis.channels.desktop.app as app_module
+    from artemis.config.settings import load_settings
+    from tests.test_desktop_gui import _close_cleanly, _wait
+
+    app, window, path, runtimes = _real_window(tmp_path, monkeypatch, auto=True)
+    prompts = 0
+
+    def reject(_self: Any) -> bool:
+        nonlocal prompts
+        prompts += 1
+        return False
+
+    monkeypatch.setattr(app_module.DesktopWindow, "_confirm_auto_mode", reject)
+    try:
+        window.tabs.setCurrentWidget(window.settings_scroll)
+        # Yenileme sırasında kutu False -> True yazılırken onay diyaloğu açılmamalı.
+        window._sync_auto_controls(False)
+        window.settings_panel.refresh()
+        assert prompts == 0
+        assert window.settings_panel.computer_auto.isChecked() is True
+        assert load_settings(path).computer_use.mode == "auto"
+
+        # Geri alma (baseline `auto`): önce kapatıp accept yaz, sonra `_revert` et.
+        window.settings_panel.computer_auto.setChecked(False)
+        _wait(app, lambda: runtimes[0].context.settings.computer_use.mode == "accept")
+        assert load_settings(path).computer_use.mode == "accept"
+
+        window.settings_panel._revert()
+        assert prompts == 0
+        assert window.settings_panel.computer_auto.isChecked() is True
+        assert load_settings(path).computer_use.mode == "auto"
+    finally:
+        _close_cleanly(app, window)
+
+
+def test_decline_after_refresh_and_revert_persists_accept_in_config_and_runtime(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Yenileme/geri alma sonrası ret config'i ve runtime kipini `accept` bırakır (#114)."""
+    import artemis.channels.desktop.app as app_module
+    from artemis.config.settings import load_settings
+    from tests.test_desktop_gui import _close_cleanly, _wait
+
+    app, window, path, runtimes = _real_window(tmp_path, monkeypatch, auto=True)
+    monkeypatch.setattr(app_module.DesktopWindow, "_confirm_auto_mode", lambda _self: False)
+    try:
+        window.tabs.setCurrentWidget(window.settings_scroll)
+        assert load_settings(path).computer_use.mode == "auto"
+        assert runtimes[0].context.settings.computer_use.mode == "auto"
+
+        window.settings_panel.refresh()
+        window.settings_panel._revert()
+
+        window._sync_auto_controls(False)
+        window.auto_button.setChecked(True)
+        _wait(app, lambda: runtimes[0].context.settings.computer_use.mode == "accept")
+
+        assert load_settings(path).computer_use.mode == "accept"
+        assert runtimes[0].context.settings.computer_use.mode == "accept"
+        assert window.auto_button.isChecked() is False
+        assert window.settings_panel.computer_auto.isChecked() is False
+    finally:
+        _close_cleanly(app, window)
+
+
+def test_auto_mode_help_and_hint_follow_auto_mode_ok_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#115 G10: yardım ve ipucu `auto_mode_ok` araçlarından üretilir; ekleme/çıkmayı izler."""
+    pytest.importorskip("PySide6")
+    from artemis.channels.desktop.window_layout import auto_mode_help_text, auto_mode_tooltip
+    from artemis.tools.registry import discover_tools
+
+    registry = discover_tools()
+    expected_labels = [
+        tool.label or tool.name
+        for definition in sorted(registry.definitions(), key=lambda item: item.name)
+        if (tool := registry.get(definition.name)) is not None
+        and getattr(tool, "auto_mode_ok", False)
+    ]
+    assert expected_labels
+
+    help_text = auto_mode_help_text(registry)
+    tip_on = auto_mode_tooltip(True, registry)
+    tip_off = auto_mode_tooltip(False, registry)
+
+    assert len(help_text) <= 260
+    assert "Diğer araçlar etkilenmez" not in help_text
+    assert "bu üçü" not in help_text
+    for label in expected_labels:
+        assert label in help_text
+        assert label in tip_on
+        assert label in tip_off
+
+    # Bir araç `auto_mode_ok` kazanınca metinler kendiliğinden ekler.
+    gained = registry.get("write_clipboard")
+    assert gained is not None and not getattr(gained, "auto_mode_ok", False)
+    gained_label = gained.label or gained.name
+    assert gained_label not in help_text
+    assert gained_label not in tip_on
+    monkeypatch.setattr(type(gained), "auto_mode_ok", True)
+    assert gained_label in auto_mode_help_text(registry)
+    assert gained_label in auto_mode_tooltip(True, registry)
+
+    # Bir araç `auto_mode_ok` kaybedince metinlerden çıkar.
+    lost = registry.get("open_url")
+    assert lost is not None and getattr(lost, "auto_mode_ok", False)
+    lost_label = lost.label or lost.name
+    assert lost_label in auto_mode_help_text(registry)
+    monkeypatch.setattr(type(lost), "auto_mode_ok", False)
+    assert lost_label not in auto_mode_help_text(registry)
+    assert lost_label not in auto_mode_tooltip(True, registry)
+
+
+def test_window_topbar_uses_generated_auto_mode_help_and_tooltip(window: Any) -> None:
+    """Üst çubuktaki `?` baloncuğu ve oto onay ipucu dinamik listeyi taşır."""
+    from artemis.channels.desktop.widgets import HelpTip
+    from artemis.channels.desktop.window_layout import (
+        auto_mode_help_text,
+        auto_mode_tool_labels,
+        auto_mode_tooltip,
+    )
+
+    tips = window._topbar.findChildren(HelpTip)
+    assert any(tip.toolTip() == auto_mode_help_text() for tip in tips)
+    assert window.auto_button.toolTip() == auto_mode_tooltip(False)
+    window._sync_auto_controls(True)
+    assert window.auto_button.toolTip() == auto_mode_tooltip(True)
+    for label in auto_mode_tool_labels():
+        assert label in window.auto_button.toolTip()

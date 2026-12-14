@@ -289,6 +289,92 @@ async def test_spotify_search_is_not_rewritten_by_intent(tmp_path: Path) -> None
     assert service.calls == [("spotify_search", "tarkan")]
 
 
+async def test_media_control_approval_shows_normalized_action_and_target(tmp_path: Path) -> None:
+    import json
+
+    service = FakeService(SystemOutcome("ok", "Spotify duraklatıldı."))
+    gate, context = env(tmp_path, service)
+    context.user_text = "müziği duraklat"
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    def approve(name: str, arguments: dict[str, Any]) -> bool:
+        seen.append((name, arguments))
+        return True
+
+    await gate.dispatch(
+        call("media_control", action="play_pause", target="auto"),
+        context,
+        TurnState(tainted=True),
+        approve,
+    )
+    assert seen == [("media_control", {"action": "pause", "query": None, "target": "music"})]
+    assert service.calls == [("session", "pause", "music")]
+    records = [
+        json.loads(line)
+        for line in (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    dispatched = [r for r in records if r["event"] == "tool_dispatch"]
+    assert dispatched[-1]["arguments"] == {"action": "pause", "query": None, "target": "music"}
+
+
+async def test_media_control_execute_uses_only_validated_arguments(tmp_path: Path) -> None:
+    from artemis.tools.plugins.system import MediaControl
+
+    service = FakeService(SystemOutcome("ok", "Tamam."))
+    _, context = env(tmp_path, service)
+    context.user_text = "müziği duraklat"
+    result = await MediaControl().execute(
+        MediaArguments(action="play_pause", target="auto"), context
+    )
+    assert result.success is True
+    assert service.calls == [("session", "play_pause", "auto")]
+
+
+async def test_media_control_control_request_ignores_stale_user_text(tmp_path: Path) -> None:
+    service = FakeService(SystemOutcome("ok", "Tamam."))
+    gate, context = env(tmp_path, service)
+    context.user_text = "müziği duraklat"
+    context.control_request = True
+    await gate.dispatch(
+        call("media_control", action="next", target="auto"), context, TurnState(), never
+    )
+    assert service.calls == [("session", "next", "auto")]
+
+
+async def test_routine_media_control_step_is_not_rewritten_by_user_text(tmp_path: Path) -> None:
+    from artemis.config.settings import RoutinesConfig
+    from artemis.proactive.routines import Routine, RoutineStep, RoutineStore
+
+    service = FakeService(SystemOutcome("ok", "Spotify duraklatıldı."))
+    config = Settings(
+        workspace=tmp_path,
+        state_dir=tmp_path / "state",
+        audit_path=tmp_path / "audit.jsonl",
+        routines=RoutinesConfig(enabled=True),
+    )
+    context = ToolContext(tmp_path, config, AuditLog(config.audit_path))
+    context.services["system_control"] = service
+    context.user_text = "videoyu başlat rutinini çalıştır"
+    RoutineStore(config.state_dir / "routines.json").save(
+        [
+            Routine(
+                name="işe başla",
+                steps=[RoutineStep(tool="media_control", arguments={"action": "pause"})],
+            )
+        ]
+    )
+    gate = SafetyGate(discover_tools())
+    result = await gate.dispatch(
+        ToolCall(id="c", name="routine_run", arguments={"name": "işe başla"}),
+        context,
+        TurnState(),
+        never,
+    )
+    assert result.success is True
+    assert service.calls == [("session", "pause", "auto")]
+    assert context.in_routine is False
+
+
 @pytest.mark.parametrize(("action", "after", "message"), [
     ("pause", "Paused", "Spotify duraklatıldı."),
     ("play", "Playing", "Spotify devam ettirildi, şu an çalıyor."),

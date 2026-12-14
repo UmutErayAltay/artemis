@@ -19,6 +19,7 @@ from telegram_fake import (
     FAKE_TOKEN,
     Harness,
     build_harness,
+    everything_sent,
     method_bodies,
     sent_bodies,
 )
@@ -179,6 +180,49 @@ async def test_denied_start_never_touches_the_screen(make) -> None:
 
     assert backend.captures == 0 and backend.calls == []
     assert photos(harness) == []
+
+
+async def test_step_approval_withheld_when_cloud_screen_disabled(
+    make: Callable[..., Harness],
+) -> None:
+    harness = make(mode="accept", allow_cloud=False)
+    vision = ScriptedVision(
+        click(sensitive=True, reason="Ekrandaki gizli metin: KASA-9912"), DONE, YES
+    )
+    channel, _, backend, _ = build(harness, mode="accept", vision=vision)
+    harness.audit.on_record = channel.observe
+    harness.fake.queue_press("ok")
+    harness.fake.queue_press("ok")
+
+    await channel.handle_update(say("not defterini aç"))
+
+    asked = approval_requests(harness.fake)
+    assert len(asked) == 1 and "computer_use" in asked[0]["text"]
+    assert "KASA-9912" not in everything_sent(harness.fake)
+    assert backend.calls == []
+    withheld = [e for e in harness.audit_events() if e["event"] == "approval_withheld"]
+    assert [(e["tool"], e["reason"]) for e in withheld] == [
+        ("computer_action", "private_screen")
+    ]
+
+
+async def test_step_approval_allowed_when_cloud_screen_enabled(
+    make: Callable[..., Harness],
+) -> None:
+    harness = make(mode="accept", allow_cloud=True)
+    vision = ScriptedVision(click(sensitive=True, reason="Gönder düğmesi"), DONE, YES)
+    channel, _, backend, _ = build(harness, mode="accept", vision=vision)
+    harness.audit.on_record = channel.observe
+    harness.fake.queue_press("ok")
+    harness.fake.queue_press("ok")
+
+    await channel.handle_update(say("not defterini aç"))
+
+    asked = approval_requests(harness.fake)
+    assert len(asked) == 2
+    assert "computer_use" in asked[0]["text"] and "computer_action" in asked[1]["text"]
+    assert backend.calls
+    assert [e for e in harness.audit_events() if e["event"] == "approval_withheld"] == []
 
 
 def test_mode_is_reread_from_config_each_turn_and_fails_closed(make) -> None:

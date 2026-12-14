@@ -381,8 +381,8 @@ def finish_settings_restart(window: DesktopWindow, bridge_cls: type[Any]) -> Non
     window._restart_settings = False
     window._busy = False
     window._active_request = None
-    window._prompt_tainted = False
-    window._routine_suggest_tainted = False
+    # Kutu ve bildirim şeridi metinleri korunduğundan dış içerik bayrakları silinmez;
+    # `_prompt_tainted` yalnız kutu boşaldığında veya gönderildiğinde temizlenir.
     window._turn_steps.clear()
     window._reset_cards()
     window.chat.clear()

@@ -1204,6 +1204,7 @@ class AgentLoop:
         if tool is not None:
             try:
                 normalized = tool.args_model.model_validate(call.arguments)
+                normalized = tool.normalize_arguments(normalized, self.context)
                 normalized_call = call.model_copy(
                     update={"arguments": normalized.model_dump(mode="json")}
                 )

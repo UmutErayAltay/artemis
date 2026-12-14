@@ -133,6 +133,9 @@ class ToolContext:
     services: dict[str, Any] = field(default_factory=dict, repr=False)
     # Yalnız runner.dispatch_tool süresince True; paylaşılan servis sözlüğünde tutulmaz.
     control_request: bool = False
+    # Yalnız routine_run adım yürütmesi süresince True: sabit rutin argümanları kullanıcı
+    # metninden yeniden yorumlanmaz.
+    in_routine: bool = False
     # Yalnız SafetyGate.dispatch içinde, çağıran tur için kurulur (ADR 0058).
     gate_handle: GateHandle | None = field(default=None, repr=False)
 
@@ -159,6 +162,10 @@ class BaseTool(ABC):
     # Şeması çalışma anında bilinen araçlar (MCP köprüsü, ADR 0028) için modele gösterilen
     # JSON şeması; None ise pydantic modelinden üretilir.
     parameters_schema: ClassVar[dict[str, Any] | None] = None
+
+    def normalize_arguments(self, arguments: BaseModel, context: ToolContext) -> BaseModel:
+        """Onay, risk ve denetimden önce doğrulanmış argümanları son biçimine çevirir."""
+        return arguments
 
     def risk_for(self, arguments: BaseModel, context: ToolContext) -> Risk:
         """Doğrulanmış argümanlar için riski bildirir; onay kararını kapı verir."""

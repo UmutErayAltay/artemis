@@ -982,8 +982,8 @@ class DesktopWindow(QMainWindow):
     def _new_chat(self) -> None:
         # Ekran, işçi sıfırlamayı doğruladığında (context_reset olayı) temizlenir;
         # işçi reddederse görünen sohbet ile modelin bağlamı ayrışmaz.
+        # Kutu metni silinmediği için `_prompt_tainted` yalnız kutu boşaldığında temizlenir.
         if self.bridge.reset_conversation():
-            self._prompt_tainted = False
             self.new_chat_button.setEnabled(False)
 
     def _cancel_active(self) -> None:

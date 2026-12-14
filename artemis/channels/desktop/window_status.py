@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QMessageBox, QPushButton
 
 from artemis.channels.desktop.chat_widgets import _VOICE_LABELS
 from artemis.channels.desktop.settings_io import save_computer_mode
-from artemis.channels.desktop.window_layout import fit_topbar
+from artemis.channels.desktop.window_layout import auto_mode_tooltip, fit_topbar
 from artemis.channels.desktop.window_theme import STATUS_TONES, dot_style, refresh_tones
 from artemis.i18n import t
 
@@ -35,6 +35,20 @@ def toggle_auto_mode(window: DesktopWindow, checked: bool) -> None:
     """Üst çubuktaki düğme: kip anında değişir ve config'e yazılır."""
     mode = "auto" if checked else "accept"
     if checked and not window._demo and not window._confirm_auto_mode():
+        # Reddedilince disk ve çalışma zamanı da güvenli kipte (accept) sabitlenir;
+        # ekran "sor" gösterirken config'te `auto` kalmasın.
+        saved = True
+        try:
+            save_computer_mode(window._config_path, "accept")
+        except (OSError, ValueError):
+            saved = False
+        applied = window.bridge.set_computer_mode("accept")
+        if not saved or not applied:
+            msg = (
+                t("Kip kapatıldı ama kaydedilemedi") if applied
+                else t("Kip çalışma zamanına uygulanamadı")
+            )
+            window._set_status(msg, "error")
         window._sync_auto_controls(False)
         return
     shown = checked
@@ -103,11 +117,7 @@ def show_auto_state(window: DesktopWindow, on: bool) -> None:
     window.auto_button.setAccessibleDescription(
         t("Oto onay açık") if on else t("Oto onay kapalı")
     )
-    mode = t("otomatik") if on else t("her işlemde sor")
-    window.auto_button.setToolTip(t(
-        "Onay: {mode}. Oto onay açıkken bilgisayar kullanımı adımları sormadan çalışır; "
-        "Esc yine durdurur. Değişiklik hemen geçerli, Uygula gerekmez."
-    ).format(mode=mode))
+    window.auto_button.setToolTip(auto_mode_tooltip(on))
 
 
 def show_continuous(window: DesktopWindow, on: bool) -> None:

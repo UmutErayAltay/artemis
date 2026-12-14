@@ -315,6 +315,7 @@ PANEL_BINDINGS: tuple[PanelBinding, ...] = (
         "computer_auto",
         lambda box: "auto" if box.isChecked() else "accept",
         lambda box, value: box.setChecked(value == "auto"),
+        quiet=True,
     ),
     _combo(("computer_use", "observation"), "computer_observation", fallback_first=True),
 )

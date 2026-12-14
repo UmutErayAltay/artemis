@@ -331,7 +331,8 @@ def clear_chat_view(window: DesktopWindow) -> None:
     window._turn_steps.clear()
     window._reset_cards()
     window.chat.clear()
-    window._prompt_tainted = False
+    # Yazma kutusu temizlenmez; kutudaki tetikleyici önerisinin dış içerik bayrağı yalnız
+    # kutu boşaldığında veya gönderildiğinde sıfırlanır.
     if not window._busy:
         window._set_status(t("Hazır"), "ready")
     window._set_controls()

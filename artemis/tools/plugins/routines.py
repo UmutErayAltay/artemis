@@ -146,15 +146,22 @@ class RoutineRun(BaseTool):
             "routine_run_start", turn_id=context.turn_id, name=routine.name, steps=len(steps)
         )
         results: list[ToolResult] = []
-        for number, step in enumerate(steps, start=1):
-            call = ToolCall(
-                id=f"{context.turn_id}:routine:{number}", name=step.tool, arguments=step.arguments
-            )
-            results.append(await handle.dispatch(call))
-            # "sent" (ör. uygulama açma: komut gitti, açıldığı doğrulanmadı) rutini durdurmaz;
-            # yoksa "işe başla" ilk uygulamada biterdi. Hata ve ret durdurur.
-            if not (results[-1].success or results[-1].status == "sent"):
-                break
+        previous_in_routine = context.in_routine
+        context.in_routine = True
+        try:
+            for number, step in enumerate(steps, start=1):
+                call = ToolCall(
+                    id=f"{context.turn_id}:routine:{number}",
+                    name=step.tool,
+                    arguments=step.arguments,
+                )
+                results.append(await handle.dispatch(call))
+                # "sent" (ör. uygulama açma: komut gitti, açıldığı doğrulanmadı) rutini durdurmaz;
+                # yoksa "işe başla" ilk uygulamada biterdi. Hata ve ret durdurur.
+                if not (results[-1].success or results[-1].status == "sent"):
+                    break
+        finally:
+            context.in_routine = previous_in_routine
         done = sum(1 for item in results if item.success or item.status == "sent")
         unverified = sum(1 for item in results if item.status == "sent")
         complete = done == len(steps)

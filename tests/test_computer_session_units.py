@@ -345,6 +345,13 @@ def test_destructive_target_gate() -> None:
     assert "Odaktaki öğe bilinmiyor" in str(
         _run(s._destructive_target(Action(type="key", keys="enter"), None, "t"))
     )
+    # UIA öğe listesinde odaklı öğe yoksa ve odak adı okunamıyorsa enter/space kapalı başarısızdır.
+    s._elements = {1: _el(1, "Hesabı sil", focused=False)}
+    s._last_used_vision = False
+    for key in ("space", "enter"):
+        blocked = _run(s._destructive_target(Action(type="key", keys=key), None, "t"))
+        assert "Odaktaki öğe bilinmiyor" in str(blocked)
+        assert s._audit.events[-1][0] == "computer_focus_unreadable"
 
 
 # --- session_observe -----------------------------------------------------------------------

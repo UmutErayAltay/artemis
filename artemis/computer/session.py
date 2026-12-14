@@ -86,6 +86,7 @@ from artemis.computer.session_types import (
     _NAV_IDLE_GRACE_SECONDS,
     _NAV_SETTLE_MAX_SECONDS,
     _NAV_SETTLE_POLL_SECONDS,
+    _POINTER_ACTIONS,
     ComputerBackend,
     Reason,
     _Audit,
@@ -696,7 +697,22 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             # atlamanın kendisi auto_approved ile görünür.
             auto_approved = True
         elif sensitive:
-            approved = await self._ask_approval(action, point, window)
+            if self._clock() >= limit:
+                return self._result("timeout", "Oturum süresi doldu.")
+            if action.type != "wait":
+                # Onay, ekran görüntüsündeki/UIA anlık görüntüsündeki hedef pencereye bağlıdır:
+                # model düşünürken ön plan değiştiyse (ör. hwnd 7 -> hwnd 8) eski görüntü
+                # üzerinden onay istenmez ve başka pencereye girdi gönderilmez.
+                if (
+                    target_kind not in _POINTER_ACTIONS
+                    and layout is not None
+                    and target_id != layout.window[0]
+                ):
+                    return _Stale("Ön plandaki pencere değişti veya taşındı")
+                stale_before = await self._stale_reason(layout, check_window=True)
+                if stale_before:
+                    return stale_before
+            approved = await self._ask_approval(action, point, window, target_id)
             if not approved:
                 return self._result("rejected", "Hassas adım kullanıcı tarafından reddedildi.")
             # Onay, kullanıcının gördüğü pencereye verildi. Onay penceresi kapanınca odak bir süre
@@ -711,10 +727,13 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         if self._clock() >= limit:
             return self._result("timeout", "Oturum süresi doldu.")
         if action.type != "wait":
-            # Onay penceresi odağı kendisi değiştirir; onaylı adımda yakalama anındaki ön plan
-            # karşılaştırması atlanır. Bunun yerine hedef, onaylanan pencere kimliğine ve
-            # dikdörtgenine bağlıdır; monitör düzeni yine denetlenir.
-            stale = await self._stale_reason(layout, check_window=approved is not True)
+            # Onay penceresi odağı kendisi değiştirir; işaretçi eylemlerinde onay sonrası ön plan
+            # karşılaştırması atlanır, klavye eylemlerinde ise ön plan yine hedef hwnd ile aynı
+            # olmalıdır. Monitör düzeni ve pencere dikdörtgeni her iki durumda da denetlenir.
+            stale = await self._stale_reason(
+                layout,
+                check_window=approved is not True or target_kind not in _POINTER_ACTIONS,
+            )
             if stale:
                 return stale
         try:
@@ -770,7 +789,11 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         return window, target_id
 
     async def _ask_approval(
-        self, action: Action, point: tuple[int, int] | None, window: str | None
+        self,
+        action: Action,
+        point: tuple[int, int] | None,
+        window: str | None,
+        target_id: int | None = None,
     ) -> bool:
         """Hassas adımı kullanıcıya sorar; kullanıcı tam eylemi, konumu ve pencereyi görür."""
         return bool(
@@ -791,6 +814,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
                     # Model gerekçesi ekrandaki sırları yankılayabilir; onayda maskelenir.
                     "gerekce": mask_screen_secrets(action.reason),
                     "pencere": window,
+                    "hwnd": target_id,
                 },
             )
         )

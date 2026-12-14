@@ -44,7 +44,7 @@ from artemis.channels.telegram.media import (
 from artemis.channels.voice.core import MAX_DIRECT_AUDIO_BYTES, SpeechRecognizer, pcm_to_wav
 from artemis.channels.voice.factory import build_dictation_recognizer
 from artemis.config.settings import load_settings
-from artemis.config.work_profile import is_local_only_profile
+from artemis.config.work_profile import effective_settings_for_profile, is_local_only_profile
 from artemis.i18n import t
 from artemis.perception.screen import ScreenOutcome, read_image
 from artemis.safety.audit import AuditLog
@@ -274,9 +274,16 @@ class TelegramChannel:
         ):
             self._private_turns.add(turn_id)
 
-    def _private_reason(self, runtime: Runtime) -> str | None:
+    def _private_reason(self, runtime: Runtime, tool_name: str = "") -> str | None:
         if runtime.context.turn_id in self._private_turns:
             return "private_turn"
+        if tool_name == "computer_action":
+            # Bilgisayar kullanımı adım onayları (öğe adı, gerekçe, pencere) ekrandan türeyen
+            # metin taşır; araç henüz bitmediğinden privacy_decision olayı henüz yayınlanmamıştır.
+            # allow_cloud_screen kapalıysa adım onayı Telegram bulutuna gönderilmez (fail-closed).
+            settings = effective_settings_for_profile(runtime.context.settings)
+            if not settings.perception.allow_cloud_screen:
+                return "private_screen"
         history = runtime.runner.conversation.render()
         if any(message.private for message in history.messages):
             return "private_history"
@@ -397,7 +404,7 @@ class TelegramChannel:
             return False
 
     def _approve(self, runtime: Runtime, tool_name: str, arguments: dict[str, Any]) -> bool:
-        reason = self._private_reason(runtime)
+        reason = self._private_reason(runtime, tool_name)
         if reason is not None:
             # Argümanlar yazılmaz; yalnız araç adı ve neden denetlenir.
             self.audit.emit("approval_withheld", tool=tool_name, reason=reason)

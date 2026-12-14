@@ -492,6 +492,7 @@ async def test_sensitive_asks_with_details_and_rejection_stops() -> None:
                 "tuslar": None,
                 "gerekce": "Gönder düğmesi",
                 "pencere": "app.exe",
+                "hwnd": 7,
             },
         )
     ]
@@ -1738,3 +1739,77 @@ async def test_type_clear_stopped_after_backspace_reports_emptied_field() -> Non
     assert result.reason == "stopped" and "eski değer geri yüklenmedi" in result.summary
     partial = env.audit.named("computer_input_partial")
     assert len(partial) == 1 and partial[0]["cleared"] is True and partial[0]["sent"] == 0
+
+
+async def test_sensitive_type_aborts_before_approval_when_foreground_drifted_after_capture() -> (
+    None
+):
+    # G6: görüntü hwnd 7 iken alındı; model düşünürken odak hwnd 8'e geçti. Onay sorulmamalı
+    # ve hwnd 8'e yazılmamalıdır.
+    typing = act(type="type", text="gizli-metin", sensitive=True, reason="Alana yaz")
+    env = Env(typing, DONE, YES, backend=FakeBackend(foreground=BROWSER))
+    _drift_once(env, lambda b: setattr(b, "window", (8, b.window[1])))
+
+    result = await env.run()
+
+    assert result.reason == "done"
+    assert env.approvals == []
+    assert env.backend.calls == []
+    blocked = env.audit.named("computer_blocked")
+    assert len(blocked) == 1
+    assert "Ön plandaki pencere değişti" in blocked[0]["reason"]
+
+
+async def test_approved_sensitive_type_binds_hwnd_in_approval_and_blocks_switch() -> None:
+    # G6: onayda hedef hwnd 7 gösterilir; onay sonrasında ön plan aynı süreçte bile olsa
+    # hwnd 8'e geçerse girdi gönderilmez.
+    typing = act(type="type", text="gizli-metin", sensitive=True, reason="Alana yaz")
+    env = Env(typing, DONE, YES, backend=FakeBackend(foreground=BROWSER))
+    env.on_approve = lambda: setattr(env.backend, "window", (8, env.backend.window[1]))
+
+    await env.run()
+
+    assert len(env.approvals) == 1
+    assert env.approvals[0][1]["hwnd"] == 7
+    assert env.backend.calls == []
+    blocked = env.audit.named("computer_blocked")
+    assert len(blocked) == 1
+    assert "Onay verilen pencere değişti" in blocked[0]["reason"]
+
+
+async def test_approved_sensitive_type_stops_mid_typing_when_hwnd_changes() -> None:
+    # G6: onaylı yazımda her karakterden önce hedef hwnd 7 karşılaştırılır; 8'e geçince durur.
+    typing = act(type="type", text="ABCDEF", sensitive=True, reason="Alana yaz")
+    env = Env(typing, DONE, YES, backend=FakeBackend(foreground=BROWSER))
+
+    def after_char(_char: str, count: int) -> None:
+        if count == 2:
+            env.backend.window = (8, env.backend.window[1])
+
+    env.backend.on_char = after_char
+    result = await env.run()
+
+    assert env.approvals[0][1]["hwnd"] == 7
+    assert env.backend.calls == [("type", "AB")]
+    assert result.reason == "blocked"
+
+
+async def test_screen_mode_space_requires_approval_when_focus_unreadable() -> None:
+    # G7: odak okunamadığında space tuşu da enter gibi hassas sayılıp onaya düşer.
+    backend = FakeBackend()
+    backend.focus_name = None
+    env = Env(
+        act(type="key", keys="space", reason="Seç", sensitive=False),
+        DONE,
+        YES,
+        backend=backend,
+        approve_result=False,
+    )
+
+    result = await env.run("formu gönder")
+
+    assert result.reason == "rejected"
+    assert len(env.approvals) == 1
+    assert env.approvals[0][1]["tuslar"] == "space"
+    assert backend.calls == []
+    assert env.audit.named("computer_focus_unreadable") == [{"turn_id": "t1"}]

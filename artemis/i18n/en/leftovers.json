@@ -9,7 +9,6 @@
   "Hata": "Error",
   "Konuşuyor": "Speaking",
   "Onay bekleme": "Waiting for approval",
-  "Onaylı: bilgisayar kullanımı, pencere kontrolü ve ekran okuma her seferinde sorar. Otomatik: bu üçü onay sormadan çalışır (dış içerik okunmuş turda da); Esc durdurur. Diğer araçlar etkilenmez. Anında geçerli.": "With approval: computer use, window control, and screen reading ask every time. Automatic: all three run without asking for approval (even in turns where external content was read); Esc stops them. Other tools are unaffected. Takes effect immediately.",
   "Otomasyon": "Automation",
   "Petler": "Pets",
   "Projeler": "Projects",
