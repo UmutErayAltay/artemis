@@ -21,16 +21,16 @@
    Typography: System stack only (Segoe UI Variable / Segoe UI / system-ui).
 
    SCENE SCROLL WINDOWS (normalized p in [0, 1] over 400vh desktop / 450vh mobile travel)
-     1. Hero (calm, centre):          [0.00, 0.00 -> 0.035/0.04, 0.08] (8.0%, 32vh, push-in)
-     2. Reads screen (lead):          [0.095, 0.115 -> 0.19, 0.21]     (11.5%, 46vh)
-     3. An ordinary day (strip):      [0.225, 0.245 -> 0.315, 0.335]   (11.0%, 44vh, welcome.png dimmed)
-        Authored silence / approach:  [0.335 -> 0.375]                 (4.0%, 16vh, camera + cursor move)
-     4. THE PEAK "the stop" (split):  [0.375, 0.40 -> 0.56, 0.59]      (21.5%, 86vh, largest room)
-          - Camera freeze beat:       [0.415 -> 0.505]                 (9.0%, 36vh desktop / 40.5vh mobile)
-          - Approval pane forward:    [0.445 -> 0.565]                 (approval.png + live dialog)
-     5. It speaks (trail + wave):     [0.605, 0.625 -> 0.705, 0.725]   (12.0%, 48vh)
-     6. Runs on your machine (lead):  [0.74, 0.76 -> 0.835, 0.855]     (11.5%, 46vh, 1s counters)
-     7. Close (centre, holds):        [0.87, 0.895 -> 1.00, 1.00]      (13.0%, 52vh, constellation holds)
+     1. Hero (calm, centre):          [0.00, 0.00 -> 0.030, 0.060]    (6.0% copy + push-in to 0.072, recedes 0.072..0.105)
+     2. Computer use (lead):          [0.095, 0.115 -> 0.19, 0.21]    (11.5%, 46vh; Artemis bar + Quarterly Notes UIA)
+     3. Ordinary day / Chat+Pet:      [0.225, 0.245 -> 0.315, 0.335]  (11.0%, 44vh; real chat clip-path + pet-reply)
+        Authored silence / approach:  [0.335 -> 0.375]                (4.0%, 16vh, camera + cursor move)
+     4. THE PEAK "the stop" (split):  [0.375, 0.40 -> 0.56, 0.59]     (21.5%, 86vh, largest room)
+          - Camera freeze beat:       [0.415 -> 0.505]                (9.0%, 36vh desktop / 40.5vh mobile)
+          - Approval pane forward:    [0.445 -> 0.565]                (approval.png + live dialog)
+     5. It speaks (trail + wave):     [0.605, 0.625 -> 0.705, 0.725]  (12.0%, 48vh)
+     6. Runs on your machine (lead):  [0.74, 0.76 -> 0.835, 0.855]    (11.5%, 46vh, 1s counters)
+     7. Close (centre, holds):        [0.87, 0.895 -> 1.00, 1.00]     (13.0%, 52vh, constellation holds)
    ========================================================================== */
 
 :root {
@@ -426,7 +426,7 @@ html.is-world .waypoint-rail {
 }
 
 .display--hero {
-  font-size: clamp(2.125rem, min(3.8vw, 5.4vh), 3.625rem);
+  font-size: clamp(2rem, min(3.7vw, 5vh), 3.4rem);
   font-weight: 700;
   line-height: 1.04;
   letter-spacing: -0.036em;
@@ -448,10 +448,10 @@ html.is-world .waypoint-rail {
 }
 
 .hero-slogan {
-  margin: var(--sp-3) 0 0;
+  margin: 10px 0 0;
   max-width: 64ch;
-  font-size: clamp(0.96875rem, 1.25vw, 1.125rem);
-  line-height: 1.48;
+  font-size: clamp(0.9375rem, 1.2vw, 1.0625rem);
+  line-height: 1.45;
   color: var(--muted);
   text-wrap: pretty;
 }
@@ -474,7 +474,7 @@ html.is-world .waypoint-rail {
 }
 
 .hero-unsigned {
-  margin-top: 22px;
+  margin-top: 14px;
   font-size: 0.75rem;
   line-height: 1.5;
   color: var(--muted);
@@ -485,7 +485,7 @@ html.is-world .waypoint-rail {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
-  margin-top: var(--sp-5);
+  margin-top: var(--sp-4);
 }
 
 .scene-body--centre .action-row {
@@ -602,158 +602,291 @@ html.is-world .waypoint-rail {
   color: var(--accent);
 }
 
-.pane--projects {
-  position: relative;
+.pane--computer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.pane--projects img {
+.computer-bar-wrap {
   width: 100%;
-  filter: brightness(1.16) contrast(1.04);
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background-color: #111518;
+  box-shadow: var(--shadow-pane);
 }
 
-.uia-overlay {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.computer-bar-img {
+  width: 100%;
+  height: auto;
+}
+
+/* Fictional Windows 11 app window illustration ("Quarterly Notes") */
+.mock-win {
+  position: relative;
+  width: 100%;
+  background-color: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pane), inset 0 1px 0 var(--edge-light);
+  font-family: var(--font-text);
+  color: var(--text);
+  text-align: left;
+  user-select: none;
+}
+
+.mock-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: 9px 14px;
+  background-color: var(--soft);
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
+
+.mock-title-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mock-app-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.mock-title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.mock-saved {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--success);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--success);
+  opacity: 0;
+  transition: opacity 180ms var(--ease-out);
+}
+
+.mock-saved.is-visible {
+  opacity: 1;
+}
+
+.mock-caption-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.mock-menubar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 14px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.mock-body {
+  padding: 12px 14px;
+}
+
+.mock-editor {
+  min-height: clamp(128px, 18vh, 200px);
+  padding: 12px 14px;
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.mock-doc-head {
+  margin: 0 0 6px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.mock-doc-line {
+  margin: 0;
+  min-height: 1.55em;
+  color: var(--text);
+}
+
+.mock-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 1.05em;
+  margin-left: 1px;
+  vertical-align: -0.14em;
+  background-color: var(--accent);
+  opacity: 0;
+}
+
+.mock-caret.is-active {
+  opacity: 1;
+}
+
+.mock-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 14px 12px;
+}
+
+.mock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background-color: var(--soft);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+
+.mock-btn--save {
+  border-color: var(--control-border);
+}
+
+.mock-btn--save.is-pressed {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  transform: scale(0.96);
+}
+
+.mock-btn--close {
+  color: var(--muted);
 }
 
 .uia-focus-box {
   position: absolute;
-  left: 0.4%;
-  top: 21.5%;
-  width: 55.0%;
-  height: 78.0%;
-  border: 1px solid #5fd0c5;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--accent);
   border-radius: var(--r-sm);
   background: transparent;
   box-shadow: none;
-  transition: left 220ms var(--ease-out), top 220ms var(--ease-out),
-    width 220ms var(--ease-out), height 220ms var(--ease-out),
+  pointer-events: none;
+  opacity: 0;
+  z-index: 4;
+  transition: left 200ms var(--ease-out), top 200ms var(--ease-out),
+    width 200ms var(--ease-out), height 200ms var(--ease-out),
     opacity 180ms var(--ease-out);
 }
 
-/* ---------- Scene 3: An Ordinary Day (Conversation Strip) ---------- */
+.uia-focus-box.is-window {
+  border-radius: var(--r-lg);
+}
 
-.day-copy {
+.uia-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 5;
+  will-change: transform, opacity;
+}
+
+/* ---------- Scene 3: An Ordinary Day (Real Chat + Desktop Pet) ---------- */
+
+.pane--chat {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-stage {
+  position: relative;
   width: 100%;
 }
 
-.day-strip {
+.chat-frame {
+  position: relative;
   width: 100%;
-  max-width: 500px;
-  padding: var(--sp-5);
-  background-color: var(--surface);
-  border: 1px solid var(--border);
+  aspect-ratio: 1280 / 780;
+  border: 1px solid var(--control-border);
   border-radius: var(--r-lg);
+  overflow: hidden;
+  background-color: #111518;
   box-shadow: var(--shadow-pane), inset 0 1px 0 var(--edge-light);
 }
 
-.day-label {
-  margin: 0 0 var(--sp-3);
-  font-size: 0.75rem;
-  color: var(--muted);
+.chat-shot {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: clip-path 260ms var(--ease-out);
 }
 
-.day-user {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: var(--sp-3);
-  background-color: var(--soft);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-}
-
-.day-voice-dot {
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.day-user-text {
-  margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 550;
-  line-height: 1.4;
-  color: var(--text);
-}
-
-.day-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-top: var(--sp-3);
-}
-
-.day-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 4px 10px;
-  background-color: transparent;
-  border: 1px solid var(--accent);
-  border-radius: var(--r-sm);
-  font-family: var(--font-mono);
-  font-size: 0.78125rem;
-  line-height: 1.35;
-}
-
-.day-chip-name {
-  font-family: inherit;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.day-chip-tag {
-  font-family: var(--font-text);
-  font-size: 0.6875rem;
-  font-weight: 500;
-  color: var(--accent);
-}
-
-.day-reply {
-  list-style: none;
-  margin: var(--sp-4) 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-
-.day-bullet {
-  position: relative;
-  padding-left: 14px;
-  font-size: 0.875rem;
-  line-height: 1.5;
-  color: var(--text);
-}
-
-.day-bullet::before {
-  content: "";
+.chat-actions-veil {
   position: absolute;
-  left: 0;
-  top: 0.56em;
-  width: 5px;
-  height: 5px;
-  border-radius: var(--r-sm);
-  background-color: var(--accent);
+  left: 74.2%;
+  top: 18.8%;
+  right: 1.5%;
+  bottom: 3%;
+  background-color: #111518;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms var(--ease-out);
 }
 
-.day-beat {
-  margin: var(--sp-4) 0 0;
-  padding-top: var(--sp-3);
-  border-top: 1px solid var(--border);
+.chat-pet {
+  position: absolute;
+  right: 10px;
+  bottom: -18px;
+  width: clamp(270px, 53%, 390px);
+  z-index: 3;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.chat-pet-img {
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.48));
+}
+
+.chat-beat {
+  margin: 26px 0 0;
   font-size: 0.8125rem;
   line-height: 1.45;
   color: var(--muted);
+  text-align: left;
 }
 
-html.is-world:not(.is-motion-stopped) .day-step {
+html.is-world:not(.is-motion-stopped) .chat-beat {
   opacity: 0;
   transform: translate3d(0, 6px, 0);
   transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
 }
 
-html.is-world:not(.is-motion-stopped) .day-step.is-shown {
+html.is-world:not(.is-motion-stopped) .chat-beat.is-shown {
   opacity: 1;
   transform: translate3d(0, 0, 0);
 }
@@ -1211,8 +1344,23 @@ html:not(.has-js) .copy-btn {
 
 html:not(.is-world) .chrome-esc,
 html:not(.is-world) .pane--target,
-html:not(.is-world) .scene-scrim {
+html:not(.is-world) .scene-scrim,
+html:not(.is-world) .uia-focus-box,
+html:not(.is-world) .uia-cursor,
+html:not(.is-world) .chat-actions-veil,
+html:not(.is-world) .mock-caret {
   display: none;
+}
+
+html:not(.is-world) .mock-saved {
+  opacity: 1;
+}
+
+html:not(.is-world) .mock-btn--save {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
 }
 
 html:not(.is-world) .chrome {
@@ -1253,20 +1401,10 @@ html:not(.is-world) .scene-body--centre {
 }
 
 html:not(.is-world) .scene--screen,
+html:not(.is-world) .scene--day,
 html:not(.is-world) .scene--peak,
 html:not(.is-world) .scene--local {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-}
-
-html:not(.is-world) .scene-body--day {
-  display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
-  gap: var(--sp-8);
-  align-items: center;
-}
-
-html:not(.is-world) .scene-body--day .day-strip {
-  justify-self: end;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.12fr);
 }
 
 html:not(.is-world) .scene--peak .scene-body--split,
@@ -1306,6 +1444,15 @@ html:not(.is-world) .pane {
   box-shadow: var(--shadow-pane);
 }
 
+html:not(.is-world) .pane--computer,
+html:not(.is-world) .pane--chat {
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+  background-color: transparent;
+  box-shadow: none;
+}
+
 html:not(.is-world) .pipe-node {
   color: var(--text);
 }
@@ -1316,15 +1463,21 @@ html:not(.is-world) .pipe-tick {
 
 @media (max-width: 860px) {
   html:not(.is-world) .scene--screen,
+  html:not(.is-world) .scene--day,
   html:not(.is-world) .scene--peak,
-  html:not(.is-world) .scene--local,
-  html:not(.is-world) .scene-body--day {
+  html:not(.is-world) .scene--local {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  html:not(.is-world) .scene-body--day .day-strip {
-    justify-self: start;
-    max-width: 100%;
+  html:not(.is-world) .chat-pet {
+    position: static;
+    width: min(82%, 310px);
+    margin: 12px auto 0;
+  }
+
+  html:not(.is-world) .chat-beat {
+    margin-top: 10px;
+    text-align: center;
   }
 
   html:not(.is-world) .scene--peak .scene-body--split,
@@ -1392,8 +1545,8 @@ html.is-world .hero-ground-shadow {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: min(74vw, 1380px);
-  height: 220px;
+  width: min(68vw, 106vh, 1180px);
+  height: 150px;
   border-radius: 50%;
   background: radial-gradient(
     ellipse 50% 50% at 50% 50%,
@@ -1402,8 +1555,8 @@ html.is-world .hero-ground-shadow {
   );
   transform: translate3d(
       -50%,
-      calc(-50% + clamp(395px, 48vh, 465px) - 57.3vh + min(43.2vw, 816px)),
-      -180px
+      calc(-50% + 24.5vh + min(20.1vw, 31.1vh, 347px) + 12px),
+      -290px
     )
     rotateX(82deg);
   pointer-events: none;
@@ -1488,33 +1641,64 @@ html.is-world .world-camera .pane:not(.pane--approval) {
   filter: saturate(calc(1 - var(--peak-desat) * 0.65));
 }
 
+html.is-world .world-camera .pane--computer,
+html.is-world .world-camera .pane--chat {
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+  background-color: transparent;
+  box-shadow: none;
+}
+
 /* Desktop 3D monolith placement along the camera path (scaled by --vw-scale) */
 html.is-world .pane--panel {
-  width: min(71vw, 1340px);
+  width: min(66vw, 102vh, 1140px);
   --px: 0px;
-  --py: calc(clamp(395px, 48vh, 465px) - 57.3vh + min(21.6vw, 408px));
-  --pz: -160px;
+  --py: 24.5vh;
+  --pz: -280px;
   --ry: -2deg;
-  --rx: 6deg;
+  --rx: 4deg;
   border-color: var(--control-border);
   box-shadow: var(--shadow-hero-ground), inset 0 1px 0 var(--edge-light);
 }
 
-html.is-world .pane--projects {
+html.is-world .pane--computer {
   width: min(46vw, 740px);
-  --px: calc(1220px * var(--vw-scale, 1));
-  --py: 0px;
+  --px: calc(1210px * var(--vw-scale, 1));
+  --py: 24px;
   --pz: -140px;
+  --ry: -3deg;
+  --rx: 0.5deg;
+  opacity: 0;
+}
+
+html.is-world .pane--chat {
+  width: min(50vw, 96vh, 880px);
+  --px: calc(2020px * var(--vw-scale, 1));
+  --py: 20px;
+  --pz: -140px;
+  --ry: -2.5deg;
+  --rx: 0.5deg;
+  opacity: 0;
+}
+
+/* Distant dim constellation pane only (removed from Scene 2) */
+html.is-world .pane--projects {
+  width: min(44vw, 660px);
+  --px: calc(1200px * var(--vw-scale, 1));
+  --py: 0px;
+  --pz: -200px;
   --ry: -4deg;
   --rx: 0.5deg;
   border-color: var(--control-border);
+  opacity: 0;
 }
 
 html.is-world .pane--auto-warn {
   width: min(28vw, 380px);
-  --px: calc(1880px * var(--vw-scale, 1));
-  --py: -215px;
-  --pz: -520px;
+  --px: calc(2780px * var(--vw-scale, 1));
+  --py: -205px;
+  --pz: -500px;
   --ry: -6deg;
   --rx: 2deg;
   opacity: 0;
@@ -1522,12 +1706,13 @@ html.is-world .pane--auto-warn {
 
 html.is-world .pane--target {
   width: clamp(260px, 31vw, 410px);
-  --px: calc(1980px * var(--vw-scale, 1));
+  --px: calc(2860px * var(--vw-scale, 1));
   --py: 8px;
-  --pz: -250px;
+  --pz: -240px;
   --ry: -4deg;
   --rx: 0deg;
   border-color: var(--control-border);
+  opacity: 0;
 }
 
 .sim-target {
@@ -1562,10 +1747,10 @@ html.is-world .pane--target {
 }
 
 html.is-world .pane--approval {
-  width: clamp(260px, 34vw, 480px);
-  --px: calc(1980px * var(--vw-scale, 1));
+  width: clamp(280px, 33vw, 480px);
+  --px: calc(2860px * var(--vw-scale, 1));
   --py: 36px;
-  --pz: -240px;
+  --pz: -260px;
   --ry: -4deg;
   --rx: 0deg;
   border-color: var(--control-border);
@@ -1573,30 +1758,31 @@ html.is-world .pane--approval {
 }
 
 html.is-world .pane--settings {
-  width: min(44vw, 620px);
-  --px: calc(3060px * var(--vw-scale, 1));
-  --py: -175px;
-  --pz: -760px;
-  --ry: -10deg;
+  width: min(44vw, 680px);
+  --px: calc(3920px * var(--vw-scale, 1));
+  --py: -155px;
+  --pz: -520px;
+  --ry: -8deg;
   --rx: 2deg;
   opacity: 0;
 }
 
 html.is-world .pane--pet {
-  width: min(49vw, 900px);
-  --px: calc(3820px * var(--vw-scale, 1));
-  --py: -145px;
+  width: min(46vw, 760px);
+  --px: calc(4685px * var(--vw-scale, 1));
+  --py: -155px;
   --pz: -115px;
   --ry: -2deg;
   --rx: 0.5deg;
   border-color: var(--control-border);
+  opacity: 0;
 }
 
 html.is-world .pane--welcome {
-  width: min(46vw, 640px);
-  --px: calc(3860px * var(--vw-scale, 1));
-  --py: 125px;
-  --pz: -490px;
+  width: min(44vw, 640px);
+  --px: calc(4740px * var(--vw-scale, 1));
+  --py: 155px;
+  --pz: -460px;
   --ry: -6deg;
   --rx: 2deg;
   opacity: 0;
@@ -1607,13 +1793,13 @@ html.is-world .peak-reticle {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: clamp(260px, 33vw, 440px);
+  width: clamp(260px, 31vw, 410px);
   height: auto;
   z-index: 6;
   pointer-events: none;
   opacity: 0;
   color: var(--error);
-  transform: translate3d(calc(-50% + 285px * var(--vw-scale, 1)), -50%, 0);
+  transform: translate3d(calc(-50% + 261px * var(--vw-scale, 1)), -50%, 0);
 }
 
 .peak-svg {
@@ -1699,21 +1885,13 @@ html.is-world .scene-scrim--split {
   );
 }
 
-html.is-world .scene--screen .scene-scrim--lead {
-  background: linear-gradient(
-    to right,
-    var(--scrim-solid) 0%,
-    var(--scrim-mid) 34%,
-    var(--scrim-clear) 50%
-  );
-}
-
+html.is-world .scene--screen .scene-scrim--lead,
 html.is-world .scene-scrim--day {
   background: linear-gradient(
     to right,
     var(--scrim-solid) 0%,
-    var(--scrim-mid) 36%,
-    var(--scrim-clear) 58%
+    var(--scrim-mid) 34%,
+    var(--scrim-clear) 48%
   );
 }
 
@@ -1751,7 +1929,7 @@ html.is-world .scene-body--centre {
 
 html.is-world .scene--hero .scene-body--centre {
   justify-content: flex-start;
-  padding-top: clamp(3.25rem, 6.2vh, 5.25rem);
+  padding-top: clamp(3rem, 5.4vh, 4.5rem);
 }
 
 html.is-world .scene--close .scene-body--centre {
@@ -1764,23 +1942,9 @@ html.is-world .scene-body--split {
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
-  max-width: min(46vw, 560px);
-  padding-left: clamp(1.5rem, 4.5vw, 5rem);
-  padding-right: var(--sp-6);
-}
-
-html.is-world .scene-body--day {
-  display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
-  align-items: center;
-  gap: clamp(1.75rem, 4vw, 4rem);
-  max-width: 1240px;
-  margin: 0 auto;
-  padding-left: clamp(1.5rem, 4.5vw, 5rem);
-}
-
-html.is-world .scene-body--day .day-strip {
-  justify-self: end;
+  max-width: min(43vw, 530px);
+  padding-left: clamp(1.5rem, 3.8vw, 4.5rem);
+  padding-right: var(--sp-5);
 }
 
 html.is-world .scene-body--trail {
@@ -1891,19 +2055,21 @@ html.is-world .counter-sentinel {
     height: auto;
   }
 
-  html.is-world .pane--panel     { width: min(86vw, 350px); --py: -175px; --pz: -140px; --ry: 0deg; --rx: 3deg; }
-  html.is-world .pane--projects  { width: min(76vw, 300px); --py:  760px; --pz: -140px; --ry: 0deg; --rx: 2deg; }
-  html.is-world .pane--auto-warn { width: min(72vw, 290px); --py: 1580px; --pz: -380px; opacity: 0; }
-  html.is-world .pane--target    { width: min(82vw, 320px); --py: 1700px; --pz: -150px; }
-  html.is-world .pane--approval  { width: min(80vw, 300px); --py: 1700px; --pz: -120px; }
-  html.is-world .pane--settings  { width: min(84vw, 330px); --py: 2640px; --pz: -320px; opacity: 0; }
-  html.is-world .pane--pet       { width: min(87vw, 375px); --py: 3560px; --pz: -65px;  --ry: 0deg; --rx: 1deg; }
-  html.is-world .pane--welcome   { width: min(82vw, 320px); --py: 3685px; --pz: -310px; opacity: 0; }
+  html.is-world .world-camera .pane--panel     { width: min(82vw, 356px); --py: -145px; --pz: -120px; --ry: 0deg; --rx: 2.5deg; }
+  html.is-world .world-camera .pane--computer  { width: min(88vw, 356px); --py:  810px; --pz: -120px; --ry: 0deg; --rx: 1.5deg; }
+  html.is-world .world-camera .pane--chat      { width: calc(100vw - 36px); --py: 2005px; --pz: -40px; --ry: 0deg; --rx: 1deg; }
+  html.is-world .world-camera .pane--projects  { width: min(76vw, 300px); --py:  810px; --pz: -220px; opacity: 0; }
+  html.is-world .world-camera .pane--auto-warn { width: min(64vw, 250px); --py: 2675px; --pz: -380px; opacity: 0; }
+  html.is-world .world-camera .pane--target    { width: min(80vw, 310px); --py: 2745px; --pz: -150px; }
+  html.is-world .world-camera .pane--approval  { width: min(76vw, 300px); --py: 2752px; --pz: -120px; }
+  html.is-world .world-camera .pane--settings  { width: min(84vw, 330px); --py: 3685px; --pz: -260px; opacity: 0; }
+  html.is-world .world-camera .pane--pet       { width: min(86vw, 360px); --py: 4575px; --pz: -65px;  --ry: 0deg; --rx: 1deg; }
+  html.is-world .world-camera .pane--welcome   { width: min(82vw, 320px); --py: 4745px; --pz: -295px; opacity: 0; }
 
   html.is-world .peak-reticle {
-    top: calc(50% - 145px);
+    top: calc(50% - 140px);
     left: 50%;
-    width: min(80vw, 320px);
+    width: min(80vw, 310px);
     transform: translate3d(-50%, -50%, 0);
   }
 
@@ -1911,15 +2077,24 @@ html.is-world .counter-sentinel {
   html.is-world .scene-scrim--centre,
   html.is-world .scene-scrim--lead,
   html.is-world .scene--screen .scene-scrim--lead,
-  html.is-world .scene-scrim--day,
   html.is-world .scene-scrim--split,
   html.is-world .scene-scrim--trail {
     background: linear-gradient(
       to bottom,
       var(--scrim-clear) 0%,
-      var(--scrim-clear) 30%,
-      var(--scrim-mid) 46%,
-      var(--scrim-solid) 64%
+      var(--scrim-clear) 34%,
+      var(--scrim-mid) 50%,
+      var(--scrim-solid) 66%
+    );
+  }
+
+  /* Scene 3 mobile places copy ABOVE the chat pane & pet, so scrim protects top half */
+  html.is-world .scene-scrim--day {
+    background: linear-gradient(
+      to bottom,
+      var(--scrim-solid) 0%,
+      var(--scrim-mid) 26%,
+      var(--scrim-clear) 42%
     );
   }
 
@@ -1934,24 +2109,18 @@ html.is-world .counter-sentinel {
 
   html.is-world .scene-body,
   html.is-world .scene-body--lead,
-  html.is-world .scene-body--day,
   html.is-world .scene-body--split,
   html.is-world .scene-body--trail {
     max-width: 100%;
-    padding: 4rem 1.125rem clamp(1.25rem, 4svh, 2rem);
+    padding: 4rem 1.125rem clamp(1.25rem, 3.5svh, 1.875rem);
     justify-content: flex-end;
     align-items: flex-start;
     text-align: left;
   }
 
-  html.is-world .scene-body--day {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-  }
-
-  html.is-world .scene-body--day .day-strip {
-    justify-self: auto;
+  html.is-world .scene--day .scene-body--lead {
+    justify-content: flex-start;
+    padding-top: 4.75rem;
   }
 
   html.is-world .scene--hero .scene-body--centre {
@@ -1979,53 +2148,60 @@ html.is-world .counter-sentinel {
 
   .uia-card {
     margin-top: var(--sp-3);
-    padding: var(--sp-3);
+    padding: 10px 12px;
     max-width: 100%;
   }
 
-  .day-strip {
-    margin-top: var(--sp-3);
-    padding: var(--sp-3) 14px;
-    max-width: 100%;
+  .pane--computer {
+    gap: 6px;
   }
 
-  .day-label {
-    margin-bottom: var(--sp-2);
-    font-size: 0.72rem;
+  .mock-titlebar {
+    padding: 6px 10px;
   }
 
-  .day-user {
-    padding: var(--sp-2) var(--sp-3);
-    gap: var(--sp-2);
-  }
-
-  .day-user-text {
-    font-size: 0.875rem;
-  }
-
-  .day-chips {
-    margin-top: var(--sp-2);
-  }
-
-  .day-chip {
-    padding: 3px 8px;
-    font-size: 0.72rem;
-  }
-
-  .day-reply {
-    margin-top: var(--sp-3);
-    gap: 5px;
-  }
-
-  .day-bullet {
-    font-size: 0.8125rem;
-    line-height: 1.42;
-  }
-
-  .day-beat {
-    margin-top: var(--sp-3);
-    padding-top: var(--sp-2);
+  .mock-title {
     font-size: 0.75rem;
+  }
+
+  .mock-menubar {
+    padding: 4px 10px;
+    gap: 12px;
+    font-size: 0.6875rem;
+  }
+
+  .mock-body {
+    padding: 8px 10px;
+  }
+
+  .mock-editor {
+    min-height: 72px;
+    padding: 8px 10px;
+    font-size: 0.75rem;
+    line-height: 1.45;
+  }
+
+  .mock-footer {
+    padding: 0 10px 8px;
+  }
+
+  .mock-btn {
+    min-width: 58px;
+    height: 26px;
+    padding: 0 10px;
+    font-size: 0.75rem;
+  }
+
+  .chat-pet {
+    position: static;
+    width: min(82%, 300px);
+    margin: 12px auto 0;
+  }
+
+  .chat-beat {
+    margin-top: 10px;
+    font-size: 0.75rem;
+    text-align: center;
   }
 
   .approval-dialog {
@@ -2180,9 +2356,22 @@ html.is-world .counter-sentinel {
   transform: none !important;
 }
 
-:root.is-motion-stopped .day-step {
+:root.is-motion-stopped .chat-shot {
+  clip-path: none !important;
+}
+
+:root.is-motion-stopped .chat-actions-veil {
+  opacity: 0 !important;
+}
+
+:root.is-motion-stopped .chat-pet,
+:root.is-motion-stopped .chat-beat {
   opacity: 1 !important;
   transform: none !important;
+}
+
+:root.is-motion-stopped .mock-saved {
+  opacity: 1 !important;
 }
 
 :root.is-motion-stopped .world-camera .pane:not(.pane--approval) {
@@ -2209,7 +2398,11 @@ html.is-world .counter-sentinel {
   .waypoint-rail,
   .chrome-esc,
   .pane--target,
-  .scene-scrim {
+  .scene-scrim,
+  .uia-focus-box,
+  .uia-cursor,
+  .chat-actions-veil,
+  .mock-caret {
     display: none !important;
   }
 
@@ -2229,7 +2422,13 @@ html.is-world .counter-sentinel {
     transform: none !important;
   }
 
-  .day-step {
+  .chat-shot {
+    clip-path: none !important;
+  }
+
+  .chat-pet,
+  .chat-beat,
+  .mock-saved {
     opacity: 1 !important;
     transform: none !important;
   }
