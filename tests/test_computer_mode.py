@@ -327,7 +327,7 @@ def test_auto_mode_help_and_hint_follow_auto_mode_ok_tools(
     tip_on = auto_mode_tooltip(True, registry)
     tip_off = auto_mode_tooltip(False, registry)
 
-    assert len(help_text) <= 320
+    assert len(help_text) <= 260
     assert "Diğer araçlar etkilenmez" not in help_text
     assert "bu üçü" not in help_text
     for label in expected_labels:
