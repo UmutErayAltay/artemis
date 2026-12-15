@@ -967,3 +967,30 @@ def test_screen_check_skips_clarifying_answer_and_runs_once() -> None:
     assert not _screen_check(light, "Hangi videoya tıklamamı istersin?", ["open_application"])
     light.completion_checked = True
     assert not _screen_check(light, "Açtım.", ["open_application"])
+
+
+def test_screen_click_task_drops_web_search_and_media_check_fires() -> None:
+    from artemis.brain.light_mode import route_tools
+
+    names = route_tools("youtube'da rastgele bir video aç") or set()
+    assert "web_search" not in names and "computer_use" in names
+    assert "web_search" in (route_tools("google'da hava durumuna bak") or set())
+    text = "spotify'ı aç ve bir şarkı çal"
+    from artemis.brain.light_mode import LightState, completion_check_message, route_groups
+
+    light = LightState(groups=route_groups(text), names=None)
+    assert _screen_check(light, "Spotify açıldı.", ["open_application"], text)
+    assert light.check_kind == "media" and "media_control" in completion_check_message(light)
+
+
+def test_click_task_rejects_web_search_and_refuses_expansion() -> None:
+    from artemis.brain.light_mode import LightState, intercept, route_tools
+
+    text = "youtube'da rastgele bir video aç"
+    from artemis.brain.light_mode import route_groups
+
+    light = LightState(groups=route_groups(text), names=route_tools(text))
+    for name in ("web_search", "need_more_tools"):
+        result = intercept(light, ToolCall(id="x", name=name, arguments={}))
+        assert result is not None and "computer_use" in result[0].message
+    assert light.names is not None and not light.expanded

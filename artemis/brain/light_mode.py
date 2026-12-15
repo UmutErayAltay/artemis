@@ -222,6 +222,9 @@ def route_groups(text: str) -> list[str]:
     ]
     if not groups and _wants_destructive(text):
         return list(_DESTRUCTIVE_FALLBACK_GROUPS)
+    # Tıklama işinde web_search kaçış yolu oluyordu (2026-12-15 ölçüm); araç seti de daralır.
+    if "screen_computer" in groups and any(_SCREEN_ACTION_INTENT.search(v) for v in variants):
+        groups = [g for g in groups if g not in ("web", "system_media")]
     return groups
 
 
@@ -304,6 +307,12 @@ def narrowed_definitions(
     return [*kept, need_more_tools_definition()]
 
 
+SCREEN_ONLY_MESSAGE = (
+    "Bu iş ekranda yapılır: computer_use çağır ve hedefin tamamını tek çağrıda ver "
+    "(örn. \"youtube.com'a git ve rastgele bir videoya tıkla\"). Web araması gerekmez."
+)
+
+
 def intercept(light: LightState | None, call: ToolCall) -> tuple[ToolResult, str | None] | None:
     """Kapıya gitmemesi gereken çağrı için (sonuç, denetim olayı); normal çağrı için None.
 
@@ -311,6 +320,14 @@ def intercept(light: LightState | None, call: ToolCall) -> tuple[ToolResult, str
     gösterilmeyen aracın çağrısı ve yerleşik `need_more_tools` ele alınır."""
     if light is None:
         return None
+    click_task = (
+        "screen_computer" in light.groups
+        and "web" not in light.groups
+        and light.names is not None
+        and "computer_use" in light.names
+    )
+    if call.name == NEED_MORE_TOOLS and click_task:
+        return ToolResult(message=SCREEN_ONLY_MESSAGE), "light_mode_screen_only"
     if call.name == NEED_MORE_TOOLS:
         if light.names is None or light.expanded:
             return ToolResult(success=True, status="ok", message="Tüm araçlar zaten açık."), None
@@ -321,6 +338,8 @@ def intercept(light: LightState | None, call: ToolCall) -> tuple[ToolResult, str
         )
     if light.ambiguous_target and call.name in DESTRUCTIVE_TOOLS:
         return ToolResult(message=AMBIGUOUS_TARGET_MESSAGE), "light_mode_ambiguous_target"
+    if click_task and light.names is not None and call.name not in light.names:
+        return ToolResult(message=SCREEN_ONLY_MESSAGE), "light_mode_reject"
     if light.names is not None and call.name not in light.names:
         return (
             ToolResult(
@@ -760,8 +779,20 @@ _SCREEN_ACTION_INTENT = re.compile(
 )
 
 
+MEDIA_CHECK_MESSAGE = (
+    "Kullanıcı müzik/şarkı çalmanı istedi ama media_control çağrılmadı; uygulamayı açmak "
+    "çalmak demek değildir. media_control ile çal (şarkı adı verildiyse sorgu olarak ver). "
+    "Yapamıyorsan çalmadığını açıkça söyle."
+)
+_MEDIA_INTENT = re.compile(
+    r"(?<!\w)(?:çal(?:ar|sana|ıver|)(?!\w)|oynat\w*|play(?!\w))", re.IGNORECASE
+)
+
+
 def completion_check_message(light: LightState | None = None) -> str:
     """Bitirme denetimi mesajı (dosya ya da ekran işi); dil kipine göre seçilir."""
+    if light is not None and light.check_kind == "media":
+        return MEDIA_CHECK_MESSAGE
     if light is not None and light.check_kind == "screen":
         return (
             prompts_en.SCREEN_CHECK_MESSAGE
@@ -835,6 +866,14 @@ def needs_completion_check(
         and any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(user_text))
     ):
         light.check_kind = "screen"
+        return True
+    if (
+        "system_media" in light.groups
+        and "media_control" not in succeeded_tools
+        and not _is_clarification(answer)
+        and any(_MEDIA_INTENT.search(v) for v in _texts(user_text))
+    ):
+        light.check_kind = "media"
         return True
     if "files" not in light.groups or not any(
         _FILE_MUTATION_INTENT.search(v) for v in _texts(user_text)
