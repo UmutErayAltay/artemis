@@ -260,6 +260,8 @@ class LightState:
     hints: int = 0
     nudged: bool = False
     completion_checked: bool = False
+    # Bitirme denetiminin türü: "files" (dosya işi) ya da "screen" (tıklama, ekran işi).
+    check_kind: str = "files"
     # Hedefsiz silme isteği; geçmişte hedef geçiyorsa agent_loop kapatır.
     ambiguous_target: bool = False
 
@@ -746,10 +748,27 @@ def nudge_message() -> str:
     return prompts_en.NUDGE_MESSAGE if prompts_en.is_english() else NUDGE_MESSAGE
 
 
-def completion_check_message() -> str:
-    """Dosya işi bitirme denetimi mesajı; dil kipine göre seçilir."""
-    return (
-        prompts_en.COMPLETION_CHECK_MESSAGE
+SCREEN_CHECK_MESSAGE = (
+    "Kullanıcı ekranda tıklama/gezinme istedi ama computer_use çağrılmadı; pencereyi açmak ya da "
+    "odaklamak yetmez. Hedefin tamamını (ör. \"youtube.com'a git ve rastgele bir videoya "
+    "tıkla\") tek bir computer_use çağrısıyla ver. Yapamıyorsan işin yapılmadığını açıkça söyle; "
+    "yapılmış gibi anlatma."
+)
+# Ekranda tıklamayı gerektiren iş: yalnız "tıkla" fiili ya da rastgele bir videoya girme.
+_SCREEN_ACTION_INTENT = re.compile(
+    r"(?<!\w)(?:tıkla\w*|click\w*|rastgele (?:bir )?video\w*)", re.IGNORECASE
+)
+
+
+def completion_check_message(light: LightState | None = None) -> str:
+    """Bitirme denetimi mesajı (dosya ya da ekran işi); dil kipine göre seçilir."""
+    if light is not None and light.check_kind == "screen":
+        return (
+            prompts_en.SCREEN_CHECK_MESSAGE
+            if prompts_en.is_english()
+            else SCREEN_CHECK_MESSAGE
+        )
+    return (        prompts_en.COMPLETION_CHECK_MESSAGE
         if prompts_en.is_english()
         else COMPLETION_CHECK_MESSAGE
     )
@@ -797,7 +816,7 @@ def needs_completion_check(
     streamed: bool,
     has_steps_left: bool,
 ) -> bool:
-    """Dosya değiştirme işi yarıda kaldıysa bir kez bitirme denetimi ister."""
+    """Dosya ya da ekran işi yarıda kaldıysa bir kez bitirme denetimi ister."""
     if (
         light is None
         or light.completion_checked
@@ -806,8 +825,19 @@ def needs_completion_check(
         or denied
         or not has_steps_left
         or _CONSENT.search(answer)
-        or "files" not in light.groups
-        or not any(_FILE_MUTATION_INTENT.search(v) for v in _texts(user_text))
+    ):
+        return False
+    # Yerel model pencereyi açıp tıklamayı hiç yapmadan "yaptım" diyebiliyor (2026-12-14).
+    if (
+        "screen_computer" in light.groups
+        and "computer_use" not in succeeded_tools
+        and not _is_clarification(answer)
+        and any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(user_text))
+    ):
+        light.check_kind = "screen"
+        return True
+    if "files" not in light.groups or not any(
+        _FILE_MUTATION_INTENT.search(v) for v in _texts(user_text)
     ):
         return False
     if (

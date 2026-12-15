@@ -1127,10 +1127,10 @@ class AgentLoop:
             ):
                 turn.light.completion_checked = True
                 audit.emit("light_mode_completion_check", turn_id=state.turn_id)
-                turn.messages.append(
-                    Message(role="assistant", content=completion.content, private=turn.private_seen)
-                )
-                turn.messages.append(Message(role="user", content=completion_check_message()))
+                reply = Message(role="assistant", content=completion.content)
+                reply.private = turn.private_seen
+                check = Message(role="user", content=completion_check_message(turn.light))
+                turn.messages += [reply, check]
                 return None
             answer = (
                 completion.content if completion.content.strip() else "Model boş yanıt döndürdü."
