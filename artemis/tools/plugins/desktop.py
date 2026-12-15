@@ -42,8 +42,15 @@ def application_aliases(context: ToolContext) -> dict[str, str]:
         return {}
 
 
+_BROWSER_WORDS = frozenset({"browser", "web browser", "internet browser"})
+
+
 def application_match(context: ToolContext, name: str, *, fuzzy: bool) -> AppMatch:
     # Kurulu adlar boşluk/büyük harf farklarıyla söylenebilir; yol olarak yorumlanmaz.
+    # Yerel model "tarayıcı" yerine İngilizce "browser" diyebiliyor (2026-12-15 ölçüm).
+    if name.strip().casefold().replace("_", " ") in _BROWSER_WORDS:
+        known = context.settings.applications
+        name = next((n for n in ("tarayıcı", "browser") if n in known), name)
     return resolve_application(
         context.settings.applications, application_aliases(context), name, fuzzy=fuzzy
     )
