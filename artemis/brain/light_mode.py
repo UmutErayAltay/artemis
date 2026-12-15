@@ -232,6 +232,8 @@ def route_groups(text: str) -> list[str]:
         "system_media" in groups
         and any(_SEEK_INTENT.search(v) for v in variants)
         and not any(_RELATIVE_SEEK.search(v) for v in variants)
+        # Bileşik iş ("ara, aç, sonra sar") ekran olmadan yapılamaz.
+        and not any(_SEEK_NEEDS_SCREEN.search(v) for v in variants)
     ):
         groups = [g for g in groups if g != "screen_computer"]
     return groups
@@ -796,6 +798,9 @@ _SEEK_INTENT = re.compile(
     r"(?<!\w)(?:sar(?:ar|sana|ın)?(?!\w)|seek|skip to|jump to|"
     r"(?:dakika|saniye)(?:ya|ye|dan|den)\b|\d[:.]\d\d['’](?:y?[ae]|d[ae]n)(?!\w))",
     re.IGNORECASE,
+)
+_SEEK_NEEDS_SCREEN = re.compile(
+    r"(?<!\w)(?:ara|arat|aç|bul|tıkla|search|open|find|click)(?!\w)", re.IGNORECASE
 )
 _RELATIVE_SEEK = re.compile(r"(?<!\w)(?:ileri|geri|forward|back\w*|rewind)(?!\w)", re.IGNORECASE)
 
