@@ -222,9 +222,10 @@ def route_groups(text: str) -> list[str]:
     ]
     if not groups and _wants_destructive(text):
         return list(_DESTRUCTIVE_FALLBACK_GROUPS)
-    # Tıklama işinde web_search kaçış yolu oluyordu (2026-12-15 ölçüm); araç seti de daralır.
+    # Tıklama işinde web_search kaçış yolu oluyordu (2026-12-15 ölçüm); names_for_groups
+    # web_search/web_fetch'i çıkarır, open_url kalır (adres çubuğu otomatik tamamlaması).
     if "screen_computer" in groups and any(_SCREEN_ACTION_INTENT.search(v) for v in variants):
-        groups = [g for g in groups if g not in ("web", "system_media")]
+        groups = [g for g in groups if g != "system_media"]
     return groups
 
 
@@ -249,6 +250,8 @@ def names_for_groups(groups: list[str], text: str) -> set[str] | None:
     names |= ALWAYS_TOOLS
     if not _wants_destructive(text):
         names -= DESTRUCTIVE_TOOLS
+    if "screen_computer" in groups and any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(text)):
+        names -= {"web_search", "web_fetch"}
     return None if len(names) > MAX_NARROWED_TOOLS else names
 
 
@@ -309,7 +312,8 @@ def narrowed_definitions(
 
 SCREEN_ONLY_MESSAGE = (
     "Bu iş ekranda yapılır: computer_use çağır ve hedefin tamamını tek çağrıda ver "
-    "(örn. \"youtube.com'a git ve rastgele bir videoya tıkla\"). Web araması gerekmez."
+    "(örn. \"youtube.com'a git ve rastgele bir videoya tıkla\"). Web araması gerekmez; "
+    "siteyi açmak için open_url kullan, adres çubuğuna yazma."
 )
 
 
@@ -322,9 +326,9 @@ def intercept(light: LightState | None, call: ToolCall) -> tuple[ToolResult, str
         return None
     click_task = (
         "screen_computer" in light.groups
-        and "web" not in light.groups
         and light.names is not None
         and "computer_use" in light.names
+        and "web_search" not in light.names
     )
     if call.name == NEED_MORE_TOOLS and click_task:
         return ToolResult(message=SCREEN_ONLY_MESSAGE), "light_mode_screen_only"
@@ -392,7 +396,8 @@ _GROUP_NOTES = {
     ),
     "screen_computer": (
         "\nEkranı görüp tıklamayı gerektiren işte computer_use çağır; hedefin tamamını tek "
-        "çağrıda ver."
+        "çağrıda ver. Siteyi önce open_url ile aç (adres çubuğuna yazmak eski geçmişe "
+        "otomatik tamamlanır)."
     ),
     "notes_memory": (
         "\nKullanıcı kendisi hakkında kalıcı bilgi söylerse memory_remember ile kısaca kaydet."
