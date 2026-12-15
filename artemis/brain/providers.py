@@ -35,6 +35,7 @@ from artemis.brain.errors import (
 from artemis.brain.light_mode import LOCAL_MIN_OUTPUT_TOKENS, is_local_model
 from artemis.brain.local_model_installer import ensure_ollama_running, is_local_ollama_url
 from artemis.brain.models import Completion, Message, ToolCall, Usage
+from artemis.brain.ollama_options import apply_call_options
 from artemis.brain.streaming import TextStream
 from artemis.config.settings import ModelConfig, Settings
 from artemis.mcp.client import MCPError, validate_command_arguments
@@ -1006,11 +1007,10 @@ class OllamaProvider:
         }
         if tools:
             payload["tools"] = _tool_schemas(tools)
+        apply_call_options(payload)
         url = f"{str(self.settings.ollama_base_url).rstrip('/')}/api/chat"
-        if stream is None:
-            data = await _post(url, payload, {}, timeout=timeout)
-        else:
-            data = await self._streamed(url, payload, stream, timeout)
+        data = (await _post(url, payload, {}, timeout=timeout) if stream is None
+                else await self._streamed(url, payload, stream, timeout))
         if data.get("done") is not True:
             raise ProviderError("Yerel sağlayıcı tamamlanmış bir yanıt döndürmedi.")
         message = _object(data.get("message"))

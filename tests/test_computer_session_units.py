@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections import Counter
 from types import SimpleNamespace
 from typing import Any
 
@@ -94,6 +95,8 @@ class _Session(InputGuardMixin, VerifyMixin):
         self._step_has_image = False
         self._last_used_vision = False
         self._steps = 3
+        self._step_stats: Counter[str] = Counter()
+        self._totals: Counter[str] = Counter()
         self._os_issues: dict[tuple[Any, ...], str] = {}
         self._last_typed: tuple[str, int | None] | None = None
         self._episode_goal: EpisodeGoal | None = None
@@ -214,7 +217,8 @@ class _Provider:
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
-        return SimpleNamespace(content=reply)
+        usage = SimpleNamespace(input_tokens=0, output_tokens=0)
+        return SimpleNamespace(content=reply, usage=usage)
 
 
 def test_ask_retries_once_then_gives_up() -> None:

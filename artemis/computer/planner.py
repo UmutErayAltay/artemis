@@ -560,9 +560,10 @@ def build_executor_messages(
         Message(
             role="user",
             content=(
-                f"Hedef: {goal}{goal_part}\n"
-                f"Ekran sayısı: {len(screens)}. {listing}.{ctx_part}\n"
-                f"{memory_text}{obs_part}{elements_block}"
+                # #119: sabit kısım önde, her adımda değişen ekran verisi sonda (KV önbelleği).
+                f"Hedef: {goal}\n"
+                f"Ekran sayısı: {len(screens)}. {listing}.\n"
+                f"{memory_text}{goal_part}{ctx_part}{obs_part}{elements_block}"
             ),
         ),
         *(_image_messages(screens) if step_images else []),

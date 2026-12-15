@@ -8,13 +8,15 @@ doğrulamayı asla başarıya çevirmez.
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from artemis.brain.errors import ProviderError
 from artemis.brain.models import Message
+from artemis.brain.ollama_options import OLLAMA_CALL_OPTIONS
 from artemis.brain.providers import Provider
-from artemis.computer.actions import mask_screen_secrets, parse_verdict
+from artemis.computer.actions import Action, mask_screen_secrets, parse_action, parse_verdict
 from artemis.computer.navigation import (
     EpisodeGoal,
     build_verify_context,
@@ -35,6 +37,11 @@ if TYPE_CHECKING:
 # Doğrulama hiç çalışamadıysa kanıt bu önekle başlar; düzeltme turu (session.py) buna bakar.
 VERIFY_NOT_RUN = "Doğrulama çalışamadı"
 
+# #119: eylem JSON'u kısadır; model oturum boyunca bellekte sıcak kalır (yalnız Ollama okur).
+_ACTION_NUM_PREDICT = 512
+_KEEP_ALIVE = "10m"
+_ACTION_SCHEMA = Action.model_json_schema()
+
 
 class VerifyMixin(ObservationMixin):
     """`done` doğrulaması, OS kanıtı ve (yeniden denemeli) model çağrısı."""
@@ -48,6 +55,17 @@ class VerifyMixin(ObservationMixin):
     _initial_title: str | None
     _toggles_first: dict[str, str]
     _toggles_last: dict[str, str]
+    _clock: Callable[[], float]
+    # #119: süre/token sayaçları (yalnız sayı; ekran metni ya da sır taşımaz).
+    _step_stats: Counter[str]
+    _totals: Counter[str]
+
+    def _count(self, key: str, value: int) -> None:
+        self._step_stats[key] += value
+        self._totals[key] += value
+
+    def _count_ms(self, key: str, started: float) -> None:
+        self._count(key, round((self._clock() - started) * 1000))
 
     def _track_toggles(self, elements: list[UiElement]) -> None:
         """Onay kutularının oturumda ilk görülen ve son durumunu tutar (doğrulama kanıtı)."""
@@ -224,7 +242,21 @@ class VerifyMixin(ObservationMixin):
             timeout = min(self._provider_timeout, limit - self._clock())
             if timeout <= 0 or self._stop.is_set():
                 return None
-            completion = await target.complete(messages, [], timeout=timeout)
+            options: dict[str, Any] = {"keep_alive": _KEEP_ALIVE}
+            if parse is parse_action:
+                options["format"] = _ACTION_SCHEMA
+                # Düşünen model kısa tavanda boş/kesik dönebilir: ikinci deneme tam tavanla.
+                if not attempt:
+                    options["num_predict"] = _ACTION_NUM_PREDICT
+            token = OLLAMA_CALL_OPTIONS.set(options)
+            started = self._clock()
+            try:
+                completion = await target.complete(messages, [], timeout=timeout)
+            finally:
+                OLLAMA_CALL_OPTIONS.reset(token)
+                self._count_ms("model_ms", started)
+            self._count("prompt_tokens", completion.usage.input_tokens)
+            self._count("output_tokens", completion.usage.output_tokens)
             try:
                 return parse(completion.content)
             except ValueError as error:

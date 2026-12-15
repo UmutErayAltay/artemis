@@ -15,6 +15,7 @@ import pytest
 import artemis.brain.providers as providers_mod
 from artemis.brain.errors import BudgetExceeded, ProviderError, RetryableProviderError
 from artemis.brain.models import Completion, Message, ToolCall
+from artemis.brain.ollama_options import OLLAMA_CALL_OPTIONS
 from artemis.brain.providers import (
     AnthropicProvider,
     OllamaProvider,
@@ -833,3 +834,23 @@ async def test_local_model_output_cap_floor(
     await cls(settings, model).complete([Message(role="user", content="x")], [], timeout=2)
     body = http_server.requests[0][1]
     assert (body["options"]["num_predict"] if kind == "ollama" else body["max_tokens"]) == expected
+
+
+async def test_ollama_call_options_apply_only_while_set(
+    http_server: HTTPState, tmp_path: Path
+) -> None:
+    http_server.body = response_for("ollama")
+    provider = provider_for("ollama", http_server, tmp_path)
+    token = OLLAMA_CALL_OPTIONS.set(
+        {"format": {"type": "object"}, "num_predict": 512, "keep_alive": "10m"}
+    )
+    try:
+        await provider.complete([], [], timeout=2)
+    finally:
+        OLLAMA_CALL_OPTIONS.reset(token)
+    await provider.complete([], [], timeout=2)
+    first, second = (request[1] for request in http_server.requests)
+    assert (first["format"], first["keep_alive"]) == ({"type": "object"}, "10m")
+    assert first["options"]["num_predict"] == 512
+    assert "format" not in second and "keep_alive" not in second
+    assert second["options"]["num_predict"] > 512
