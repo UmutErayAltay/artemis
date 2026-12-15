@@ -485,13 +485,3 @@ def test_app_version_bump_with_unchanged_ema_addon_version_stays_ok(
     synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=addon)
     assert synth._resolve_sidecar_cmd() == (str(addon / EXE),)
 
-
-
-def test_exe_stays_verified_after_kill_when_tree_unchanged(tmp_path: Path, pinned: bytes) -> None:
-    """SE4: dosya değişmediyse kesme sonrası ağaç yeniden özetlenmez."""
-    addon = tmp_path / "ema"
-    ema_addon.install_ema_addon(addon, url_fetcher=_fetcher(pinned))
-    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=addon)
-    synth._resolve_sidecar_cmd()
-    asyncio.run(synth._kill_sidecar())
-    assert synth._exe_verified

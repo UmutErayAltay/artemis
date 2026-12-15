@@ -132,7 +132,7 @@ Ollama kuruluysa ve henüz çalışmıyorsa Artemis yerel `ollama serve` örneğ
 ## Doğrulama
 
 ```powershell
-# pytest toplama için test/eval eklerini kurun (veya CI asgari: .[dev,desktop] + numpy==2.5.3 onnxruntime==1.31.0 livekit==1.1.20 pyarrow==25.0.1)
+# pytest toplama için test/eval eklerini kurun (veya CI asgari: .[dev,desktop] + numpy==2.5.3 onnxruntime==1.31.0 livekit==1.1.20 pyarrow==25.0.1 webrtcvad-wheels==2.0.14.post1 faster-whisper==1.2.1)
 .\.venv\Scripts\python.exe -m pip install -e ".[dev,desktop,voice,eval]"
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m ruff check artemis tests bench

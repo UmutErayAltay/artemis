@@ -74,19 +74,6 @@ async def _read_exactly_or_cancel(
     return read_task.result()
 
 
-def _tree_stamp(root: Path) -> tuple[tuple[str, int, int], ...]:
-    """Ağaçtaki dosyaların (yol, mtime_ns, boyut) damgası; yalnız stat, içerik okunmaz."""
-    items: list[tuple[str, int, int]] = []
-    try:
-        for path in root.rglob("*"):
-            if path.is_file():
-                st = path.stat()
-                items.append((str(path), st.st_mtime_ns, st.st_size))
-    except OSError:
-        return ()
-    return tuple(sorted(items))
-
-
 class EmaSynthesizer:
     """EMA Lightning ile yerel Türkçe PCM blokları üretir (süreç içi veya yan süreç)."""
 
@@ -105,7 +92,6 @@ class EmaSynthesizer:
         )
         self._addon_dir = addon_dir
         self._exe_verified = False
-        self._verified_stamp: tuple[tuple[str, int, int], ...] = ()
         self._proc: asyncio.subprocess.Process | None = None
         self._stderr_task: asyncio.Task[None] | None = None
         self._stderr_tail: collections.deque[str] = collections.deque(maxlen=5)
@@ -128,7 +114,6 @@ class EmaSynthesizer:
                 # K9-5/K10-1: kurulumdan sonra exe veya _internal ağacı değişti mi.
                 # Her (yeniden) başlatmada tekrarlanır: _kill_sidecar bayrağı sıfırlar.
                 # Doğrulama başarısızsa sürüm işaretçisine bakılmaksızın exe asla çalışmaz.
-                stamp = _tree_stamp(exe.parent)
                 try:
                     ema_pin.verify_ema_executable(exe)
                     ema_pin.verify_ema_tree(exe.parent)
@@ -137,7 +122,6 @@ class EmaSynthesizer:
                         raise RuntimeError(EMA_OUTDATED_MSG) from error
                     raise
                 self._exe_verified = True
-                self._verified_stamp = stamp
             return (str(exe),)
         raise RuntimeError(EMA_NOT_INSTALLED_MSG)
 
@@ -295,11 +279,7 @@ class EmaSynthesizer:
 
     async def _kill_sidecar(self) -> None:
         proc, self._proc = self._proc, None
-        # ~680 MB ağaç her kesmede yeniden özetlenmesin: yalnız dosya değiştiyse sıfırla (SE4).
-        if self._exe_verified:
-            exe = ema_sidecar_executable(self._addon_dir)
-            if _tree_stamp(exe.parent) != self._verified_stamp:
-                self._exe_verified = False
+        self._exe_verified = False
         stderr_task, self._stderr_task = self._stderr_task, None
         if proc is not None:
             if proc.stdin is not None:

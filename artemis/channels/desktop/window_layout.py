@@ -35,6 +35,7 @@ from artemis.channels.desktop.page_kit import make_page_header
 from artemis.channels.desktop.profile_bar import build_profile_button
 from artemis.channels.desktop.widgets import HelpTip, PetFace
 from artemis.i18n import t
+from artemis.tools.base import BaseTool
 from artemis.tools.registry import ToolRegistry, discover_tools
 
 if TYPE_CHECKING:
@@ -49,7 +50,11 @@ def auto_mode_tool_labels(registry: ToolRegistry | None = None) -> list[str]:
     labels: list[str] = []
     for definition in sorted(active.definitions(), key=lambda item: item.name):
         tool = active.get(definition.name)
-        if tool is None or not getattr(tool, "auto_mode_ok", False):
+        if tool is None:
+            continue
+        # Koşullu atlayanlar (open_application, power) auto_mode_allowed'ı ezer; onlar da sayılır.
+        conditional = type(tool).auto_mode_allowed is not BaseTool.auto_mode_allowed
+        if not (getattr(tool, "auto_mode_ok", False) or conditional):
             continue
         labels.append(t(tool.label) if tool.label else tool.name)
     return labels

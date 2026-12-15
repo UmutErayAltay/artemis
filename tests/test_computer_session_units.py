@@ -422,3 +422,18 @@ def test_recapture_hybrid_rereads_elements_only_when_window_changed() -> None:
     assert kept is old
     _, fresh = _run(s._recapture_hybrid(old, (9, (0, 0, 1, 1)), 10.0))
     assert fresh[0].name == "Y1"
+
+
+def test_signature_hwnd_reads_window_id_for_every_action_type() -> None:
+    """hwnd her imza türünde doğru sıradan okunur (click_element'te öğe kimliği değil)."""
+    from artemis.computer.session_types import _signature, _signature_hwnd
+
+    tag = ("button", 123)
+    assert _signature_hwnd(_signature(_Action(type="click", x=40, y=40, reason="r"), hwnd=7)) == 7
+    assert _signature_hwnd(_signature(_Action(type="hover", x=40, y=40, reason="r"), hwnd=7)) == 7
+    element = _signature(
+        _Action(type="click_element", element=1, reason="r"), (80, 80), hwnd=7, element_tag=tag
+    )
+    assert element is not None and _signature_hwnd(element) == 7
+    assert _signature_hwnd(_signature(_Action(type="type", text="a", reason="r"), hwnd=7)) == 7
+    assert _signature_hwnd(_signature(_Action(type="key", keys="enter", reason="r"), hwnd=7)) == 7
