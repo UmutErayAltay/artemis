@@ -12,7 +12,7 @@ from urllib.parse import quote
 import pytest
 from pydantic import ValidationError
 
-from artemis.brain.light_mode import route_groups
+from artemis.brain.light_mode import route_groups, route_tools
 from artemis.brain.models import ToolCall
 from artemis.config.settings import Settings
 from artemis.safety.audit import AuditLog
@@ -307,14 +307,18 @@ async def test_media_control_approval_shows_normalized_action_and_target(tmp_pat
         TurnState(tainted=True),
         approve,
     )
-    assert seen == [("media_control", {"action": "pause", "query": None, "target": "music"})]
+    assert seen == [
+        ("media_control", {"action": "pause", "query": None, "target": "music", "position": None})
+    ]
     assert service.calls == [("session", "pause", "music")]
     records = [
         json.loads(line)
         for line in (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     dispatched = [r for r in records if r["event"] == "tool_dispatch"]
-    assert dispatched[-1]["arguments"] == {"action": "pause", "query": None, "target": "music"}
+    assert dispatched[-1]["arguments"] == {
+        "action": "pause", "query": None, "target": "music", "position": None
+    }
 
 
 async def test_media_control_execute_uses_only_validated_arguments(tmp_path: Path) -> None:
@@ -485,3 +489,74 @@ def test_media_session_rejects_bad_input_and_non_windows() -> None:
     assert runner.calls == []
     off = SystemControl(platform="linux", runner=runner).media_session("next", "auto")
     assert off.status == "unavailable" and runner.calls == []
+
+
+@pytest.mark.parametrize(("after", "status"), [(True, "ok"), (False, "sent")])
+def test_media_seek_is_ok_only_when_position_verified(after: bool, status: str) -> None:
+    runner = FakeRunner(0, _payload(changed=after))
+    outcome = SystemControl(platform="win32", runner=runner).media_session("seek", "video", 210)
+    assert outcome.status == status and "3:30" in outcome.message
+    assert runner.calls[0][1]["ARTEMIS_MEDIA_SEEK"] == "210"
+
+
+@pytest.mark.parametrize(
+    ("code", "status"), [(7, "unavailable"), (8, "error"), (4, "error"), (5, "error")]
+)
+def test_media_seek_failures_are_honest_and_never_send_a_key(code: int, status: str) -> None:
+    sent: list[int] = []
+    control = SystemControl(platform="win32", runner=FakeRunner(code), key_sender=sent.append)
+    assert control.media_session("seek", "auto", 210).status == status
+    assert sent == []
+
+
+def test_media_seek_needs_a_position() -> None:
+    runner = FakeRunner(0, _payload())
+    with pytest.raises(ValueError):
+        SystemControl(platform="win32", runner=runner).media_session("seek", "auto")
+    assert runner.calls == []
+
+
+def test_media_seek_arguments_are_parsed_and_canonical() -> None:
+    assert MediaArguments(action="seek", position="üç buçuk dakika").position == "3:30"
+    assert MediaArguments(action="seek", position="3.30'dan 5.10'a kadar").position == "3:30-5:10"
+    for bad in (None, "3", "10 saniye ileri"):
+        with pytest.raises(ValidationError):
+            MediaArguments(action="seek", position=bad)
+    with pytest.raises(ValidationError):
+        MediaArguments(action="pause", position="3:30")
+
+
+async def test_media_seek_range_seeks_to_start_and_says_end_is_unsupported(
+    tmp_path: Path,
+) -> None:
+    class Service(FakeService):
+        def media_session(self, action: str, target: str, seek: int = -1) -> SystemOutcome:
+            self.calls.append((action, target, seek))
+            return self.outcome
+
+    service = Service(SystemOutcome("ok", "Brave 3:30 konumuna sarıldı."))
+    gate, context = env(tmp_path, service)
+    context.user_text = "müziği duraklat"  # seek cümleden yeniden yorumlanmaz
+    result = await gate.dispatch(
+        call("media_control", action="seek", position="3.30'dan 5.10'a"),
+        context,
+        TurnState(),
+        never,
+    )
+    assert service.calls == [("seek", "auto", 210)]
+    assert "desteklenmiyor" in result.message and "5:10" in result.message
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["videoyu 3. dakikaya sar", "videoyu 3.30'a sar", "youtube videosunda 3:30'dan oynat",
+     "seek the video to 3:30"],
+)
+def test_seek_requests_route_to_media_not_computer_use(text: str) -> None:
+    names = route_tools(text)
+    assert names is not None
+    assert "media_control" in names and "computer_use" not in names
+
+
+def test_relative_seek_keeps_the_screen_path() -> None:
+    assert "screen_computer" in route_groups("videoyu 10 saniye ileri sar")
