@@ -91,7 +91,7 @@ def auto_mode_box(window: DesktopWindow) -> tuple[QMessageBox, QPushButton]:
     box.setWindowTitle(t("Otomatik onayı aç?"))
     box.setText(t(
         "Otomatik onayda Artemis ekranı okur, tıklar ve yazar; hassas adımları da "
-        "sana sormadan yapar. Esc her an durdurur."
+        "sana sormadan yapar. Esc'e iki kez basmak her an durdurur."
     ))
     box.setInformativeText(t(
         "Yanlış anlaşılan bir komut ya da ekrandaki zararlı bir metin, istemediğin bir "

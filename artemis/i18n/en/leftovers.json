@@ -25,5 +25,6 @@
   "Zıplama": "Jumping",
   "Çalışma": "Working",
   "İnceleme": "Inspecting",
-  "Başka bir işlem sürüyor; kaydedilmedi. Bitince değeri yeniden yaz.": "Another operation is running; not saved. Enter the value again when it finishes."
+  "Başka bir işlem sürüyor; kaydedilmedi. Bitince değeri yeniden yaz.": "Another operation is running; not saved. Enter the value again when it finishes.",
+  "Durdurmak için Esc'e bir kez daha basın": "Press Esc once more to stop"
 }

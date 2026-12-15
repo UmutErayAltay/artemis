@@ -69,7 +69,7 @@ class ComputerUse(BaseTool):
         "Ekranı görüp fareyle ve klavyeyle verilen hedefi yapar (yalnız masaüstü uygulaması). "
         "Ön planda Artemis varken başka bir uygulamayla (ör. tarayıcı, oynatıcı) etkileşecekse "
         "önce window_list ve window_control ile hedef pencereyi öne getir. "
-        "Hassas adımlar ayrıca sorulur, Esc durdurur."
+        "Hassas adımlar ayrıca sorulur, Esc'e iki kez basmak durdurur."
     )
     args_model = ComputerUseArguments
     risk = Risk.CONFIRM_REQUIRED

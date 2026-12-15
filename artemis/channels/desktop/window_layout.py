@@ -65,7 +65,8 @@ def auto_mode_help_text(registry: ToolRegistry | None = None) -> str:
     labels = auto_mode_tool_labels(registry)
     tools = ", ".join(labels) if labels else "—"
     return t(
-        "Onaylı: her adım sorulur. Otomatik: {tools} onay sormadan çalışır; Esc durdurur."
+        "Onaylı: her adım sorulur. Otomatik: {tools} onay sormadan çalışır; "
+        "Esc'e iki kez basmak durdurur."
     ).format(tools=tools)
 
 
@@ -76,7 +77,7 @@ def auto_mode_tooltip(on: bool, registry: ToolRegistry | None = None) -> str:
     tools = ", ".join(labels) if labels else "—"
     return t(
         "Onay: {mode}. Oto onayda sormadan çalışan araçlar: {tools}. "
-        "Esc durdurur. Anında geçerli."
+        "Esc'e iki kez basmak durdurur. Anında geçerli."
     ).format(mode=mode, tools=tools)
 
 _HELP_NEW_CHAT = (

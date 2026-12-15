@@ -29,7 +29,7 @@
   "Otomasyon": "Automation",
   "Otomatik onay uygulanamadı": "Could not apply auto-approve",
   "Otomatik onayı aç?": "Enable auto-approve?",
-  "Otomatik onayda Artemis ekranı okur, tıklar ve yazar; hassas adımları da sana sormadan yapar. Esc her an durdurur.": "With auto-approve on, Artemis reads the screen, clicks, and types, performing sensitive steps without asking. Esc stops it at any time.",
+  "Otomatik onayda Artemis ekranı okur, tıklar ve yazar; hassas adımları da sana sormadan yapar. Esc'e iki kez basmak her an durdurur.": "With auto-approve on, Artemis reads the screen, clicks, and types, performing sensitive steps without asking. Pressing Esc twice stops it at any time.",
   "Paneli aç": "Open panel",
   "Peti göster/gizle": "Show/hide pet",
   "Petler": "Pets",
