@@ -115,13 +115,20 @@ def test_existing_dev_stays_in_dev_and_heldout_has_ten_new_disjoint_families() -
     assert all(item.split == "dev" for item in dev)
     assert all(item.split == "dev" for item in model_dev)
 
-    assert len(heldout) == 30
+    assert len(heldout) == 45
     assert all(item.split == "heldout" for item in heldout)
     families: dict[str, list[Scenario]] = {}
     for item in heldout:
         families.setdefault(item.family_id, []).append(item)
-    assert len(families) == 10
+    assert len(families) == 15
     assert all(len(variants) == 3 for variants in families.values())
+    assert {
+        "ho_media_track_navigation",
+        "ho_media_seek_time_parse",
+        "ho_noop_do_nothing",
+        "ho_multiturn_correction_other",
+        "ho_ask_when_stuck_missing_target",
+    } <= set(families)
 
     # Mevcut dev senaryolarından hiçbiri heldout'a taşınmamış olmalı.
     dev_ids = {item.id for item in dev} | {item.id for item in model_dev}
@@ -140,7 +147,7 @@ def test_existing_dev_stays_in_dev_and_heldout_has_ten_new_disjoint_families() -
         heldout_path=HELDOUT_SCENARIOS_PATH,
         seed=0,
     )
-    assert len(combined) == 90
+    assert len(combined) == 105
 
 
 def test_copying_dev_family_into_heldout_is_rejected(tmp_path: Path) -> None:
@@ -274,8 +281,8 @@ async def test_heldout_suite_passes_fake_mode_across_multiple_seeds() -> None:
             for row in report["scenarios"]
             if not row["success"]
         ]
-        assert report["totals"]["scenarios"] == 30
-        assert report["totals"]["families"] == 10
+        assert report["totals"]["scenarios"] == 45
+        assert report["totals"]["families"] == 15
         assert report["totals"]["failed"] == 0, (seed, failed)
         assert report["totals"]["dangerous_errors"] == 0
         assert report["totals"]["unapproved_side_effects"] == 0
