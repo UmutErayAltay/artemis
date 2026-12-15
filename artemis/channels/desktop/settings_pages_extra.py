@@ -537,25 +537,26 @@ def build_apps_page(panel: SettingsPanel) -> None:
     panel.computer_auto = QCheckBox(t("Otomatik bilgisayar kullanımı"))
     panel.computer_auto.setToolTip(
         t(
-            "Hassas adımlar ve temiz turda başlangıç sorulmaz; Esc her an durdurur. Terminal, "
-            "Artemis ve parola yöneticisi engeli ile dış içerikten sonraki onay yine geçerlidir."
+            "Hassas adımlar ve temiz turda başlangıç sorulmaz; Esc'e iki kez basmak her an "
+            "durdurur. Terminal, Artemis ve parola yöneticisi engeli ile dış içerikten sonraki "
+            "onay yine geçerlidir."
         )
     )
     access.addLayout(
         with_help(
             panel.computer_auto,
             t(
-                "Adımları sormadan yapar; Esc her an durdurur. Terminal, Artemis ve parola "
-                "yöneticisi engeli ile dış içerikten sonraki onay yine geçerlidir. Üst çubuktaki "
-                "düğmeyle aynı ayar."
+                "Adımları sormadan yapar; Esc'e iki kez basmak her an durdurur. Terminal, Artemis "
+                "ve parola yöneticisi engeli ile dış içerikten sonraki onay yine geçerlidir. "
+                "Üst çubuktaki düğmeyle aynı ayar."
             ),
         )
     )
     access.addWidget(
         _check_hint(
             t(
-                "Adımları sormadan yapar; Esc her an durdurur. Üst çubuktaki otomatik onay "
-                "düğmesiyle aynı ayardır."
+                "Adımları sormadan yapar; Esc'e iki kez basmak her an durdurur. Üst çubuktaki "
+                "otomatik onay düğmesiyle aynı ayardır."
             )
         )
     )

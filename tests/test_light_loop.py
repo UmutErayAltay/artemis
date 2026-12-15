@@ -922,3 +922,75 @@ async def test_named_delete_still_reaches_the_gate(tmp_path: Path) -> None:
     )
     await loop.run("a.txt dosyasını sil")
     assert approvals == [("delete_file", {"path": "a.txt"})]
+
+
+_SCREEN_REQUEST = "tarayıcıyı aç ve youtube a gir, oradan rastgele bir videoya tıkla"
+
+
+def _screen_light() -> Any:
+    from artemis.brain.light_mode import LightState, route_groups
+
+    return LightState(groups=route_groups(_SCREEN_REQUEST), names=None)
+
+
+def _screen_check(
+    light: Any, answer: str, succeeded: list[str], text: str = _SCREEN_REQUEST
+) -> bool:
+    from artemis.brain.light_mode import needs_completion_check
+
+    return needs_completion_check(
+        light, text, answer, calls=4, succeeded_tools=succeeded, incomplete_file_op=False,
+        denied=False, streamed=False, has_steps_left=True,
+    )
+
+
+def test_screen_check_catches_window_only_false_claim() -> None:
+    """2026-12-14 gerçek turu: yalnız pencere araçları çalıştı, model tıkladım gibi anlattı."""
+    from artemis.brain.light_mode import completion_check_message
+
+    light = _screen_light()
+    answer = "YouTube penceresi açık, rastgele bir videoya tıklamışsın."
+    done = ["open_application", "window_list", "window_control"]
+    assert _screen_check(light, answer, done)
+    assert light.check_kind == "screen"
+    assert "computer_use" in completion_check_message(light)
+
+
+def test_screen_check_skips_when_computer_use_ran_or_no_click_intent() -> None:
+    answer = "Tamamlandı."
+    assert not _screen_check(_screen_light(), answer, ["open_application", "computer_use"])
+    assert not _screen_check(_screen_light(), answer, ["open_application"], "tarayıcıyı aç")
+
+
+def test_screen_check_skips_clarifying_answer_and_runs_once() -> None:
+    light = _screen_light()
+    assert not _screen_check(light, "Hangi videoya tıklamamı istersin?", ["open_application"])
+    light.completion_checked = True
+    assert not _screen_check(light, "Açtım.", ["open_application"])
+
+
+def test_screen_click_task_drops_web_search_and_media_check_fires() -> None:
+    from artemis.brain.light_mode import route_tools
+
+    names = route_tools("youtube'da rastgele bir video aç") or set()
+    assert "web_search" not in names and "computer_use" in names
+    assert "web_search" in (route_tools("google'da hava durumuna bak") or set())
+    text = "spotify'ı aç ve bir şarkı çal"
+    from artemis.brain.light_mode import LightState, completion_check_message, route_groups
+
+    light = LightState(groups=route_groups(text), names=None)
+    assert _screen_check(light, "Spotify açıldı.", ["open_application"], text)
+    assert light.check_kind == "media" and "media_control" in completion_check_message(light)
+
+
+def test_click_task_rejects_web_search_and_refuses_expansion() -> None:
+    from artemis.brain.light_mode import LightState, intercept, route_tools
+
+    text = "youtube'da rastgele bir video aç"
+    from artemis.brain.light_mode import route_groups
+
+    light = LightState(groups=route_groups(text), names=route_tools(text))
+    for name in ("web_search", "need_more_tools"):
+        result = intercept(light, ToolCall(id="x", name=name, arguments={}))
+        assert result is not None and "computer_use" in result[0].message
+    assert light.names is not None and not light.expanded

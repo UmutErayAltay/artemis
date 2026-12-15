@@ -227,4 +227,13 @@ gözlemlenen UIA onay kutusu/anahtar olgularına dayanan muhafazakâr, determini
    kutusu/anahtar varken kullanıcı `"Chrome'u aç"` derse kural bunu onay kutusu niyeti olarak
    eşleştirebilir; genel fiillerde dosya/klasör/sekme/uygulama/pencere/uyarı gibi bilinen
    nesneler elenir ve önceki pencerelerden kalan kayıtlar kullanılmaz, özel uygulama adlarıyla
-   aynı ekranda tam ad çakışması kabul edilen kalan risktir.
+   aynı ekranda tam ad çakışması kabul edilen kalan risktir.
+
+## Ek karar (2026-12-15): Esc'e iki kez basmak durdurur
+
+1. **Çift basış.** Esc kısayolu (`ComputerHost._escape`) artık ilk basışta yalnız "Durdurmak için Esc'e bir kez daha
+   basın" durum satırını gösterir; `ESC_DOUBLE_WINDOW` (1,5 sn) içindeki ikinci basış oturumu durdurur ve turu iptal eder.
+   Gerekçe: kısayol RegisterHotKey ile genel olduğundan modelin kendi (tek) Esc'i oturumu bir anda bitirebiliyordu.
+2. **Doğrudan çağrılar değişmez.** `stop_active()` (Telegram durdurma, İptal düğmesi yolu) tek çağrıda durdurur.
+3. **Model Esc'i hâlâ engelli.** `actions.py` modelin `escape` tuşunu reddetmeye devam eder; genel kısayol tuşu uygulamaya
+   ulaştırmadığı için tek Esc'in serbest bırakılması ayrı bir iş (tuşu geçirme) gerektirir.
