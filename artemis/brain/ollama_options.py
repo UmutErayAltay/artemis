@@ -1,7 +1,7 @@
 """Ollama'ya çağrı başına ek alanlar (`format`, `num_predict`, `keep_alive`; #119).
 
 Bilgisayar kullanımı oturumu kurar ve çağrıdan hemen sonra geri alır. Yalnız `OllamaProvider`
-okur: sohbet çağrıları ve diğer sağlayıcılar etkilenmez, `Provider.complete` imzası değişmez.
+okur; ek alan kurulu değilse (sohbet) tekrar cezası eklenir. `Provider.complete` imzası değişmez.
 """
 
 from __future__ import annotations
@@ -21,3 +21,7 @@ def apply_call_options(payload: dict[str, Any]) -> None:
     if "num_predict" in extra:
         options = payload["options"]
         options["num_predict"] = min(options["num_predict"], extra["num_predict"])
+    if not extra:
+        # Sohbette tekrar cezası yoksa küçük model aynı cümlede döngüye giriyor. Şemalı
+        # bilgisayar çağrıları hariç: ceza onlarda geçerli JSON ve eylem seçimini bozuyor.
+        payload["options"].update(repeat_penalty=1.15, repeat_last_n=256)
