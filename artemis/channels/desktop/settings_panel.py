@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QDoubleSpinBox,
     QFileDialog,
     QGridLayout,
     QHBoxLayout,
@@ -293,6 +294,7 @@ class SettingsPanel(QWidget):
     telegram_voice: QCheckBox
     telegram_photo: QCheckBox
     telegram_files: QCheckBox
+    telegram_send_computer_screenshot: QCheckBox
     calendar_enabled: QCheckBox
     calendar_cloud: QCheckBox
     calendar_allow_write: QCheckBox
@@ -333,6 +335,10 @@ class SettingsPanel(QWidget):
     all_applications: QCheckBox
     computer_auto: QCheckBox
     computer_observation: QComboBox
+    turn_max_seconds: QSpinBox
+    turn_max_steps: QSpinBox
+    computer_max_minutes: QDoubleSpinBox
+    computer_max_steps: QSpinBox
     application_list: QListWidget
     close_without_confirmation_list: QListWidget
     add_application_button: QPushButton
@@ -461,7 +467,7 @@ class SettingsPanel(QWidget):
                 box.toggled.connect(self._mark_dirty)
             elif isinstance(box, QComboBox):
                 box.currentIndexChanged.connect(self._mark_dirty)
-            elif isinstance(box, QSpinBox):
+            elif isinstance(box, (QSpinBox, QDoubleSpinBox)):
                 box.valueChanged.connect(self._mark_dirty)
         self.close_without_confirmation_list.itemChanged.connect(self._mark_dirty)
         for combo in (self.device_combo, self.stt_combo):

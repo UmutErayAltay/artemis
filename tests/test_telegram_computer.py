@@ -7,6 +7,7 @@ kısayolu kaydı yamalıdır. Gerçek token, bot, ekran ya da girdi yoktur.
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -150,7 +151,8 @@ async def test_auto_mode_runs_without_asking_and_sends_last_frame(make) -> None:
 
     assert approval_requests(harness.fake) == []  # düğme sorulmadı
     assert backend.calls  # tıklama gerçekten uygulandı (sahte arka uçta)
-    assert [b["text"] for b in sent_bodies(harness.fake)] == ["İş bitti."]
+    texts = [b["text"] for b in sent_bodies(harness.fake)]
+    assert len(texts) == 2 and "/iptal" in texts[0] and texts[1] == "İş bitti."
     assert len(photos(harness)) == 1
     assert photos(harness)[0]["photo_is_png"] is True and photos(harness)[0]["chat_id"] == CHAT_ID
     assert harness.fake.photos[0].startswith(b"\x89PNG")
@@ -445,3 +447,249 @@ async def test_only_embedded_mode_gets_the_computer_host(make, embedded: bool) -
     await asyncio.wait_for(task, 10)
 
     assert seen and ("computer_host" in seen[0].context.services) is embedded
+
+
+# Adım başına ekran karesi ve /iptal ----------------------------------------------------------
+
+
+class ChangingBackend(FakeBackend):
+    """Her yakalamada sıradaki piksel dolgusunu döndürür (ardışık tekrar sınaması için)."""
+
+    def __init__(self, fills: list[int]) -> None:
+        super().__init__()
+        self._fills = list(fills)
+
+    def capture(
+        self, left: int, top: int, width: int, height: int
+    ) -> tuple[bytes, int, int]:
+        self.captures += 1
+        self.captured_rects.append((left, top, width, height))
+        fill = self._fills[min(self.captures - 1, len(self._fills) - 1)]
+        return bytes([fill]) * (width * height * 4), width, height
+
+
+async def test_per_step_screenshots_dedup_identical_and_no_double_final(make) -> None:
+    harness = make(mode="auto")
+    vision = ScriptedVision(click(2, 1), click(4, 2), DONE, YES)
+    channel, runtime, _, _ = build(harness, mode="auto", vision=vision)
+    # 1. adım A, 2. adım B, 3. adım yine B (tekrar atlanır), doğrulama yine B (son kare iki kez yok)
+    backend = ChangingBackend([10, 90, 90, 90])
+    runtime.context.services["computer_backend"] = backend
+
+    await channel.handle_update(say("iki adım yap"))
+
+    assert len(backend.calls) == 2
+    assert len(photos(harness)) == 2
+    assert len(harness.fake.photos) == 2
+    assert harness.fake.photos[0] != harness.fake.photos[1]
+    assert channel._frame is None
+
+
+async def test_failed_step_screenshot_upload_is_ignored(make) -> None:
+    harness = make(mode="auto")
+    harness.fake.fail("sendPhoto", status=500)
+    vision = ScriptedVision(click(), DONE, YES)
+    channel, runtime, _, _ = build(harness, mode="auto", vision=vision)
+    backend = ChangingBackend([10, 80, 120])
+    runtime.context.services["computer_backend"] = backend
+
+    await channel.handle_update(say("not defterini aç"))
+
+    assert backend.calls
+    assert any(b["text"] == "İş bitti." for b in sent_bodies(harness.fake))
+    out = audit_photos(harness)
+    assert len(out) >= 2 and all(ev["ok"] is False for ev in out)
+
+
+async def test_slow_upload_does_not_stall_computer_session(make) -> None:
+    harness = make(mode="auto")
+    upload_started = threading.Event()
+    release_upload = threading.Event()
+    step2_saw_upload_blocked = False
+
+    class CheckNonBlockingVision(ScriptedVision):
+        async def complete(
+            self, messages: list[Message], tools: list[Any], *, timeout: float
+        ) -> Completion:
+            nonlocal step2_saw_upload_blocked
+            if len(self.seen) == 1:
+                for _ in range(50):
+                    if upload_started.is_set():
+                        break
+                    await asyncio.sleep(0.01)
+                # 1. adım fotoğrafı hâlâ yüklenirken 2. adım gecikmeden başladı.
+                step2_saw_upload_blocked = (
+                    upload_started.is_set() and not release_upload.is_set()
+                )
+            return await super().complete(messages, tools, timeout=timeout)
+
+    vision = CheckNonBlockingVision(click(), DONE, YES)
+    channel, runtime, _, _ = build(harness, mode="auto", vision=vision)
+    backend = ChangingBackend([15, 75, 135])
+    runtime.context.services["computer_backend"] = backend
+    real_send_photo = channel.client.send_photo
+
+    def slow_send_photo(chat_id: int, png: bytes, *, kind: str) -> None:
+        if not upload_started.is_set():
+            upload_started.set()
+            release_upload.wait(timeout=3.0)
+        real_send_photo(chat_id, png, kind=kind)
+
+    channel.client.send_photo = slow_send_photo  # type: ignore[method-assign]
+    channel._frame_sender.drain_seconds = 0.05
+    try:
+        await channel.handle_update(say("not defterini aç"))
+    finally:
+        release_upload.set()
+
+    assert backend.calls
+    assert step2_saw_upload_blocked is True
+    assert any(b["text"] == "İş bitti." for b in sent_bodies(harness.fake))
+
+
+async def test_standalone_channel_sends_per_step_screenshots_and_honors_gates(make) -> None:
+    from pydantic import BaseModel, ConfigDict
+
+    from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult
+
+    class _NoArgs(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+    class _EmitFramesTool(BaseTool):
+        name = "emit_frames_test"
+        label = "Kare testi"
+        done_label = "Kare testi bitti"
+        description = "Test kareleri üretir."
+        args_model = _NoArgs
+        risk = Risk.READ_ONLY
+
+        async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
+            sink = context.services.get("computer_frame_sink")
+            if callable(sink):
+                sink((b"\x89PNG-step-1",))
+                sink((b"\x89PNG-step-1",))  # ardışık özdeş -> atlanır
+                sink((b"\x89PNG-step-2",))
+            return ToolResult(success=True, status="ok", message="ok")
+
+    harness = make(mode="auto", allow_cloud=True, flag=True)
+    script = (call("emit_frames_test", "e1"), answer("Tamam."))
+    channel, _ = harness.channel(scripted(*script), registry_with(_EmitFramesTool))
+    assert channel.computer_host is None  # bağımsız kanal
+
+    await channel.handle_update(say("kare gönder"))
+
+    assert harness.fake.photos == [b"\x89PNG-step-1", b"\x89PNG-step-2"]
+    assert channel._frame is None
+
+    blocked = make(mode="auto", allow_cloud=False, flag=True)
+    channel_blocked, _ = blocked.channel(scripted(*script), registry_with(_EmitFramesTool))
+    await channel_blocked.handle_update(say("kare gönder"))
+    assert photos(blocked) == []
+
+
+async def test_iptal_alias_stops_session_approval_idle_and_is_in_help(make) -> None:
+    harness = make(mode="auto")
+
+    class IptalMidSession(ScriptedVision):
+        async def complete(
+            self, messages: list[Message], tools: list[Any], *, timeout: float
+        ) -> Completion:
+            if not self.seen:
+                harness.fake.queue_message("/iptal")
+                await asyncio.sleep(0.6)
+            return await super().complete(messages, tools, timeout=timeout)
+
+    channel, _, backend, _ = build(
+        harness, mode="auto", vision=IptalMidSession(click(), DONE, YES)
+    )
+    channel._stop_poll_seconds = 0.02
+
+    await channel.handle_update(say("not defterini aç"))
+
+    assert backend.calls == []
+    texts = [b["text"] for b in sent_bodies(harness.fake)]
+    assert any("/iptal" in text for text in texts)
+    assert any("durduruluyor" in text for text in texts)
+    ends = [e for e in harness.audit_events() if e["event"] == "computer_session_end"]
+    assert ends and ends[-1]["reason"] == "stopped"
+
+    # Onay beklerken /iptal
+    accept_harness = make(mode="accept")
+    accept_channel, _, accept_backend, _ = build(accept_harness, mode="accept")
+    accept_harness.fake.queue_message("/iptal")
+    await accept_channel.handle_update(say("not defterini aç"))
+    assert accept_backend.calls == []
+    edits = method_bodies(accept_harness.fake, "editMessageText")
+    assert edits and "Durduruldu" in edits[-1]["text"]
+
+    # Oturum yokken /iptal ve yardım metni
+    idle_harness = make(mode="auto")
+    idle_channel, _, _, _ = build(idle_harness, mode="auto")
+    await idle_channel.handle_update(say("/iptal"))
+    await idle_channel.handle_update(say("/yardim"))
+    idle_texts = [b["text"] for b in sent_bodies(idle_harness.fake)]
+    assert idle_texts[0] == "Çalışan bir bilgisayar kullanımı oturumu yok."
+    assert "/dur" in idle_texts[1] and "/iptal" in idle_texts[1]
+
+
+async def test_cancel_is_picked_up_while_screenshot_is_uploading(make) -> None:
+    harness = make(mode="auto")
+    upload_started = threading.Event()
+    release_upload = threading.Event()
+    cancelled_during_upload = False
+
+    class WaitForCancelVision(ScriptedVision):
+        async def complete(
+            self, messages: list[Message], tools: list[Any], *, timeout: float
+        ) -> Completion:
+            nonlocal cancelled_during_upload
+            for _ in range(100):
+                if upload_started.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            harness.fake.queue_message("/iptal")
+            # İptal bu çağrıyı da keser; sonuç finally içinde kaydedilir.
+            try:
+                for _ in range(100):
+                    if channel._frame_sender.cancelled:
+                        break
+                    await asyncio.sleep(0.02)
+            finally:
+                cancelled_during_upload = (
+                    channel._frame_sender.cancelled and not release_upload.is_set()
+                )
+            return await super().complete(messages, tools, timeout=timeout)
+
+    channel, runtime, _, _ = build(
+        harness, mode="auto", vision=WaitForCancelVision(click(), DONE, YES)
+    )
+    backend = ChangingBackend([20, 80, 140])
+    runtime.context.services["computer_backend"] = backend
+    channel._stop_poll_seconds = 0.02
+    real_send_photo = channel.client.send_photo
+
+    def blocked_send_photo(chat_id: int, png: bytes, *, kind: str) -> None:
+        upload_started.set()
+        release_upload.wait(timeout=3.0)
+        real_send_photo(chat_id, png, kind=kind)
+
+    channel.client.send_photo = blocked_send_photo  # type: ignore[method-assign]
+    try:
+        await channel.handle_update(say("not defterini aç"))
+    finally:
+        release_upload.set()
+
+    assert cancelled_during_upload is True
+    assert backend.calls == []
+    ends = [e for e in harness.audit_events() if e["event"] == "computer_session_end"]
+    assert ends and ends[-1]["reason"] == "stopped"
+
+
+def test_step_frame_is_not_sent_after_private_data_in_the_same_turn(
+    make: Callable[..., Harness],
+) -> None:
+    channel, runtime, *_ = build(make())
+    runtime.context.turn_private = True
+    assert not channel._can_send_current_frame()
+    runtime.context.turn_private = False
+    assert channel._can_send_current_frame()

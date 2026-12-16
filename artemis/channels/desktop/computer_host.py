@@ -31,10 +31,12 @@ class ComputerHost:
         approve: Callable[[str, dict[str, Any]], bool],
         emit_status: Callable[[str], None],
         on_escape: Callable[[], object] | None = None,
+        on_start: Callable[[], object] | None = None,
     ) -> None:
         self._approve = approve
         self._emit_status = emit_status
         self._on_escape = on_escape
+        self._on_start = on_start
         self._stop: threading.Event | None = None
 
     @property
@@ -70,6 +72,8 @@ class ComputerHost:
             # Kayıt başarısızsa oturum yine çalışır ama kullanıcı bunu bilmelidir.
             if not hotkey.start():
                 self._emit_status(t(_ESC_UNAVAILABLE))
+            if self._on_start is not None:
+                self._on_start()
             yield stop, self._emit_status, self._approve
         finally:
             hotkey.stop()
