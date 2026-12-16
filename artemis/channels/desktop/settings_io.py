@@ -272,6 +272,7 @@ PANEL_BINDINGS: tuple[PanelBinding, ...] = (
     _checkbox(("telegram", "accept_voice"), "telegram_voice"),
     _checkbox(("telegram", "accept_photo"), "telegram_photo"),
     _checkbox(("telegram", "accept_files"), "telegram_files"),
+    _checkbox(("telegram", "send_computer_screenshot"), "telegram_send_computer_screenshot"),
     PanelBinding(
         ("mail", "host"), "mail_host",
         lambda edit: edit.text().strip(), lambda edit, value: edit.setText(str(value)),
@@ -319,6 +320,34 @@ PANEL_BINDINGS: tuple[PanelBinding, ...] = (
         quiet=True,
     ),
     _combo(("computer_use", "observation"), "computer_observation", fallback_first=True),
+    PanelBinding(
+        ("max_seconds",),
+        "turn_max_seconds",
+        lambda box: float(box.value()),
+        lambda box, value: box.setValue(max(1, int(round(float(value))))),
+        quiet=True,
+    ),
+    PanelBinding(
+        ("max_steps",),
+        "turn_max_steps",
+        lambda box: int(box.value()),
+        lambda box, value: box.setValue(int(value)),
+        quiet=True,
+    ),
+    PanelBinding(
+        ("computer_use", "max_minutes"),
+        "computer_max_minutes",
+        lambda box: round(float(box.value()), 1),
+        lambda box, value: box.setValue(float(value)),
+        quiet=True,
+    ),
+    PanelBinding(
+        ("computer_use", "max_steps"),
+        "computer_max_steps",
+        lambda box: int(box.value()),
+        lambda box, value: box.setValue(int(value)),
+        quiet=True,
+    ),
 )
 _BOUND_PATHS = frozenset(binding.path for binding in PANEL_BINDINGS)
 

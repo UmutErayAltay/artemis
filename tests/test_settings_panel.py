@@ -395,7 +395,14 @@ def _panel(path: Path):  # type: ignore[no-untyped-def]
 def _flip(widget) -> None:  # type: ignore[no-untyped-def]
     """Widget'ı varsayılandan farklı, seçilebilir bir değere getirir."""
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QListWidget, QSpinBox
+    from PySide6.QtWidgets import (
+        QCheckBox,
+        QComboBox,
+        QDoubleSpinBox,
+        QLineEdit,
+        QListWidget,
+        QSpinBox,
+    )
 
     if isinstance(widget, QSpinBox):
         widget.setValue(5 if widget.value() != 5 else 15)
@@ -433,6 +440,11 @@ def _flip(widget) -> None:  # type: ignore[no-untyped-def]
         return
     if isinstance(widget, QComboBox) and widget.isEditable():
         widget.setEditText("Veli")
+        return
+    if isinstance(widget, QDoubleSpinBox):
+        step = widget.singleStep()
+        up = widget.value() + step <= widget.maximum()
+        widget.setValue(widget.value() + (step if up else -step))
         return
     if isinstance(widget, QCheckBox):
         widget.setChecked(not widget.isChecked())
@@ -1522,5 +1534,76 @@ def test_voice_subtabs_shortcuts_relocation_and_conditional_fields(
         assert not panel.multimodal_screen_box.isHidden()
     finally:
         set_language("tr")
+        panel.deleteLater()
+        qt_app.processEvents()
+
+
+def test_turn_and_computer_limits_widgets_match_bounds_and_persist(
+    tmp_path: Path, qt_app
+) -> None:
+    path = config(tmp_path)
+    panel = _panel(path)
+    try:
+        assert (panel.turn_max_seconds.minimum(), panel.turn_max_seconds.maximum()) == (1, 3600)
+        assert panel.turn_max_seconds.value() == 60
+        assert (panel.turn_max_steps.minimum(), panel.turn_max_steps.maximum()) == (1, 100)
+        assert panel.turn_max_steps.value() == 8
+        assert (
+            panel.computer_max_minutes.minimum(),
+            panel.computer_max_minutes.maximum(),
+        ) == (0.5, 30.0)
+        assert panel.computer_max_minutes.value() == 5.0
+        assert (panel.computer_max_steps.minimum(), panel.computer_max_steps.maximum()) == (1, 100)
+        assert panel.computer_max_steps.value() == 25
+        assert not panel._dirty
+
+        panel.turn_max_seconds.setValue(900)
+        panel.turn_max_steps.setValue(20)
+        panel.computer_max_minutes.setValue(12.5)
+        panel.computer_max_steps.setValue(40)
+        assert panel._dirty and panel.has_unsaved
+
+        vals = panel.values()
+        assert vals[("max_seconds",)] == 900.0
+        assert vals[("max_steps",)] == 20
+        assert vals[("computer_use", "max_minutes")] == 12.5
+        assert vals[("computer_use", "max_steps")] == 40
+
+        assert save_choices(path, None, values=vals)
+        saved = load_settings(path)
+        assert saved.max_seconds == 900.0
+        assert saved.max_steps == 20
+        assert saved.computer_use.max_minutes == 12.5
+        assert saved.computer_use.max_steps == 40
+
+        panel.refresh()
+        assert panel.turn_max_seconds.value() == 900
+        assert panel.turn_max_steps.value() == 20
+        assert panel.computer_max_minutes.value() == 12.5
+        assert panel.computer_max_steps.value() == 40
+    finally:
+        panel.deleteLater()
+        qt_app.processEvents()
+
+
+def test_telegram_send_computer_screenshot_checkbox_defaults_off_and_persists(
+    tmp_path: Path, qt_app
+) -> None:
+    path = config(tmp_path)
+    panel = _panel(path)
+    try:
+        assert panel.telegram_send_computer_screenshot.isChecked() is False
+        assert not panel._dirty
+
+        panel.telegram_send_computer_screenshot.setChecked(True)
+        assert panel._dirty and panel.has_unsaved
+        assert panel.values()[("telegram", "send_computer_screenshot")] is True
+
+        assert save_choices(path, None, values=panel.values())
+        assert load_settings(path).telegram.send_computer_screenshot is True
+
+        panel.refresh()
+        assert panel.telegram_send_computer_screenshot.isChecked() is True
+    finally:
         panel.deleteLater()
         qt_app.processEvents()
