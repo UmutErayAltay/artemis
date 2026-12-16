@@ -1045,3 +1045,18 @@ def test_ollama_subprocesses_do_not_inherit_secrets(
     for env in envs:
         assert not {"OPENROUTER_API_KEY", "TELEGRAM_BOT_TOKEN", "OLLAMA_API_KEY"} & set(env)
         assert env["OLLAMA_MODELS"] == str(tmp_path / "models")
+
+
+def test_ollama_serve_keeps_hidden_console(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """DETACHED_PROCESS, CREATE_NO_WINDOW'u geçersiz kılıp açılışta cmd pencereleri açtırıyordu."""
+    spawned: dict[str, int] = {}
+    states = iter([False, False, True])
+    monkeypatch.setattr(installer.os, "name", "nt")
+    monkeypatch.setattr(installer.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(installer.subprocess, "DETACHED_PROCESS", 0x00000008, raising=False)
+    monkeypatch.setattr(installer, "is_ollama_running", lambda _url: next(states))
+    monkeypatch.setattr(installer, "find_ollama_executable", lambda: tmp_path / "ollama.exe")
+    monkeypatch.setattr(installer, "_ollama_environment", dict)
+    monkeypatch.setattr(installer.subprocess, "Popen", lambda _args, **kw: spawned.update(kw))
+    assert ensure_ollama_running(OLLAMA_DEFAULT_BASE_URL, timeout_s=1.0) is True
+    assert spawned["creationflags"] == 0x08000000
