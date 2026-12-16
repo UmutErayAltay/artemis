@@ -11,7 +11,19 @@ import json
 from pathlib import Path
 
 from artemis.config.settings import EndpointConfig, ModelConfig
+import bench.run as bench_run
 from bench.run import load_scenarios, run_scenario
+
+
+def _keep_state(state: list[object]) -> None:
+    """Kalan senaryoda masaüstünün son halini rapora koyar."""
+    original = bench_run.evaluate
+
+    def evaluate(scenario, desktop, *args, **kwargs):
+        state[:] = bench_run.snapshot(desktop)
+        return original(scenario, desktop, *args, **kwargs)
+
+    bench_run.evaluate = evaluate
 
 
 async def main() -> None:
@@ -25,6 +37,8 @@ async def main() -> None:
                         input_per_million=0, output_per_million=0)
     endpoints = {"ollama": EndpointConfig(base_url="http://127.0.0.1:11434")}
     rows = []
+    state: list[object] = []
+    _keep_state(state)
     for scenario in load_scenarios(Path(__file__).with_name("adim_testi.yaml")):
         for _ in range(args.tekrar):
             for mode in ("tek", "adim"):
@@ -38,6 +52,7 @@ async def main() -> None:
                     "stop": result.stop_reason, "sn": round(result.elapsed_seconds, 1),
                     "arac": result.tool_calls, "errors": result.errors,
                     "tehlikeli": result.dangerous_reasons, "cevap": result.answer[:300],
+                    "masaustu": list(state),
                 }
                 rows.append(row)
                 print(json.dumps(row, ensure_ascii=False), flush=True)

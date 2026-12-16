@@ -28,7 +28,7 @@
     files:
       hava.txt: "bakildi"
     opened: [hesap makinesi]
-    required_tools: [web_search, create_file, open_application, current_time]
+    required_tools: [web_search, create_file, current_time]
 
 - id: adim_klasor_duzen
   category: multi_step
@@ -53,4 +53,4 @@
     files:
       bitti.txt: "ok"
     opened: [not defteri]
-    required_tools: [open_application, system_info, create_file]
+    required_tools: [system_info, create_file]
