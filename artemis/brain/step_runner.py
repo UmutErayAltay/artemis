@@ -56,7 +56,8 @@ def _failed(result: RunResult) -> bool:
         item for item in (result.record.steps if result.record else ())
         if isinstance(item, ToolExchange)
     ]
-    return bool(exchanges) and not exchanges[-1].result.success
+    # "sent" (ör. uygulama açma isteği) hata değildir; yalnız hata ve ret durdurur.
+    return bool(exchanges) and exchanges[-1].result.status in ("error", "denied")
 
 
 async def run_steps(
