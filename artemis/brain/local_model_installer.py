@@ -154,12 +154,9 @@ def ensure_ollama_running(
         if exe is None:
             return False
         spawn_kwargs: dict[str, Any] = (
-            {
-                "creationflags": (
-                    getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                    | getattr(subprocess, "DETACHED_PROCESS", 0)
-                )
-            }
+            # DETACHED_PROCESS eklenmez: CREATE_NO_WINDOW'u geçersiz kılar, konsolsuz kalan
+            # Ollama'nın her alt süreci kendi cmd penceresini açar.
+            {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
             if os.name == "nt"
             else {"start_new_session": True}
         )
