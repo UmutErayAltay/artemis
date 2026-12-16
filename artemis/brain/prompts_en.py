@@ -252,6 +252,18 @@ ACTION_CLAIM_CHECK_MESSAGE = (
 
 UNDONE_ACTION_NOTE = "(Note: no action was run in this turn.)"
 
+LIGHT_FACT_PREFIX = "[Past turn summary] "
+LIGHT_OUTCOME_OK = "verified ok"
+LIGHT_OUTCOME_SENT = "sent, unverified"
+LIGHT_OUTCOME_FAILED = "failed"
+LIGHT_OUTCOME_DENIED = "denied"
+LIGHT_RETRY_NOTICE = (
+    "The failed or denied result was only valid then; a new request must be tried again."
+)
+LIGHT_NO_ACTION_LINE = (
+    "[Past turn summary] No tool was called and no action was executed in this turn."
+)
+
 DIRECTIVE_HINT = (
     "\nThis message may be a permanent instruction: do not just say \"okay\"; if it is "
     "permanent, call memory_rule_add (the user gives approval)."

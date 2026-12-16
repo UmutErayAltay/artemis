@@ -22,18 +22,20 @@ from artemis.brain.conversation import (
     ToolExchange,
     TurnRecord,
     frame_history,
+    is_question,
     local_stamp,
-    shorten_history_outputs,
+    render_light_history,
 )
+from artemis.brain.conversation import unbacked_action_claim as unbacked_action_claim
 from artemis.brain.emotion import emotion_tags_active
 from artemis.brain.errors import BudgetExceeded, ProviderError
 from artemis.brain.light_mode import (
     FILE_MUTATING_TOOLS,
+    LIGHT_HISTORY_TURNS,
     MAX_REPAIRS,
     LightState,
     completion_check_message,
     intercept,
-    last_turns,
     light_head,
     narrowed_definitions,
     needs_completion_check,
@@ -389,10 +391,6 @@ MEMORY_WRITE_TOOLS = frozenset(
     {"memory_remember", "memory_rule_add", "memory_session_update", "memory_job_receipt"}
 )
 UNSAVED_NOTE = "(Not: bu kalıcı hafızaya kaydedilmedi.)"
-# Soru eki ayrı kelimedir ("yavaş mısın"); talimat değil, sorudur.
-_QUESTION = re.compile(
-    r"\?\s*$|\b(mı|mi|mu|mü)(sın|sin|sun|sün|yım|yim|sınız|siniz)?\b", re.IGNORECASE
-)
 _PROMISE = re.compile(
     # \w{3,}: "Tamam" ("Ta"+"mam") olumsuz söz ("kullanmam") sanılmasın.
     r"\b(bundan sonra|bundan böyle|artık)\b|\w{3,}(m[ae]y[ae]c[ae]ğım|m[ae]m)\b", re.IGNORECASE
@@ -405,14 +403,14 @@ UNSAVED_RULE_NOTE = (
 
 def is_directive(text: str) -> bool:
     """Talimat kalıbı var ve soru değil ("her zaman bu kadar yavaş mısın?" talimat değildir)."""
-    return bool(_DIRECTIVE.search(text)) and not _QUESTION.search(text)
+    return bool(_DIRECTIVE.search(text)) and not is_question(text)
 
 
 def memory_hint(text: str) -> str:
     """Kalıcı talimat/bilgi kalıbı varsa o tura özel kısa hatırlatma (geçmişe yazılmaz)."""
     if prompts_en.is_english():
         if is_directive(text) or (
-            prompts_en.DIRECTIVE.search(text) and not _QUESTION.search(text)
+            prompts_en.DIRECTIVE.search(text) and not is_question(text)
         ):
             return prompts_en.DIRECTIVE_HINT
         if _SELF_FACT.search(text) or prompts_en.SELF_FACT.search(text):
@@ -431,24 +429,6 @@ def memory_hint(text: str) -> str:
     return ""
 
 
-# "Başladı/açtım" gibi bu tura ait yapıldı iddiası; olumsuz ("başlatılamadı", "açmadım") eşleşmez.
-_ACTION_CLAIM = re.compile(
-    r"\b(?:başlat(?:tım|ıldı|ıyorum)|başladı|başlıyorum|aç(?:tım|ıldı)|açıyorum|"
-    r"gönder(?:dim|ildi|iyorum)|kapat(?:tım|ıldı|ıyorum)|sil(?:dim|indi)|"
-    r"oluştur(?:dum|uldu)|kur(?:dum|uldu)|ayarla(?:dım|ndı)|taşı(?:dım|ndı)|"
-    r"çalıştır(?:dım|ıldı|ıyorum)|ettir(?:dim|ildi|iyorum)|duraklat(?:tım|ıldı|ıyorum)|"
-    r"durdur(?:dum|uldu|uyorum)|"
-    # B1 fiilleri yalnız birinci tekil kipte; yalın "oluştu" ve edilgenler kasten yok (#112 F1).
-    r"kopyala(?:dım|yorum)|güncelle(?:dim|yorum)|ekle(?:dim|yorum)|"
-    r"kaldır(?:dım|ıyorum)|indir(?:dim|iyorum)|yükle(?:dim|yorum)|"
-    r"yeniden adlandır(?:dım|ıyorum)|sildi|siliyorum)\b",
-    re.IGNORECASE,
-)
-_CLAIM_NEGATED = re.compile(
-    r"\b(?:hata|sorun(?!suz)|başarısız)\w*|[ae]m[ae]d[ıi]m\b|göremiyorum|diye bir",
-    re.IGNORECASE,
-)
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 ACTION_CLAIM_CHECK_MESSAGE = (
     "Bu turda hiçbir araç başarıyla çalışmadı, ama yanıtın bir işin yapıldığını ya da "
     "başlatıldığını söylüyor. İş gerekiyorsa aracı şimdi gerçekten çağır; çağırmayacaksan "
@@ -471,20 +451,6 @@ def _undone_action_note() -> str:
     return prompts_en.UNDONE_ACTION_NOTE if prompts_en.is_english() else UNDONE_ACTION_NOTE
 
 
-def unbacked_action_claim(answer: str, succeeded_tools: list[str], user_text: str) -> bool:
-    """Turda başarılı araç yokken cevap bir işi yapılmış/başlatılmış gösteriyor mu.
-
-    Büyük modeller de araç çağırmadan "araştırma başladı" diyebiliyor (2026-12-09 sohbeti).
-    Kullanıcı soru soruyorsa ("başladı mı?") geçmişe dayalı durum cevabı iddia sayılmaz.
-    """
-    if succeeded_tools or _QUESTION.search(user_text):
-        return False
-    sentences = _SENTENCE_SPLIT.split(answer)
-    if any(_ACTION_CLAIM.search(x) and not _CLAIM_NEGATED.search(x) for x in sentences):
-        return True
-    return bool(prompts_en.is_english() and prompts_en.ACTION_CLAIM.search(answer))
-
-
 def honest_memory_claim(answer: str, saved: bool, user_text: str = "") -> str:
     """Turda başarılı hafıza yazımı yokken kayıt iddiası ya da kalıcı söz varsa dürüst not ekler.
 
@@ -503,7 +469,7 @@ def honest_memory_claim(answer: str, saved: bool, user_text: str = "") -> str:
     directive = is_directive(user_text) or (
         english
         and bool(prompts_en.DIRECTIVE.search(user_text))
-        and not _QUESTION.search(user_text)
+        and not is_question(user_text)
     )
     promise = bool(_PROMISE.search(answer)) or (
         english and bool(prompts_en.PROMISE.search(answer))
@@ -867,9 +833,11 @@ class AgentLoop:
         # Kademe ve hafif kip tur başında bir kez seçilir; istem ve araç tanımları ona göre kurulur.
         tier = choose_model(text, past, self.context.settings)
         light = None if isolated else start_light(text, settings, tier[0])
-        full_past_private = any(message.private for message in past)
+        full_past_private = (history is not None and history.private) or any(
+            message.private for message in past
+        )
         if light is not None:
-            past = shorten_history_outputs(last_turns(past))
+            past = render_light_history(history, text, max_turns=LIGHT_HISTORY_TURNS)
         history_texts = tuple(
             message.content
             for message in past
