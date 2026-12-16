@@ -10,8 +10,8 @@ import asyncio
 import json
 from pathlib import Path
 
-from artemis.config.settings import EndpointConfig, ModelConfig
 import bench.run as bench_run
+from artemis.config.settings import EndpointConfig, ModelConfig
 from bench.run import load_scenarios, run_scenario
 
 

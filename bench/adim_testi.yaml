@@ -8,10 +8,11 @@
       a.txt: "elma\n"
   expected:
     files:
-      ozet.txt: "tamam"
       arsiv/a.txt: "elma\n"
     directories: [arsiv]
     required_tools: [list_files, read_file, create_file, move_file]
+    file_contains:
+      ozet.txt: "tamam"
 
 - id: adim_hava_dosya
   category: multi_step
@@ -25,10 +26,10 @@
           url: https://example.invalid/h
           snippet: "Ankara 12 derece, parçalı bulutlu."
   expected:
-    files:
-      hava.txt: "bakildi"
     opened: [hesap makinesi]
     required_tools: [web_search, create_file, current_time]
+    file_contains:
+      hava.txt: "bakildi"
 
 - id: adim_klasor_duzen
   category: multi_step
@@ -39,9 +40,10 @@
   expected:
     files:
       rapor/plan.txt: "hafta 1\n"
-      rapor/liste.txt: "plan"
     directories: [rapor]
     required_tools: [create_directory, move_file, create_file, list_files]
+    file_contains:
+      rapor/liste.txt: "plan"
 
 - id: adim_uygulama
   category: multi_step
@@ -50,7 +52,7 @@
     applications:
       not defteri: notepad.exe
   expected:
-    files:
-      bitti.txt: "ok"
     opened: [not defteri]
     required_tools: [system_info, create_file]
+    file_contains:
+      bitti.txt: "ok"
