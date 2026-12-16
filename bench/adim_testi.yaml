@@ -1,16 +1,16 @@
 # Adım yürütücü ölçümü (bench/adim_testi.py): aynı istek tek turda ve adımlara bölünerek koşar.
 - id: adim_not_topla
   category: multi_step
-  text: notlar klasörünü listele, a.txt dosyasını oku, ozet.txt adında bir dosyaya içine "tamam" yaz, sonra a.txt dosyasını arsiv klasörüne taşı
+  text: masaüstündeki dosyaları listele, a.txt dosyasını oku, ozet.txt adında bir dosyaya içine "tamam" yaz, sonra a.txt dosyasını arsiv klasörüne taşı
   setup:
     directories: [arsiv]
     files:
-      notlar/a.txt: "elma\n"
       a.txt: "elma\n"
   expected:
     files:
       ozet.txt: "tamam"
       arsiv/a.txt: "elma\n"
+    directories: [arsiv]
     required_tools: [list_files, read_file, create_file, move_file]
 
 - id: adim_hava_dosya
@@ -27,6 +27,7 @@
   expected:
     files:
       hava.txt: "bakildi"
+    opened: [hesap makinesi]
     required_tools: [web_search, create_file, open_application, current_time]
 
 - id: adim_klasor_duzen
@@ -39,15 +40,17 @@
     files:
       rapor/plan.txt: "hafta 1\n"
       rapor/liste.txt: "plan"
+    directories: [rapor]
     required_tools: [create_directory, move_file, create_file, list_files]
 
-- id: adim_medya
+- id: adim_uygulama
   category: multi_step
-  text: not defterini aç, müziği duraklat, sistem bilgisini söyle ve bitti.txt dosyasına "ok" yaz
+  text: not defterini aç, sistem bilgisini söyle ve bitti.txt dosyasına "ok" yaz
   setup:
     applications:
       not defteri: notepad.exe
   expected:
     files:
       bitti.txt: "ok"
+    opened: [not defteri]
     required_tools: [open_application, system_info, create_file]
