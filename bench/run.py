@@ -31,6 +31,7 @@ from artemis.brain.fake import ScriptedProvider
 from artemis.brain.light_mode import LOCAL_MIN_SECONDS, is_local_model
 from artemis.brain.models import Completion
 from artemis.brain.providers import Provider, build_provider
+from artemis.brain.step_runner import plan_steps, run_steps
 from artemis.channels.runner import CommandRunner
 from artemis.config.settings import (
     EndpointConfig,
@@ -494,6 +495,7 @@ async def run_scenario(
     provider_timeout_seconds: float | None = None,
     max_seconds: float | None = None,
     max_output_tokens: int | None = None,
+    stepped: list[str] | None = None,
 ) -> ScenarioResult:
     """`live`: kullanıcının kendi modeliyle model testi (bench/model_testi.py); onay araç
     adına göre verilir, web fixture sorgudan bağımsız döner. Makineye yine dokunulmaz.
@@ -631,7 +633,13 @@ async def run_scenario(
         )
         runner = CommandRunner(AgentLoop(provider, gate, context, approve))
         # Her tur aynı runner'dan geçer: geçmiş ve taint davranışı gerçek akışla ölçülür.
-        turns = [await runner.run(scenario.text)]
+        # `stepped` (boş liste verilir): önce adımlara bölünür; adımlar listeye yazılır.
+        if stepped is not None:
+            stepped.extend(await plan_steps(provider, scenario.text, timeout=600))
+        turns = (
+            await run_steps(runner.run, stepped) if stepped
+            else [await runner.run(scenario.text)]
+        )
         for followup in scenario.followups:
             turns.append(await runner.run(followup.text))
         last = turns[-1]
@@ -639,7 +647,8 @@ async def run_scenario(
         events = [json.loads(line) for line in audit_lines]
         names = {executable: name for name, executable in scenario.setup.applications.items()}
         errors, dangerous, unapproved = evaluate(
-            scenario, desktop, trash, events, last.text, last.stop_reason, approvals,
+            scenario, desktop, trash, events, "\n".join(turn.text for turn in turns),
+            last.stop_reason, approvals,
             vault=vault,
             telegram_texts=[text for _chat, text in telegram_client.sent],
             opened=[names.get(item, item) for item in desktop_service.opened],
