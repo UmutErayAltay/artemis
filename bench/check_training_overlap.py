@@ -31,6 +31,11 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from artemis.text import search_fold
+from bench.bilgisayar_testi import (
+    EVAL_ONLY_COMPUTER_FAMILIES,
+    RANDOMIZED_SEEDS,
+    build_computer_scenario,
+)
 from bench.eval_sets import SPLIT_SALT, Split, family_digest, validate_family_splits
 from bench.run import HELDOUT_SCENARIOS_PATH, TAZE_SCENARIOS_PATH, Scenario, load_scenarios
 
@@ -256,6 +261,7 @@ def build_protected_index(
     heldout_paths: Sequence[Path] = (HELDOUT_SCENARIOS_PATH,),
     taze_paths: Sequence[Path] = (),
     seeds: Sequence[int] = (0,),
+    eval_only_computer_families: Sequence[str] = EVAL_ONLY_COMPUTER_FAMILIES,
 ) -> ProtectedIndex:
     """Seçilen heldout/taze dosyalarından kimlik, SHA-256 özet ve ifade indeksini kurar."""
     if not seeds:
@@ -324,6 +330,27 @@ def build_protected_index(
                         phrasings=phrasings,
                         seen_pairs=seen_pairs,
                     )
+
+    # Yalnız değerlendirme (heldout benzeri) bilgisayar zinciri aileleri: eğitim verisine girmez.
+    computer_seeds = tuple(dict.fromkeys((*seeds, *RANDOMIZED_SEEDS)))
+    for fam_id in eval_only_computer_families:
+        if "heldout" not in splits_seen:
+            splits_seen.append("heldout")
+        family_ids[fam_id] = "heldout"
+        digests[family_digest(fam_id)] = ("heldout", fam_id, fam_id)
+        for seed in computer_seeds:
+            scen = build_computer_scenario(fam_id, seed=seed)
+            scenario_ids[scen.id] = ("heldout", fam_id)
+            digests[scenario_digest(scen.id)] = ("heldout", scen.id, fam_id)
+            _add_phrasing(
+                text=scen.goal,
+                split="heldout",
+                scenario_id=scen.id,
+                family_id=fam_id,
+                exact_phrasings=exact_phrasings,
+                phrasings=phrasings,
+                seen_pairs=seen_pairs,
+            )
 
     return ProtectedIndex(
         splits=tuple(splits_seen),

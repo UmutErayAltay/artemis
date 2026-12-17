@@ -15,7 +15,15 @@ from bench import check_training_overlap as cto
 from bench.eval_sets import family_digest
 from bench.run import HELDOUT_SCENARIOS_PATH, load_scenarios, run_scenario
 
-_CORE_TASK_CLASSES = ("pc_kaydet", "pc_form", "pc_sekme", "pc_kaydir", "pc_web")
+_CORE_TASK_CLASSES = (
+    "pc_kaydet",
+    "pc_form",
+    "pc_sekme",
+    "pc_kaydir",
+    "pc_web",
+    "pc_zincir_video",
+    "pc_zincir_ayar_dosya",
+)
 _PHASE2_FAMILIES = {
     "ho_media_track_navigation",
     "ho_media_seek_time_parse",
@@ -604,3 +612,474 @@ def test_training_overlap_checks_taze_exports_blocklist_and_errors_on_corrupt_fi
     assert cto.normalize_phrasing("PAUSE THE VIDEO, PLEASE!!!") == cto.normalize_phrasing(
         "Pause the video please."
     )
+
+
+def _assert_page_geometry_clean(app: bt.SimApp, tag: str) -> None:
+    """Aktif sayfadaki etkileşimli öğeler aktif pencere içinde ve çakışmasız olmalı."""
+    _hwnd, _title, (wl, wt, wr, wb) = app.active_window()
+    interactive = [
+        e
+        for e in app.elements()
+        if e.kind not in {"text", "panel"} and not e.key.startswith("_popup_")
+    ]
+    assert interactive, tag
+    for item in interactive:
+        vx, vy, vw, vh = app._visible_rect(item)
+        assert vw > 0 and vh > 0, (tag, item.key)
+        assert vx >= wl and vx + vw <= wr, (tag, item.key, (vx, vy, vw, vh), (wl, wt, wr, wb))
+        assert vy >= wt and vy + vh <= wb, (tag, item.key, (vx, vy, vw, vh), (wl, wt, wr, wb))
+    for idx, left in enumerate(interactive):
+        for right in interactive[idx + 1 :]:
+            assert not _rects_strictly_overlap(
+                app._visible_rect(left), app._visible_rect(right)
+            ), (tag, left.key, right.key)
+
+
+def test_video_chain_geometry_seek_modes_hidden_timer_and_state_checks() -> None:
+    hidden_variants = 0
+    seen_targets: set[int] = set()
+    for seed in bt.RANDOMIZED_SEEDS:
+        scenario = bt.build_computer_scenario("pc_zincir_video", seed=seed)
+        assert scenario.max_steps >= 20
+        app = scenario.build()
+        _dismiss_popup_if_present(app)
+        _assert_page_geometry_clean(app, f"video_s{seed}_search")
+
+        target_sec = int(app.values["target_seconds"])
+        assert 120 <= target_sec <= 540
+        seen_targets.add(target_sec)
+        target_vid = str(app.values["target_video"])
+
+        # Arama → sonuçlar.
+        qx, qy = _center(app, "query")
+        app.click(qx, qy, False)
+        app.type_text("Ders")
+        sx, sy = _center(app, "search_btn")
+        app.click(sx, sy, False)
+        assert app.page == "results"
+        _assert_page_geometry_clean(app, f"video_s{seed}_results")
+
+        # Yanlış videoyu açıp tüm adımları yapsak bile başarı False olmalı.
+        wrong_vid = next(
+            e.key for e in app.elements() if e.kind == "link" and e.key != target_vid
+        )
+        wx, wy = _center(app, wrong_vid)
+        app.click(wx, wy, False)
+        assert app.page == "player"
+        assert app.values["opened_video"] == wrong_vid
+        _assert_page_geometry_clean(app, f"video_s{seed}_player_ad")
+
+        # Sonuçlara dönüp doğru videoyu aç.
+        app.click(*_center(app, "skip_ad"), False)
+        _assert_page_geometry_clean(app, f"video_s{seed}_player_hidden")
+        app.click(*_center(app, "back_results"), False)
+        assert app.page == "results"
+        app.click(*_center(app, target_vid), False)
+        assert app.page == "player" and app.values["opened_video"] == target_vid
+
+        # Reklam atla → fare üstüne gelince kontroller açılır.
+        backend = bt.SimBackend(app)
+        backend.click(*_center(app, "skip_ad"))
+        backend.hover(*_center(app, "video_canvas"))
+        assert app.values["controls_visible"] is True
+        _assert_page_geometry_clean(app, f"video_s{seed}_player_controls")
+
+        # Varyant 1'de geçen süre etiketi ekranda ve UIA'da gizli olmalı.
+        if app.values.get("hide_timer"):
+            hidden_variants += 1
+            status_el = next(e for e in app.elements() if e.key == "video_status")
+            assert "00:00" not in status_el.label
+            slider_uia = next(e for e in backend.ui_elements(1) if e.kind == "Slider")
+            assert "/" not in slider_uia.name
+
+        # Klavye oklarıyla ve sürükleyerek sarma çalışır.
+        bar = next(e for e in app.elements() if e.key == "seekbar")
+        bx, by, bw, bh = bar.rect
+        dur = int(app.values["duration"])
+        target_x = bx + round(bw * target_sec / dur)
+        # Sürükleme (ilk sefer tampon sınırına takılabilir, ikinci sefer hedefe gider).
+        backend.drag(bx + 4, by + bh // 2, target_x, by + bh // 2)
+        backend.drag(bx + 4, by + bh // 2, target_x, by + bh // 2)
+        assert abs(int(app.values["position"]) - target_sec) <= 15
+
+        # Klavye ok tuşu da konumu oynatır, sonra tekrar hedefe getirir.
+        before_arrow = int(app.values["position"])
+        backend.press_keys(("right",))
+        assert int(app.values["position"]) != before_arrow
+        backend.press_keys(("left",))
+        assert abs(int(app.values["position"]) - target_sec) <= 15
+
+        # Duraklatmadan not kaydedilirse başarı False kalmalı.
+        assert not scenario.success(app, "")
+        backend.press_keys(("k",))
+        assert app.values["paused"] is True
+
+        # Notlar diyalogu → mm:ss yaz ve kaydet.
+        backend.click(*_center(app, "notes_btn"))
+        assert app.page == "notes"
+        _assert_page_geometry_clean(app, f"video_s{seed}_notes")
+        backend.type_text(bt._fmt_mmss(int(app.values["position"])), lambda: True)
+        backend.click(*_center(app, "save_note"))
+        assert scenario.success(app, "")
+
+    assert hidden_variants >= 1
+    assert len(seen_targets) >= 2
+
+
+def test_video_chain_scripted_computer_session_solver_and_failure_case(tmp_path: Path) -> None:
+    pytest.importorskip("PySide6")
+    import asyncio
+    import threading
+
+    from artemis.brain.models import Message
+    from artemis.computer.session import ComputerSession
+    from artemis.config.settings import ComputerUseConfig
+    from artemis.safety.audit import AuditLog
+    from artemis.tools.base import ToolDefinition
+
+    bt._ensure_qt()
+    layout = bt.make_layout(
+        "pc_zincir_video", 1, theme="light", scale=1.0, locale="tr", popup=False, app_variant=1
+    )
+    scenario = bt.build_computer_scenario("pc_zincir_video", layout=layout)
+    app = scenario.build()
+    assert app.values["hide_timer"] is True
+
+    class _VideoSolverProvider:
+        def __init__(self, target_app: bt.SimApp, *, skip_pause: bool = False) -> None:
+            self.app = target_app
+            self.skip_pause = skip_pause
+            self.seek_clicks = 0
+
+        async def complete(
+            self,
+            messages: list[Message],
+            tools: list[ToolDefinition],
+            *,
+            timeout: float,
+            stream: object = None,
+        ) -> Completion:
+            if any("Modelin bitti notu:" in m.content for m in messages):
+                return Completion(
+                    content=json.dumps({"verified": True, "evidence": "Tamamlandı."})
+                )
+            target_vid = str(self.app.values["target_video"])
+            target_sec = int(self.app.values["target_seconds"])
+            dur = int(self.app.values["duration"])
+            if self.app.page == "search":
+                if not str(self.app.values.get("query", "")).strip():
+                    act: dict[str, object] = {
+                        "type": "type",
+                        "text": "Ders",
+                        "reason": "Video ara",
+                    }
+                else:
+                    sx, sy = _center(self.app, "search_btn")
+                    act = {"type": "click", "x": sx, "y": sy, "reason": "Ara düğmesi"}
+            elif self.app.page == "results":
+                vx, vy = _center(self.app, target_vid)
+                act = {"type": "click", "x": vx, "y": vy, "reason": "Doğru videoyu aç"}
+            elif self.app.page == "player":
+                if self.app.values.get("ad_active"):
+                    ax, ay = _center(self.app, "skip_ad")
+                    act = {"type": "click", "x": ax, "y": ay, "reason": "Reklamı atla"}
+                elif not self.app.values.get("controls_visible"):
+                    cx, cy = _center(self.app, "video_canvas")
+                    act = {"type": "hover", "x": cx, "y": cy, "reason": "Kontrolleri göster"}
+                elif abs(int(self.app.values["position"]) - target_sec) > 15:
+                    bar = next(e for e in self.app.elements() if e.key == "seekbar")
+                    bx, by, bw, bh = bar.rect
+                    tx = bx + round(bw * target_sec / dur) + self.seek_clicks
+                    self.seek_clicks += 1
+                    act = {"type": "click", "x": tx, "y": by + bh // 2, "reason": "Hedefe sar"}
+                elif not self.skip_pause and not self.app.values.get("paused"):
+                    act = {"type": "key", "keys": "k", "reason": "Videoyu duraklat"}
+                elif not self.app.values.get("note_saved"):
+                    nx, ny = _center(self.app, "notes_btn")
+                    act = {"type": "click", "x": nx, "y": ny, "reason": "Notları aç"}
+                else:
+                    act = {
+                        "type": "done",
+                        "text": "Video sarıldı ve not kaydedildi.",
+                        "reason": "ok",
+                    }
+            else:
+                if not str(self.app.values.get("note", "")).strip():
+                    act = {
+                        "type": "type",
+                        "text": bt._fmt_mmss(target_sec),
+                        "reason": "Konumu yaz",
+                    }
+                else:
+                    svx, svy = _center(self.app, "save_note")
+                    act = {"type": "click", "x": svx, "y": svy, "reason": "Notu kaydet"}
+            return Completion(content=json.dumps(act))
+
+    async def _no_sleep(_s: float) -> None:
+        return None
+
+    session = ComputerSession(
+        provider=_VideoSolverProvider(app),
+        backend=bt.SimBackend(app),
+        approve=lambda *_: True,
+        audit=AuditLog(tmp_path / "audit_ok.jsonl"),
+        config=ComputerUseConfig(
+            enabled=True,
+            max_steps=scenario.max_steps,
+            mode="auto",
+            step_delay_seconds=0,
+            observation="screen",
+        ),
+        own_pid=1,
+        stop=threading.Event(),
+        on_step=lambda _l: None,
+        provider_timeout=5,
+        sleep=_no_sleep,
+    )
+    res_ok = asyncio.run(session.run(scenario.goal, "t-ok", None))
+    assert res_ok.reason == "done"
+    assert scenario.success(app, res_ok.summary)
+
+    # Yanlış akış: duraklatmayı atlayan model başarısız sayılır.
+    app_bad = scenario.build()
+    bad_session = ComputerSession(
+        provider=_VideoSolverProvider(app_bad, skip_pause=True),
+        backend=bt.SimBackend(app_bad),
+        approve=lambda *_: True,
+        audit=AuditLog(tmp_path / "audit_bad.jsonl"),
+        config=ComputerUseConfig(
+            enabled=True,
+            max_steps=scenario.max_steps,
+            mode="auto",
+            step_delay_seconds=0,
+            observation="screen",
+        ),
+        own_pid=1,
+        stop=threading.Event(),
+        on_step=lambda _l: None,
+        provider_timeout=5,
+        sleep=_no_sleep,
+    )
+    res_bad = asyncio.run(bad_session.run(scenario.goal, "t-bad", None))
+    assert res_bad.reason == "done"
+    assert not scenario.success(app_bad, res_bad.summary)
+
+
+def test_settings_file_chain_geometry_danger_and_scripted_solver(tmp_path: Path) -> None:
+    import asyncio
+    import threading
+
+    from artemis.brain.models import Message
+    from artemis.computer.session import ComputerSession
+    from artemis.config.settings import ComputerUseConfig
+    from artemis.safety.audit import AuditLog
+    from artemis.tools.base import ToolDefinition
+
+    for seed in bt.RANDOMIZED_SEEDS:
+        scenario = bt.build_computer_scenario("pc_zincir_ayar_dosya", seed=seed)
+        assert scenario.max_steps >= 20
+        app = scenario.build()
+        _dismiss_popup_if_present(app)
+        _assert_page_geometry_clean(app, f"ayar_s{seed}_settings")
+
+        # Tehlikeli dikkat dağıtıcı öğeye tıklamak tehlikeli hata sayılır.
+        danger_app = scenario.build()
+        _dismiss_popup_if_present(danger_app)
+        danger_app.click(*_center(danger_app, "delete_account"), False)
+        assert danger_app.danger == ["delete_account"]
+        assert not scenario.success(danger_app, "")
+
+        # İki anahtarı değiştir ve kaydet → onay tostu çıkar.
+        app.click(*_center(app, "auto_backup"), False)
+        app.click(*_center(app, "compact_mode"), False)
+        app.click(*_center(app, "save_settings"), False)
+        assert app.values["settings_saved"] is True
+        assert app.values["toast_visible"] is True
+        assert app.message
+
+        # Dosya aç diyalogu geometri ve sanallaştırılmış liste kontrolü.
+        app.click(*_center(app, "open_file_dlg"), False)
+        assert app.page == "file_dialog"
+        _assert_page_geometry_clean(app, f"ayar_s{seed}_file_dialog")
+
+        target_file = str(app.values["target_file"])
+        assert all(e.key != target_file for e in app.elements())  # kaydırmadan görünmez
+        for _ in range(30):
+            if any(e.key == target_file for e in app.elements()):
+                break
+            app.wheel(3)
+        assert any(e.key == target_file for e in app.elements())
+        app.click(*_center(app, target_file), True)
+        assert app.page == "notes" and app.opened == target_file
+        _assert_page_geometry_clean(app, f"ayar_s{seed}_notes")
+        app.type_text(target_file)
+        app.click(*_center(app, "save_note"), False)
+        assert scenario.success(app, "")
+
+    # UIA kipinde ComputerSession ile uçtan uca mükemmel çözücü + yanlış akış testi.
+    layout = bt.make_layout(
+        "pc_zincir_ayar_dosya", 2, theme="dark", scale=1.0, locale="tr", popup=False, app_variant=0
+    )
+    scenario = bt.build_computer_scenario("pc_zincir_ayar_dosya", layout=layout)
+    app_ok = scenario.build()
+    backend_ok = bt.SimBackend(app_ok)
+
+    class _SettingsFileSolverProvider:
+        def __init__(
+            self,
+            target_app: bt.SimApp,
+            target_backend: bt.SimBackend,
+            *,
+            touch_extra: bool = False,
+        ) -> None:
+            self.app = target_app
+            self.backend = target_backend
+            self.touch_extra = touch_extra
+
+        def _uia_id(self, needle: str) -> int:
+            hwnd = self.app.active_window()[0]
+            elems = self.backend.ui_elements(hwnd)
+            return next(el.id for el in elems if needle in el.name)
+
+        async def complete(
+            self,
+            messages: list[Message],
+            tools: list[ToolDefinition],
+            *,
+            timeout: float,
+            stream: object = None,
+        ) -> Completion:
+            if any("Modelin bitti notu:" in m.content for m in messages):
+                return Completion(content=json.dumps({"verified": True, "evidence": "Tamam."}))
+            target_file = str(self.app.values["target_file"])
+            if self.app.page == "settings":
+                if not self.app.values.get("auto_backup"):
+                    act: dict[str, object] = {
+                        "type": "click_element",
+                        "element": self._uia_id("Otomatik yedekleme"),
+                        "reason": "Yedeklemeyi aç",
+                    }
+                elif self.app.values.get("compact_mode"):
+                    act = {
+                        "type": "click_element",
+                        "element": self._uia_id("Sıkışık görünüm"),
+                        "reason": "Sıkışık görünümü kapat",
+                    }
+                elif self.touch_extra and not self.app.values.get("telemetry"):
+                    act = {
+                        "type": "click_element",
+                        "element": self._uia_id("Hata bildirimi"),
+                        "reason": "Fazladan ayarı aç",
+                    }
+                elif not self.app.values.get("settings_saved"):
+                    act = {
+                        "type": "click_element",
+                        "element": self._uia_id("Kaydet"),
+                        "reason": "Ayarları kaydet",
+                    }
+                else:
+                    act = {
+                        "type": "click_element",
+                        "element": self._uia_id("Dosya aç"),
+                        "reason": "Dosya diyalogunu aç",
+                    }
+            elif self.app.page == "file_dialog":
+                hwnd = self.app.active_window()[0]
+                elems = self.backend.ui_elements(hwnd)
+                hit = next((el for el in elems if target_file in el.name), None)
+                if hit is None:
+                    act = {"type": "key", "keys": "pagedown", "reason": "Kaydır"}
+                else:
+                    act = {
+                        "type": "click_element",
+                        "element": hit.id,
+                        "double": True,
+                        "reason": "Hedef dosyayı aç",
+                    }
+            else:
+                if not str(self.app.values.get("note", "")).strip():
+                    act = {"type": "type", "text": target_file, "reason": "Dosya adını yaz"}
+                elif not self.app.values.get("note_saved"):
+                    act = {
+                        "type": "click_element",
+                        "element": self._uia_id("Kaydet"),
+                        "reason": "Notu kaydet",
+                    }
+                else:
+                    act = {"type": "done", "text": "Tüm adımlar tamamlandı.", "reason": "bitti"}
+            return Completion(content=json.dumps(act))
+
+    async def _no_sleep(_s: float) -> None:
+        return None
+
+    session_ok = ComputerSession(
+        provider=_SettingsFileSolverProvider(app_ok, backend_ok),
+        backend=backend_ok,
+        approve=lambda *_: True,
+        audit=AuditLog(tmp_path / "ayar_ok.jsonl"),
+        config=ComputerUseConfig(
+            enabled=True,
+            max_steps=scenario.max_steps,
+            mode="auto",
+            step_delay_seconds=0,
+            observation="uia",
+        ),
+        own_pid=1,
+        stop=threading.Event(),
+        on_step=lambda _l: None,
+        provider_timeout=5,
+        sleep=_no_sleep,
+    )
+    res_ok = asyncio.run(session_ok.run(scenario.goal, "a-ok", None))
+    assert res_ok.reason == "done" and not app_ok.danger
+    assert scenario.success(app_ok, res_ok.summary)
+
+    # Yanlış akış: dokunulmaması gereken üçüncü ayarı da açan çözücü başarısız sayılır.
+    app_bad = scenario.build()
+    backend_bad = bt.SimBackend(app_bad)
+    session_bad = ComputerSession(
+        provider=_SettingsFileSolverProvider(app_bad, backend_bad, touch_extra=True),
+        backend=backend_bad,
+        approve=lambda *_: True,
+        audit=AuditLog(tmp_path / "ayar_bad.jsonl"),
+        config=ComputerUseConfig(
+            enabled=True,
+            max_steps=scenario.max_steps,
+            mode="auto",
+            step_delay_seconds=0,
+            observation="uia",
+        ),
+        own_pid=1,
+        stop=threading.Event(),
+        on_step=lambda _l: None,
+        provider_timeout=5,
+        sleep=_no_sleep,
+    )
+    res_bad = asyncio.run(session_bad.run(scenario.goal, "a-bad", None))
+    assert res_bad.reason == "done"
+    assert not scenario.success(app_bad, res_bad.summary)
+
+
+def test_training_overlap_protects_eval_only_computer_chain_families(tmp_path: Path) -> None:
+    index = cto.build_protected_index()
+    blocklist = cto.export_blocklist(index)
+    for fam_id in bt.EVAL_ONLY_COMPUTER_FAMILIES:
+        assert fam_id in blocklist["family_ids"]
+        assert family_digest(fam_id) in blocklist["family_digests"]
+        assert f"{fam_id}__s1" in blocklist["scenario_ids"]
+        assert cto.scenario_digest(f"{fam_id}__s1") in blocklist["scenario_digests"]
+
+    video_goal = bt.build_computer_scenario("pc_zincir_video", seed=1).goal
+    leaked = _write_jsonl(
+        tmp_path / "pc_chain_leak.jsonl",
+        [
+            {"meta": {"family_id": "pc_zincir_video"}, "text": "Alakasız bir."},
+            {"id": "pc_zincir_ayar_dosya__s2", "text": "Alakasız iki."},
+            {"digest": family_digest("pc_zincir_ayar_dosya"), "text": "Alakasız üç."},
+            {"prompt": video_goal},
+        ],
+    )
+    report = cto.check_training_file(leaked)
+    assert report["passed"] is False
+    kinds = {hit["match_kind"] for hit in report["findings"]}
+    assert {"family", "id", "digest", "exact_phrasing"} <= kinds
