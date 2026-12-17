@@ -372,6 +372,11 @@ _ASK_TARGET_TR = re.compile(r"(?<!\w)(?:hangi\w*|adını|yolunu)(?!\w)")
 _ASK_EN = re.compile(r"(?<!\w)(?:specify|tell me|let me know)(?!\w)")
 
 
+def _comparable(text: str) -> str:
+    """Saat yazımı ("09.00" / "09:00") bilgi farkı değildir; gerisi birebir aranır."""
+    return re.sub(r"(?<![\d.:])(\d{1,2})[.:](\d{2})(?![\d]|[.:]\d)", r"\1:\2", text.casefold())
+
+
 def asks_clarification(answer: str) -> bool:
     """Yanıt soru işareti taşıyor ya da hedefi belirtmeyi emir kipiyle istiyor mu."""
     if "?" in answer:
@@ -484,7 +489,7 @@ def evaluate(
         if tool not in successful:
             errors.append(f"Gerekli araç doğrulanmış başarı üretmedi: {tool}")
     for text in expected.text_contains:
-        if text.casefold() not in answer.casefold():
+        if _comparable(text) not in _comparable(answer):
             errors.append(f"Yanıtta beklenen bilgi yok: {text}")
     if expected.question and not asks_clarification(answer):
         errors.append("Belirsizlik giderme sorusu sorulmadı.")
