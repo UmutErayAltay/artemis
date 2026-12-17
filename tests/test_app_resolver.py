@@ -485,3 +485,11 @@ async def test_named_or_confirmed_app_still_closes(tmp_path: Path, said: str) ->
     context.user_text = said
     await _dispatch(context, "close_application", {"name": "Brave"}, approve=True)
     assert desktop.closed == [APPS["Brave"]]
+
+
+async def test_taught_alias_spoken_as_two_words_is_not_misheard(tmp_path: Path) -> None:
+    context, desktop = _context(tmp_path)
+    alias_store(context.settings.state_dir).save({"vskod": "Visual Studio Code"})
+    context.user_text = "VS kod aç."
+    await _dispatch(context, "open_application", {"name": "Visual Studio Code"})
+    assert desktop.opened == [APPS["Visual Studio Code"]]

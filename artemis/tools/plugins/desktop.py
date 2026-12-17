@@ -65,13 +65,17 @@ def _misheard(context: ToolContext, match: AppMatch) -> tuple[str, AppMatch] | N
         return None
     said = normalize(context.user_text)
     parts = [match.name, *(word for word in match.name.split() if len(normalize(word)) >= 3)]
+    # Öğretilmiş takma ad ayrı yazılabilir ("VS kod" -> "vskod"); sözcük sözcük aranmaz.
+    parts += [
+        alias
+        for alias, target in application_aliases(context).items()
+        if target == match.name and len(alias) >= 3
+    ]
     if any(normalize(part) in said for part in parts):
         return None
     suspect: tuple[str, AppMatch] | None = None
     for word in re.findall(r"[^\W_]{3,}", context.user_text):
         heard = application_match(context, word, fuzzy=True)
-        if heard.kind == "alias" and heard.name == match.name:
-            return None
         if (heard.kind == "fuzzy" and heard.name == match.name) or (
             heard.kind == "ambiguous" and match.name in heard.candidates
         ):
