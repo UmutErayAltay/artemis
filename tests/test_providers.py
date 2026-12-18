@@ -852,5 +852,7 @@ async def test_ollama_call_options_apply_only_while_set(
     first, second = (request[1] for request in http_server.requests)
     assert (first["format"], first["keep_alive"]) == ({"type": "object"}, "10m")
     assert first["options"]["num_predict"] == 512
+    assert second["options"]["repeat_penalty"] == 1.15  # döngü önlemi
+    assert "repeat_penalty" not in first["options"]
     assert "format" not in second and "keep_alive" not in second
     assert second["options"]["num_predict"] > 512
