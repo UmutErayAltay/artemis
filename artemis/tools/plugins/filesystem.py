@@ -482,6 +482,16 @@ class DeleteFile(BaseTool):
             if not path.is_file():
                 raise ValueError("Silinecek hedef normal bir dosya olmalı.")
             root = context.workspace.resolve()
+            said = (context.user_text or "").casefold()
+            if (
+                path.parent != root
+                and path.parent.name.casefold() in said
+                and path.stem.casefold() not in said
+            ):
+                # Klasör silme desteklenmez; model içindeki dosyaları tek tek silerek bunu aşamaz.
+                raise ValueError(
+                    "Kullanıcı dosyayı değil klasörü istedi; klasör içeriği tek tek silinmez."
+                )
             journal = context.services.get("undo_journal")
             if journal is None:
                 journal = UndoJournal(context.settings.state_dir)
