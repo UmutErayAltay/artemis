@@ -856,11 +856,12 @@ html.is-world .waypoint-rail {
   transition: opacity 220ms var(--ease-out);
 }
 
+/* Pet balonu sohbet ile yazma çubuğu arasındaki boşlukta durur; Gönder düğmesini kapatmaz */
 .chat-pet {
   position: absolute;
-  right: 10px;
-  bottom: -18px;
-  width: clamp(270px, 53%, 390px);
+  right: 2.5%;
+  bottom: 16%;
+  width: clamp(200px, 43%, 340px);
   z-index: 3;
   pointer-events: none;
   will-change: transform, opacity;
@@ -873,7 +874,7 @@ html.is-world .waypoint-rail {
 }
 
 .chat-beat {
-  margin: 26px 0 0;
+  margin: 14px 0 0;
   font-size: 0.8125rem;
   line-height: 1.45;
   color: var(--muted);
@@ -1444,6 +1445,11 @@ html:not(.is-world) .pane {
   box-shadow: var(--shadow-pane);
 }
 
+html:not(.is-world) .pane > img {
+  width: 100%;
+  height: auto;
+}
+
 html:not(.is-world) .pane--computer,
 html:not(.is-world) .pane--chat {
   border: none;
@@ -1589,6 +1595,11 @@ html.is-world .world-camera .pane {
     rotateX(var(--rx, 0deg));
 }
 
+html.is-world .world-camera .pane > img {
+  width: 100%;
+  height: auto;
+}
+
 /* Very slow transform-only drift for the Scene 6 constellation (stops on Esc & reduced-motion) */
 @keyframes constellation-drift {
   0%,
@@ -1636,8 +1647,8 @@ html.is-world.is-close:not(.is-motion-stopped) .pane--welcome {
   animation: constellation-drift 26s ease-in-out infinite;
 }
 
-/* Subtle desaturation during the Peak freeze (excludes approval.png itself) */
-html.is-world .world-camera .pane:not(.pane--approval) {
+/* Durma sahnesinde arka plan soluklaşır; onay ve uyarı pencereleri net kalır */
+html.is-world .world-camera .pane:not(.pane--approval):not(.pane--auto-warn) {
   filter: saturate(calc(1 - var(--peak-desat) * 0.65));
 }
 
@@ -1694,13 +1705,14 @@ html.is-world .pane--projects {
   opacity: 0;
 }
 
+/* Uyarı penceresi doğal boyutuna yakın ve dikey eğimsiz tutulur ki metin bulanıklaşmasın */
 html.is-world .pane--auto-warn {
-  width: min(28vw, 380px);
+  width: min(32vw, 440px);
   --px: calc(2780px * var(--vw-scale, 1));
-  --py: -205px;
-  --pz: -500px;
-  --ry: -6deg;
-  --rx: 2deg;
+  --py: -185px;
+  --pz: -280px;
+  --ry: -3deg;
+  --rx: 0deg;
   opacity: 0;
 }
 
@@ -1857,9 +1869,10 @@ html.is-world .scene-scrim {
   z-index: 0;
 }
 
+/* Giriş geçişi yalnız başlık ve düğmelerin arkasında biter; alttaki ekran görüntüsünü soluklaştırmaz */
 html.is-world .scene-scrim--centre {
   background: radial-gradient(
-    ellipse 64% 48% at 50% 34%,
+    ellipse 60% 23% at 50% 20%,
     var(--scrim-solid) 0%,
     var(--scrim-mid) 56%,
     var(--scrim-clear) 100%
@@ -2010,7 +2023,13 @@ html.is-world .counter-sentinel {
     font-size: clamp(2.5rem, 11vw, 3.35rem);
   }
 
+  /* Mobilde fiziksel Esc tuşu olmadığından düğmede yalnızca Durdur/Devam görünür */
+  .chrome-esc kbd {
+    display: none;
+  }
+
   .hero-slogan {
+    margin-top: var(--sp-2);
     font-size: 0.875rem;
     line-height: 1.48;
   }
@@ -2055,11 +2074,11 @@ html.is-world .counter-sentinel {
     height: auto;
   }
 
-  html.is-world .world-camera .pane--panel     { width: min(82vw, 356px); --py: -145px; --pz: -120px; --ry: 0deg; --rx: 2.5deg; }
+  html.is-world .world-camera .pane--panel     { width: min(82vw, 340px); --py: clamp(160px, 21vh, 195px); --pz: -120px; --ry: 0deg; --rx: 2deg; }
   html.is-world .world-camera .pane--computer  { width: min(88vw, 356px); --py:  810px; --pz: -120px; --ry: 0deg; --rx: 1.5deg; }
   html.is-world .world-camera .pane--chat      { width: calc(100vw - 36px); --py: 2005px; --pz: -40px; --ry: 0deg; --rx: 1deg; }
   html.is-world .world-camera .pane--projects  { width: min(76vw, 300px); --py:  810px; --pz: -220px; opacity: 0; }
-  html.is-world .world-camera .pane--auto-warn { width: min(64vw, 250px); --py: 2675px; --pz: -380px; opacity: 0; }
+  html.is-world .world-camera .pane--auto-warn { width: min(74vw, 290px); --py: 2665px; --pz: -220px; --rx: 0deg; opacity: 0; }
   html.is-world .world-camera .pane--target    { width: min(80vw, 310px); --py: 2745px; --pz: -150px; }
   html.is-world .world-camera .pane--approval  { width: min(76vw, 300px); --py: 2752px; --pz: -120px; }
   html.is-world .world-camera .pane--settings  { width: min(84vw, 330px); --py: 3685px; --pz: -260px; opacity: 0; }
@@ -2074,7 +2093,6 @@ html.is-world .counter-sentinel {
   }
 
   /* Band scrim protects lower-half copy across full mobile width */
-  html.is-world .scene-scrim--centre,
   html.is-world .scene-scrim--lead,
   html.is-world .scene--screen .scene-scrim--lead,
   html.is-world .scene-scrim--split,
@@ -2085,6 +2103,16 @@ html.is-world .counter-sentinel {
       var(--scrim-clear) 34%,
       var(--scrim-mid) 50%,
       var(--scrim-solid) 66%
+    );
+  }
+
+  /* Giriş sahnesi mobilde başlık ve düğmeleri üstte tutar; geçiş görsele taşmaz */
+  html.is-world .scene--hero .scene-scrim--centre {
+    background: linear-gradient(
+      to bottom,
+      var(--scrim-solid) 0%,
+      var(--scrim-mid) 42%,
+      var(--scrim-clear) 58%
     );
   }
 
@@ -2123,11 +2151,12 @@ html.is-world .counter-sentinel {
     padding-top: 4.75rem;
   }
 
+  /* Mobilde başlık ve İndir düğmesi ekranın üst bölümünde başlar; küçük ekranlarda dışarı taşmaz */
   html.is-world .scene--hero .scene-body--centre {
-    justify-content: flex-end;
+    justify-content: flex-start;
     align-items: center;
     text-align: center;
-    padding-top: 4rem;
+    padding-top: clamp(3.75rem, 8svh, 5rem);
   }
 
   html.is-world .scene--close .scene-body--centre {
@@ -2260,13 +2289,17 @@ html.is-world .counter-sentinel {
     margin-top: var(--sp-4);
   }
 
+  .scene--hero .action-row {
+    margin-top: var(--sp-3);
+  }
+
   .honest-note {
     margin-top: var(--sp-3);
     font-size: 0.75rem;
   }
 
   .hero-unsigned {
-    margin-top: var(--sp-4);
+    margin-top: 10px;
     font-size: 0.72rem;
   }
 
@@ -2374,7 +2407,7 @@ html.is-world .counter-sentinel {
   opacity: 1 !important;
 }
 
-:root.is-motion-stopped .world-camera .pane:not(.pane--approval) {
+:root.is-motion-stopped .world-camera .pane:not(.pane--approval):not(.pane--auto-warn) {
   filter: none;
 }
 
