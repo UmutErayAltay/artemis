@@ -246,14 +246,22 @@ async def test_media_target_comes_from_user_text_when_model_leaves_auto(
     assert service.calls[0][2] == target
 
 
-async def test_explicit_model_target_wins_over_user_text(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("text", "chosen", "expected"),
+    [("müziği duraklat", "video", "music"), ("duraklat", "music", "auto")],
+)
+async def test_user_text_target_wins_over_model_guess(
+    tmp_path: Path, text: str, chosen: str, expected: str
+) -> None:
+    # Kullanıcı hedef söylemediyse model tahminiyle kaynak seçilmez; servis auto'da
+    # birden çok çalan varsa hiçbir şey yapmaz ve sorar (bench media_ambiguous_pause_asks).
     service = FakeService(SystemOutcome("ok", "Tamam."))
     gate, context = env(tmp_path, service)
-    context.user_text = "müziği duraklat"
+    context.user_text = text
     await gate.dispatch(
-        call("media_control", action="play_pause", target="video"), context, TurnState(), never
+        call("media_control", action="play_pause", target=chosen), context, TurnState(), never
     )
-    assert service.calls == [("session", "pause", "video")]
+    assert service.calls == [("session", "pause", expected)]
 
 
 @pytest.mark.parametrize(
