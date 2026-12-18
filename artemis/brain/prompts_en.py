@@ -192,6 +192,12 @@ NUDGE_MESSAGE = (
     "state your assumption at the end."
 )
 
+SCREEN_CHECK_MESSAGE = (
+    "The user asked for on-screen clicking or navigation but computer_use was not called; "
+    "opening or focusing a window is not enough. Give the whole goal (e.g. \"go to youtube.com "
+    "and click a random video\") in a single computer_use call. If you cannot, say plainly "
+    "that it was not done; do not describe it as done."
+)
 COMPLETION_CHECK_MESSAGE = (
     "Before finishing, check every part of the user's request (all extensions, matching "
     "files, target folders, and the requested output). If a step is missing, complete it "

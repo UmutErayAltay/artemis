@@ -304,10 +304,12 @@ def test_host_esc_sets_stop_and_status_is_cleared(fake_hotkey: type[FakeHotkey])
         hotkey = fake_hotkey.instances[0]
         assert hotkey.text == "escape" and not stop.is_set()
         hotkey.on_press()
+        hotkey.on_press()
         assert stop.is_set()
         on_step("Adım 1: x")
         assert approve("computer_action", {}) is True
-    assert hotkey.stopped and statuses == ["Adım 1: x", ""]
+    assert hotkey.stopped
+    assert statuses == ["Durdurmak için Esc'e bir kez daha basın", "Adım 1: x", ""]
 
 
 def test_host_esc_also_cancels_turn(fake_hotkey: type[FakeHotkey]) -> None:
@@ -315,8 +317,41 @@ def test_host_esc_also_cancels_turn(fake_hotkey: type[FakeHotkey]) -> None:
     host = ComputerHost(lambda *_: True, lambda _: None, on_escape=lambda: calls.append(True))
     with host.session() as (stop, _, _):
         fake_hotkey.instances[0].on_press()
+        fake_hotkey.instances[0].on_press()
         # Bayrak önce kalkar: tur iptali yetişmese de sıradaki eylem çalışmaz.
         assert stop.is_set() and calls == [True]
+
+
+def test_host_single_esc_does_not_stop_but_warns(fake_hotkey: type[FakeHotkey]) -> None:
+    """Modelin kendi tek Esc'i oturumu bitirmez; ilk basış yalnız uyarır."""
+    statuses: list[str] = []
+    calls: list[bool] = []
+    host = ComputerHost(lambda *_: True, statuses.append, on_escape=lambda: calls.append(True))
+    with host.session() as (stop, _, _):
+        fake_hotkey.instances[0].on_press()
+        assert not stop.is_set() and calls == []
+    assert statuses[0] == "Durdurmak için Esc'e bir kez daha basın"
+
+
+def test_host_double_esc_respects_time_window(fake_hotkey: type[FakeHotkey]) -> None:
+    now = [100.0]
+    host = ComputerHost(lambda *_: True, lambda _: None, clock=lambda: now[0])
+    with host.session() as (stop, _, _):
+        press = fake_hotkey.instances[0].on_press
+        press()
+        now[0] += host_module.ESC_DOUBLE_WINDOW + 0.1  # pencere geçti: bu yeni ilk basış
+        press()
+        assert not stop.is_set()
+        now[0] += 0.5  # pencere içinde ikinci basış
+        press()
+        assert stop.is_set()
+
+
+def test_host_stop_active_still_stops_in_one_call(fake_hotkey: type[FakeHotkey]) -> None:
+    """Telegram /durdur gibi doğrudan çağrılar çift basış istemez."""
+    host = ComputerHost(lambda *_: True, lambda _: None)
+    with host.session() as (stop, _, _):
+        assert host.stop_active() is True and stop.is_set()
 
 
 def test_host_reports_missing_esc_and_still_runs(fake_hotkey: type[FakeHotkey]) -> None:
