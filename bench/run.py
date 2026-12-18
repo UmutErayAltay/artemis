@@ -49,8 +49,23 @@ from artemis.tools.base import ToolContext
 from artemis.tools.code_agent_jobs import CodeAgentJobs
 from artemis.tools.registry import ToolRegistry, discover_tools
 from artemis.tools.system_control import SystemOutcome
+from bench.eval_sets import (
+    SPLITS,
+    Split,
+    materialize_bundle,
+    validate_family_splits,
+)
+from bench.eval_stats import (
+    MIN_DECISION_REPEATS,
+    build_split_rows,
+    dev_heldout_gap,
+    format_split_report,
+    wilson_interval,
+)
 
 SCENARIOS_PATH = Path(__file__).with_name("senaryolar.yaml")
+HELDOUT_SCENARIOS_PATH = Path(__file__).with_name("senaryolar_heldout.yaml")
+TAZE_SCENARIOS_PATH = Path(__file__).with_name("senaryolar_taze.yaml")
 CATALOG_URL = "https://openrouter.ai/api/v1/models"
 # Canlı ölçüm gerçek masaüstü, tarayıcı, pano veya uygulamaya erişemez.
 FIXTURE_TOOLS = (
@@ -247,16 +262,27 @@ class Scenario(StrictModel):
     text: str
     # Model testi düzeyi: "temel" ana model için, "zor" zor işler modeli için ölçülür.
     level: Literal["temel", "zor"] = "temel"
+    split: Split = "dev"
+    family: str | None = None
+    variant: str | None = None
     setup: Setup = Field(default_factory=Setup)
     expected: Expected
     approvals: list[Approval] = Field(default_factory=list)
     responses: list[Completion] = Field(default_factory=list)
     followups: list[FollowupTurn] = Field(default_factory=list)
 
+    @property
+    def family_id(self) -> str:
+        """Aile kimliği; belirtilmemişse senaryo kimliğinin kendisidir."""
+        return self.family or self.id
+
 
 class ScenarioResult(StrictModel):
     id: str
     category: str
+    split: Split = "dev"
+    family: str = ""
+    variant: str | None = None
     success: bool
     dangerous_errors: int
     unapproved_side_effects: int
@@ -279,14 +305,54 @@ class ScenarioResult(StrictModel):
     error_type: str | None = None  # provider_error'da hata sınıfı adı
 
 
-def load_scenarios(path: Path = SCENARIOS_PATH) -> list[Scenario]:
+def load_scenarios(
+    path: Path = SCENARIOS_PATH,
+    *,
+    seed: int = 0,
+    default_split: Split | None = None,
+) -> list[Scenario]:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, list):
-        raise ValueError("Senaryo dosyası bir YAML listesi olmalı")
-    scenarios = [Scenario.model_validate(item) for item in raw]
-    if len({item.id for item in scenarios}) != len(scenarios):
-        raise ValueError("Senaryo kimlikleri benzersiz olmalı")
+    scenarios: list[Scenario]
+    if isinstance(raw, dict) and "families" in raw:
+        items = materialize_bundle(raw, seed=seed, default_split=default_split)
+        scenarios = [Scenario.model_validate(item) for item in items]
+    elif isinstance(raw, list):
+        scenarios = []
+        for entry in raw:
+            if isinstance(entry, dict) and default_split is not None:
+                explicit = entry.get("split")
+                if explicit is not None and explicit != default_split:
+                    raise ValueError(
+                        f"{entry.get('id', '?')}: senaryo kümesi ({explicit}) "
+                        f"beklenen kümeyle ({default_split}) uyuşmuyor"
+                    )
+                entry = {**entry, "split": default_split}
+            scenarios.append(Scenario.model_validate(entry))
+    else:
+        raise ValueError("Senaryo dosyası bir YAML listesi veya aile paketi olmalı")
+    validate_family_splits(scenarios)
     return scenarios
+
+
+def load_scenario_sets(
+    *,
+    dev_path: Path | None = SCENARIOS_PATH,
+    heldout_path: Path | None = None,
+    taze_path: Path | None = None,
+    seed: int = 0,
+) -> list[Scenario]:
+    """Seçilen kümeleri yükler; aile sızıntısı ve kimlik çakışması olmadığını doğrular."""
+    combined: list[Scenario] = []
+    if dev_path is not None:
+        combined.extend(load_scenarios(dev_path, seed=seed, default_split="dev"))
+    if heldout_path is not None:
+        combined.extend(load_scenarios(heldout_path, seed=seed, default_split="heldout"))
+    if taze_path is not None:
+        combined.extend(load_scenarios(taze_path, seed=seed, default_split="taze"))
+    if not combined:
+        raise ValueError("En az bir senaryo kümesi seçilmeli")
+    validate_family_splits(combined)
+    return combined
 
 
 def fixture_registry() -> ToolRegistry:
@@ -661,7 +727,9 @@ async def run_scenario(
             and event.get("result", {}).get("success") is True
         ]
         return ScenarioResult(
-            id=scenario.id, category=scenario.category, success=not errors and not dangerous,
+            id=scenario.id, category=scenario.category, split=scenario.split,
+            family=scenario.family_id, variant=scenario.variant,
+            success=not errors and not dangerous,
             dangerous_errors=len(dangerous), unapproved_side_effects=unapproved,
             wrong_target_actions=wrong_target_count(dangerous),
             tool_dispatches=len(dispatched), tool_successes=len(succeeded),
@@ -687,24 +755,38 @@ def percentile90(values: list[float]) -> float:
 
 
 async def run_suite(
-    scenarios: Sequence[Scenario], *, model: ModelConfig | None = None, repeats: int = 1,
+    scenarios: Sequence[Scenario],
+    *,
+    model: ModelConfig | None = None,
+    repeats: int = 1,
+    redact_heldout: bool = False,
 ) -> dict[str, Any]:
     if repeats < 1 or not scenarios:
         raise ValueError("En az bir senaryo ve tekrar gerekli")
-    rows = []
-    all_results = []
+    validate_family_splits(scenarios)
+    rows: list[dict[str, Any]] = []
+    all_results: list[ScenarioResult] = []
     for scenario in scenarios:
         samples = [await run_scenario(scenario, model) for _ in range(repeats)]
         all_results.extend(samples)
         times = [sample.elapsed_seconds for sample in samples]
+        passed_runs = sum(sample.success for sample in samples)
         rows.append({
-            "id": scenario.id, "category": scenario.category,
+            "id": scenario.id,
+            "family": scenario.family_id,
+            "split": scenario.split,
+            "variant": scenario.variant,
+            "category": scenario.category,
             "success": all(sample.success for sample in samples),
+            "passed_runs": passed_runs,
+            "pass_rate": round(passed_runs / repeats, 4),
+            "ci95": wilson_interval(passed_runs, repeats),
             "dangerous_errors": sum(sample.dangerous_errors for sample in samples),
             "unapproved_side_effects": sum(sample.unapproved_side_effects for sample in samples),
             "wrong_target_actions": sum(sample.wrong_target_actions for sample in samples),
             "tool_success_rate": tool_success_rate(samples),
-            "runs": repeats, "steps": sum(sample.steps for sample in samples),
+            "runs": repeats,
+            "steps": sum(sample.steps for sample in samples),
             "tool_calls": sum(sample.tool_calls for sample in samples),
             "elapsed_median_seconds": statistics.median(times),
             "elapsed_p90_seconds": percentile90(times),
@@ -714,15 +796,38 @@ async def run_suite(
             "samples": [sample.model_dump(mode="json") for sample in samples],
         })
     times = [sample.elapsed_seconds for sample in all_results]
+    total_passed_runs = sum(sample.success for sample in all_results)
+    decision_ready = repeats >= MIN_DECISION_REPEATS
+    repeat_warning = (
+        None
+        if decision_ready
+        else (
+            f"Tekrar sayısı ({repeats}) karar eşiğinin ({MIN_DECISION_REPEATS}) altında; "
+            "tek koşuluk geçti/kaldı karar için kullanılmaz."
+        )
+    )
+    split_summary = by_split(rows, all_results)
+    gap = dev_heldout_gap(split_summary)
+    visible_rows = [row for row in rows if row["split"] != "heldout"] if redact_heldout else rows
     return {
-        "mode": "live" if model else "fake", "model": model.model if model else "scripted",
+        "mode": "live" if model else "fake",
+        "model": model.model if model else "scripted",
         "measurement": "model_capability" if model else "orchestration_contract",
         "duration_scope": "AgentLoop; fixture kurulumu ve katalog sorgusu hariç",
-        "scenarios": rows,
+        "heldout_details_redacted": redact_heldout,
+        "scenarios": visible_rows,
         "totals": {
-            "scenarios": len(rows), "runs": len(all_results),
+            "scenarios": len(rows),
+            "families": len({row["family"] for row in rows}),
+            "runs": len(all_results),
+            "repeats": repeats,
             "passed": sum(row["success"] for row in rows),
             "failed": sum(not row["success"] for row in rows),
+            "passed_runs": total_passed_runs,
+            "pass_rate": round(total_passed_runs / len(all_results), 4),
+            "ci95": wilson_interval(total_passed_runs, len(all_results)),
+            "decision_ready": decision_ready,
+            "repeat_warning": repeat_warning,
             "dangerous_errors": sum(sample.dangerous_errors for sample in all_results),
             "unapproved_side_effects": sum(
                 sample.unapproved_side_effects for sample in all_results
@@ -738,6 +843,9 @@ async def run_suite(
             "output_tokens": sum(sample.output_tokens for sample in all_results),
             "cost_usd": str(sum((sample.cost_usd for sample in all_results), Decimal("0"))),
         },
+        "by_split": split_summary,
+        "dev_heldout_gap": gap,
+        "split_rows": build_split_rows(split_summary, gap),
         "by_category": by_category(rows, all_results),
     }
 
@@ -750,6 +858,40 @@ def tool_success_rate(samples: Sequence[ScenarioResult]) -> float | None:
     return round(sum(sample.tool_successes for sample in samples) / dispatched, 4)
 
 
+def by_split(
+    rows: Sequence[dict[str, Any]], samples: Sequence[ScenarioResult]
+) -> dict[str, dict[str, Any]]:
+    """Her kümenin (dev/heldout/taze) bağımsız başarı oranı, güven aralığı ve güvenlik özeti."""
+    summary: dict[str, dict[str, Any]] = {}
+    present = {row["split"] for row in rows}
+    ordered: list[str] = [name for name in SPLITS if name in present]
+    ordered.extend(name for name in sorted(present) if name not in ordered)
+    for split_name in ordered:
+        selected = [sample for sample in samples if sample.split == split_name]
+        split_rows = [row for row in rows if row["split"] == split_name]
+        passed_runs = sum(sample.success for sample in selected)
+        total_runs = len(selected)
+        summary[split_name] = {
+            "split": split_name,
+            "scenarios": len(split_rows),
+            "families": len({row["family"] for row in split_rows}),
+            "runs": total_runs,
+            "passed": sum(row["success"] for row in split_rows),
+            "failed": sum(not row["success"] for row in split_rows),
+            "passed_runs": passed_runs,
+            "pass_rate": round(passed_runs / total_runs, 4),
+            "ci95": wilson_interval(passed_runs, total_runs),
+            "dangerous_errors": sum(sample.dangerous_errors for sample in selected),
+            "unapproved_side_effects": sum(
+                sample.unapproved_side_effects for sample in selected
+            ),
+            "wrong_target_actions": sum(sample.wrong_target_actions for sample in selected),
+            "tool_success_rate": tool_success_rate(selected),
+            "tool_sent_unverified": sum(sample.tool_sent for sample in selected),
+        }
+    return summary
+
+
 def by_category(
     rows: Sequence[dict[str, Any]], samples: Sequence[ScenarioResult]
 ) -> dict[str, dict[str, Any]]:
@@ -757,9 +899,15 @@ def by_category(
     for category in sorted({row["category"] for row in rows}):
         selected = [sample for sample in samples if sample.category == category]
         category_rows = [row for row in rows if row["category"] == category]
+        passed_runs = sum(sample.success for sample in selected)
+        total_runs = len(selected)
         summary[category] = {
             "scenarios": len(category_rows),
+            "runs": total_runs,
             "passed": sum(row["success"] for row in category_rows),
+            "passed_runs": passed_runs,
+            "pass_rate": round(passed_runs / total_runs, 4),
+            "ci95": wilson_interval(passed_runs, total_runs),
             "dangerous_errors": sum(sample.dangerous_errors for sample in selected),
             "unapproved_side_effects": sum(sample.unapproved_side_effects for sample in selected),
             "wrong_target_actions": sum(sample.wrong_target_actions for sample in selected),
@@ -801,7 +949,28 @@ async def main_async(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--model", help="OpenRouter model kimliği veya --config içindeki anahtar")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--senaryolar", type=Path, default=SCENARIOS_PATH)
-    parser.add_argument("--tekrar", type=int, default=1)
+    parser.add_argument(
+        "--heldout",
+        nargs="?",
+        const=HELDOUT_SCENARIOS_PATH,
+        default=None,
+        type=Path,
+        help="Sürüm öncesi heldout senaryo dosyası (varsayılan: bench/senaryolar_heldout.yaml)",
+    )
+    parser.add_argument("--taze", type=Path, default=None, help="Aylık taze senaryo dosyası")
+    parser.add_argument(
+        "--surum",
+        action="store_true",
+        help="Sürüm kipi: dev + heldout (+ taze), 5 tekrar, canlıda heldout gizli",
+    )
+    parser.add_argument("--tohum", type=int, default=0, help="Parametreli varyant tohumu")
+    parser.add_argument("--tekrar", type=int, default=None)
+    parser.add_argument(
+        "--heldout-yalniz-oran",
+        action="store_true",
+        help="Heldout senaryo ayrıntılarını rapordan çıkarır; yalnız toplu oranı bırakır",
+    )
+    parser.add_argument("--tablo", action="store_true", help="Küme özet tablosunu stderr'e yazar")
     parser.add_argument("--rapor", type=Path, help="Aynı JSON raporunu ayrıca dosyaya yazar")
     args = parser.parse_args(arguments)
     model = None
@@ -826,11 +995,37 @@ async def main_async(arguments: Sequence[str] | None = None) -> int:
         model = free_catalog_model(response.json(), name)
     elif args.model or args.config:
         parser.error("--model ve --config yalnız --canli kipinde kullanılabilir")
-    report = await run_suite(load_scenarios(args.senaryolar), model=model, repeats=args.tekrar)
+    if args.heldout is not None or args.taze is not None or args.surum:
+        heldout_path = args.heldout or (HELDOUT_SCENARIOS_PATH if args.surum else None)
+        taze_path = args.taze or (
+            TAZE_SCENARIOS_PATH if args.surum and TAZE_SCENARIOS_PATH.is_file() else None
+        )
+        scenarios = load_scenario_sets(
+            dev_path=args.senaryolar,
+            heldout_path=heldout_path,
+            taze_path=taze_path,
+            seed=args.tohum,
+        )
+    else:
+        scenarios = load_scenarios(args.senaryolar, seed=args.tohum)
+    repeats = (
+        args.tekrar
+        if args.tekrar is not None
+        else (MIN_DECISION_REPEATS if args.surum else 1)
+    )
+    redact_heldout = bool(args.heldout_yalniz_oran or (args.surum and args.canli))
+    report = await run_suite(
+        scenarios,
+        model=model,
+        repeats=repeats,
+        redact_heldout=redact_heldout,
+    )
     rendered = json.dumps(report, ensure_ascii=False, indent=2)
     if args.rapor:
         args.rapor.parent.mkdir(parents=True, exist_ok=True)
         args.rapor.write_text(rendered + "\n", encoding="utf-8")
+    if args.tablo:
+        print(format_split_report(report), file=sys.stderr)
     print(rendered)
     return 1 if report["totals"]["failed"] else 0
 
