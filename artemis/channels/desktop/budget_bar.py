@@ -104,7 +104,9 @@ def format_budget_tooltip(snapshot: BudgetSnapshot) -> str:
 
 def _resolve_budget_target(window: DesktopWindow) -> tuple[Path, Decimal] | None:
     config_path = getattr(window, "_config_path", None)
-    if isinstance(config_path, Path) and config_path.is_file():
+    # Demoda gerçek config'in bütçe veritabanı okunmaz; demonun geçici dizini kullanılır (U6).
+    demo = getattr(window, "_demo", False)
+    if isinstance(config_path, Path) and config_path.is_file() and not demo:
         try:
             settings = load_settings(config_path)
             return settings.state_dir / "budget.sqlite3", settings.daily_budget_usd

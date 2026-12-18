@@ -24,7 +24,6 @@
   "Kip çalışma zamanına uygulanamadı": "Could not apply mode to runtime",
   "Kullanılan beyin modeli": "Active brain model",
   "Kullanılan beyin modeli: {text}. Değiştirmek için Ayarlar'ı aç.": "Active brain model: {text}. Open Settings to change it.",
-  "Onay: {mode}. Oto onay açıkken bilgisayar kullanımı adımları sormadan çalışır; Esc yine durdurur. Değişiklik hemen geçerli, Uygula gerekmez.": "Approval: {mode}. When auto-approve is on, computer-use steps run without asking; Esc still stops them. Takes effect immediately.",
   "Oto onay açık": "Auto-approve on",
   "Oto onay kapalı": "Auto-approve off",
   "Otomasyon": "Automation",

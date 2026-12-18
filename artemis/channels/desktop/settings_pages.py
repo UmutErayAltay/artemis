@@ -324,7 +324,7 @@ def _mic_advanced_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
     panel.advanced_devices.toggled.connect(panel._toggle_device_detail)
     mic_adv.addWidget(panel.advanced_devices)
     panel.refresh_button = QPushButton(t("Mikrofon listesini yenile"))
-    panel.refresh_button.clicked.connect(panel.refresh)
+    panel.refresh_button.clicked.connect(panel.refresh_microphones)
     mic_adv.addLayout(button_row(panel.refresh_button))
     voice.addWidget(panel.mic_advanced_box)
     panel.mic_advanced_box.setVisible(False)
@@ -679,8 +679,9 @@ def build_shortcuts_page(panel: SettingsPanel) -> None:
     sel_layout.addWidget(panel.selection_enabled)
     sel_layout.addWidget(_check_hint(t(
         "Bir uygulamada metin seçip kısayola basın: Çevir, Düzelt, Özetle ya da Açıkla. "
-        "Seçimi almak için pano geçici kullanılır ve eski metin geri konur; metin dışı pano "
-        "içeriği (resim, dosya) geri konamaz. Metin modele araçsız gider, geçmişe girmez. "
+        "Seçimi almak için pano geçici kullanılır; mevcut içerik (metin, çoğu resim ve dosya "
+        "biçimi) yedeklenip geri konur. Tam yedeklenemeyen içerik varsa pano silinmesin diye "
+        "eylem reddedilir. Metin modele araçsız gider, geçmişe girmez. "
         "Pano için bulut izni yoksa yalnız yerel model kullanılır."
     )))
     panel.selection_mouse_popup = QCheckBox(t("Metin seçince fare yanında simge göster"))

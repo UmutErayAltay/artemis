@@ -238,14 +238,22 @@ def is_sensitive(action: Action) -> bool:
 
     if action.sensitive:
         return True
+    if action.type == "type" and action.text is not None and (
+        "\r" in action.text
+        or "\n" in action.text
+        or (bool(action.text) and action.text.isspace())
+    ):
+        # Yalnız boşluk veya satır sonu yazımı odaktaki düğmeyi Enter/Space gibi etkinleştirir.
+        return True
     if action.type != "key" or action.keys is None:
         return False
     keys = set(parse_keys(action.keys))
-    # Enter, Alt+F4 ve yıkıcı silme tuşları (Delete / Shift+Delete / Ctrl+D) modelin
+    # Enter, Space, Alt+F4 ve yıkıcı silme tuşları (Delete / Shift+Delete / Ctrl+D) modelin
     # `sensitive` beyanına bakılmaksızın onay gerektirir.
     return (
         keys == {"alt", "f4"}
         or "enter" in keys
+        or "space" in keys
         or "delete" in keys
         or keys == {"ctrl", "d"}
     )

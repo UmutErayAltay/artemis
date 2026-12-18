@@ -15,6 +15,8 @@
   "Güncelleme var": "Update available",
   "Artemis {latest} yayımlandı (kurulu: {current}).": "Artemis {latest} is out (installed: {current}).",
   "Şimdi indirip kurmak ister misin? Kurulum için Artemis kapanır.": "Download and install it now? Artemis will close to install.",
+  "Bu sürüm uygulama içinden kurulamıyor; indirme sayfasını açabilirsin.": "This version cannot be installed from within the app; you can open the download page.",
+  "İndirme sayfası": "Download page",
   "Güncelle": "Update",
   "Sonra": "Later"
 }

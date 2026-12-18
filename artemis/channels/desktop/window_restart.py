@@ -287,15 +287,23 @@ def announce_update(window: DesktopWindow, result: object) -> None:
             latest=latest, current=current_version()
         )
     )
-    box.setInformativeText(t("Şimdi indirip kurmak ister misin? Kurulum için Artemis kapanır."))
-    update_button = box.addButton(t("Güncelle"), QMessageBox.ButtonRole.AcceptRole)
+    can_install = window.settings_panel.update_section.can_install
+    box.setInformativeText(
+        t("Şimdi indirip kurmak ister misin? Kurulum için Artemis kapanır.")
+        if can_install
+        else t("Bu sürüm uygulama içinden kurulamıyor; indirme sayfasını açabilirsin.")
+    )
+    update_button = box.addButton(
+        t("Güncelle") if can_install else t("İndirme sayfası"), QMessageBox.ButtonRole.AcceptRole
+    )
     later_button = box.addButton(t("Sonra"), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(later_button)
 
     def on_clicked(button: object) -> None:
         if button is update_button:
             window._open_settings_section(t("Hakkında ve Güncelleme"))
-            window.settings_panel.update_section.start_install()
+            if can_install:
+                window.settings_panel.update_section.start_install()
 
     box.buttonClicked.connect(on_clicked)
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -381,8 +389,8 @@ def finish_settings_restart(window: DesktopWindow, bridge_cls: type[Any]) -> Non
     window._restart_settings = False
     window._busy = False
     window._active_request = None
-    window._prompt_tainted = False
-    window._routine_suggest_tainted = False
+    # Kutu ve bildirim şeridi metinleri korunduğundan dış içerik bayrakları silinmez;
+    # `_prompt_tainted` yalnız kutu boşaldığında veya gönderildiğinde temizlenir.
     window._turn_steps.clear()
     window._reset_cards()
     window.chat.clear()

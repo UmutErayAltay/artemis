@@ -86,12 +86,14 @@ from artemis.computer.session_types import (
     _NAV_IDLE_GRACE_SECONDS,
     _NAV_SETTLE_MAX_SECONDS,
     _NAV_SETTLE_POLL_SECONDS,
+    _POINTER_ACTIONS,
     ComputerBackend,
     Reason,
     _Audit,
     _Layout,
     _Screen,
     _signature,
+    _signature_hwnd,
     _Stale,
     _StepView,
 )
@@ -696,7 +698,22 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             # atlamanın kendisi auto_approved ile görünür.
             auto_approved = True
         elif sensitive:
-            approved = await self._ask_approval(action, point, window)
+            if self._clock() >= limit:
+                return self._result("timeout", "Oturum süresi doldu.")
+            if action.type != "wait":
+                # Onay, ekran görüntüsündeki/UIA anlık görüntüsündeki hedef pencereye bağlıdır:
+                # model düşünürken ön plan değiştiyse (ör. hwnd 7 -> hwnd 8) eski görüntü
+                # üzerinden onay istenmez ve başka pencereye girdi gönderilmez.
+                if (
+                    target_kind not in _POINTER_ACTIONS
+                    and layout is not None
+                    and target_id != layout.window[0]
+                ):
+                    return _Stale("Ön plandaki pencere değişti veya taşındı")
+                stale_before = await self._stale_reason(layout, check_window=True)
+                if stale_before:
+                    return stale_before
+            approved = await self._ask_approval(action, point, window, target_id)
             if not approved:
                 return self._result("rejected", "Hassas adım kullanıcı tarafından reddedildi.")
             # Onay, kullanıcının gördüğü pencereye verildi. Onay penceresi kapanınca odak bir süre
@@ -711,10 +728,13 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         if self._clock() >= limit:
             return self._result("timeout", "Oturum süresi doldu.")
         if action.type != "wait":
-            # Onay penceresi odağı kendisi değiştirir; onaylı adımda yakalama anındaki ön plan
-            # karşılaştırması atlanır. Bunun yerine hedef, onaylanan pencere kimliğine ve
-            # dikdörtgenine bağlıdır; monitör düzeni yine denetlenir.
-            stale = await self._stale_reason(layout, check_window=approved is not True)
+            # Onay penceresi odağı kendisi değiştirir; işaretçi eylemlerinde onay sonrası ön plan
+            # karşılaştırması atlanır, klavye eylemlerinde ise ön plan yine hedef hwnd ile aynı
+            # olmalıdır. Monitör düzeni ve pencere dikdörtgeni her iki durumda da denetlenir.
+            stale = await self._stale_reason(
+                layout,
+                check_window=approved is not True or target_kind not in _POINTER_ACTIONS,
+            )
             if stale:
                 return stale
         try:
@@ -726,8 +746,12 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             return self._input_failed(action, issue_key, outcome, typed, turn_id, cleared)
 
         # Başarılı adım, aynı türdeki eski girdi sorunlarını da düşürür: imza metin/konum hash'i
-        # içerdiği için farklı imzalı yeniden deneme eski kaydı silmezdi (K12 C1).
-        for old_key in [key for key in self._os_issues if key[:1] == issue_key[:1]]:
+        # içerdiği için farklı imzalı yeniden deneme eski kaydı silmezdi (K12 C1). Başka pencerede
+        # kalmış sorun düşmez: yalnız aynı tür ve aynı pencere (hwnd) temizlenir (Karne 13 K1).
+        for old_key in [
+            key for key in self._os_issues
+            if key[:1] == issue_key[:1] and _signature_hwnd(key) == _signature_hwnd(issue_key)
+        ]:
             del self._os_issues[old_key]
         if action.type == "type":
             self._last_typed = (action.text or "", target_id)
@@ -770,7 +794,11 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         return window, target_id
 
     async def _ask_approval(
-        self, action: Action, point: tuple[int, int] | None, window: str | None
+        self,
+        action: Action,
+        point: tuple[int, int] | None,
+        window: str | None,
+        target_id: int | None = None,
     ) -> bool:
         """Hassas adımı kullanıcıya sorar; kullanıcı tam eylemi, konumu ve pencereyi görür."""
         return bool(
@@ -791,6 +819,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
                     # Model gerekçesi ekrandaki sırları yankılayabilir; onayda maskelenir.
                     "gerekce": mask_screen_secrets(action.reason),
                     "pencere": window,
+                    "hwnd": target_id,
                 },
             )
         )
@@ -813,6 +842,19 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             + (f", {typed} karakter yazıldı" if typed else "")
         )
         stopped: Reason = "stopped" if outcome == "stopped" else "timeout"
+        if outcome == "oserror":
+            # Belirsiz sonuç (kural 5): kısmi girdi ya da silinmiş alan olabilir, başarı denmez.
+            self._audit.emit(
+                "computer_input_partial", turn_id=turn_id, action=action.type,
+                sent=typed, total=len(action.text or ""), reason=outcome, cleared=cleared,
+            )
+            return self._result(
+                "error",
+                f"Yazım işletim sistemi hatasıyla kesildi (belirsiz): en fazla {typed} karakter "
+                "gönderilmiş olabilir"
+                + ("; alan önce boşaltıldı" if cleared else "")
+                + "; hedefi doğrula.",
+            )
         if typed or cleared:
             # Yarım yazım başarı değildir ve gönderilen girdi geri alınmış sayılmaz. `clear` ile
             # boşaltılan alanın eski değeri de geri yüklenmez: hiç karakter gitmese bile söylenir.

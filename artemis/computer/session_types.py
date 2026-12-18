@@ -162,6 +162,17 @@ def _signature(
     return None
 
 
+def _signature_hwnd(key: tuple[Any, ...]) -> int | None:
+    """`_signature` çıktısındaki pencere kimliği; imzasız (yalnız tür) anahtarda None."""
+    if key[:1] in (("click",), ("hover",)):
+        return key[6] if len(key) > 6 else None
+    if key[:1] == ("click_element",):
+        return key[5] if len(key) > 5 else None
+    if key[:1] in (("type",), ("key",)):
+        return key[2] if len(key) > 2 else None
+    return None
+
+
 @dataclass
 class _StepView:
     """Bir adımın gözlemi: ekranlar, yakalama anındaki düzen, öğeler ve istem bloğu."""

@@ -94,12 +94,73 @@ class TurnState:
     unattended: bool = False
 
 
+# Denetim günlüğüne ham yazılmayacak gövde metni alanları (dosya, pano, ekran OCR,
+# MCP metin/yapılandırılmış çıktı, vault alıntısı, kod ajanı dosyaları vb.).
+_AUDIT_BODY_KEYS = frozenset({
+    "after",
+    "answer",
+    "before",
+    "body",
+    "content",
+    "description",
+    "excerpt",
+    "files",
+    "from",
+    "last_output",
+    "location",
+    "output",
+    "question",
+    "report",
+    "rules",
+    "snippet",
+    "structured",
+    "subject",
+    "summary",
+    "text",
+    "title",
+    "user",
+    "user_text",
+    "window_title",
+})
+
+
+def _mask_length(value: Any) -> str:
+    if isinstance(value, str):
+        length = len(value)
+    else:
+        length = len(json.dumps(value, ensure_ascii=False, default=str))
+    return f"<{length} karakter, günlüğe yazılmadı>"
+
+
+def _mask_audit_data(value: Any) -> Any:
+    if isinstance(value, dict):
+        masked: dict[str, Any] = {}
+        for key, child in value.items():
+            if key in _AUDIT_BODY_KEYS and child is not None:
+                if key in {"content", "files"} and isinstance(child, dict):
+                    # Dosya/bölüm adlarını koruyup her gövdeyi ayrı uzunlukla gizle.
+                    masked[key] = {
+                        str(name): _mask_length(body) for name, body in child.items()
+                    }
+                else:
+                    masked[key] = _mask_length(child)
+            else:
+                masked[key] = _mask_audit_data(child)
+        return masked
+    if isinstance(value, list):
+        return [_mask_audit_data(item) for item in value]
+    return value
+
+
 def _audit_result(result: ToolResult) -> dict[str, Any]:
-    """Denetim günlüğü için sonuç: okunan dosya içeriği günlüğe girmez ("sırlar log'a girmez")."""
+    """Denetim günlüğü için sonuç: dış/gizli içerik gövdeleri günlüğe ham yazılmaz."""
     dumped = result.model_dump(mode="json")
     data = dumped.get("data")
-    if result.content_kind == "file" and isinstance(data, dict) and "content" in data:
-        data["content"] = f"<{len(str(data['content']))} karakter, günlüğe yazılmadı>"
+    if (
+        (result.external or result.private or result.content_kind != "text")
+        and isinstance(data, dict)
+    ):
+        dumped["data"] = _mask_audit_data(data)
     return dumped
 
 
@@ -274,6 +335,9 @@ class SafetyGate:
             )
         try:
             arguments = tool.args_model.model_validate(deepcopy(call.arguments))
+            prepared = tool.normalize_arguments(arguments, context)
+            if prepared is not arguments:
+                arguments = tool.args_model.model_validate(prepared.model_dump(mode="json"))
         except ValidationError:
             # Pydantic ham girdiyi hata metnine ekleyebilir; sırları taşımıyoruz.
             return self._finish(

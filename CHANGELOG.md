@@ -5,6 +5,9 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 
 ## Yayımlanmamış (Unreleased)
 
+- Yapı: CI ve Windows yayın iş akışı geçişli bağımlılıkları `packaging/constraints.txt` kilidiyle kurar (ctranslate2/PyAV gibi paketler sürümler arasında kendiliğinden değişmez); yayın, testler/bench/ruff/mypy geçmeden derlenmez. Kilit değişimi bu günlüğe yazılır.
+- Gizlilik metni: açılışta güncelleme denetiminin varsayılan açık olduğu belirtildi.
+
 ## 0.2.17 (2026-12-14)
 
 - İndirme: her sürümün kurucusu sabit adla (`Artemis-Setup.exe`) da yayımlanır; web sitesi ([umuterayaltay.github.io/artemis](https://umuterayaltay.github.io/artemis/)) ve README'deki "son sürümü indir" bağlantısı bu dosyayı indirir. Sürümlü kurucu (`Artemis-Setup-0.2.17.exe`) aynı dosyadır ve uygulama içi güncelleme onu kullanmaya devam eder.

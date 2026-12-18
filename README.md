@@ -132,7 +132,7 @@ Measurement setup: Windows 11, RTX 4050 Laptop 6 GB, Ollama 0.40.21, context 614
 ## Verification
 
 ```powershell
-# Install test/eval extras needed for pytest collection (or CI minimal: .[dev,desktop] + numpy==2.5.3 onnxruntime==1.31.0 livekit==1.1.20 pyarrow==25.0.1)
+# Install test/eval extras needed for pytest collection (or CI minimal: .[dev,desktop] + numpy==2.5.3 onnxruntime==1.31.0 livekit==1.1.20 pyarrow==25.0.1 webrtcvad-wheels==2.0.14.post1 faster-whisper==1.2.1)
 .\.venv\Scripts\python.exe -m pip install -e ".[dev,desktop,voice,eval]"
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m ruff check artemis tests bench

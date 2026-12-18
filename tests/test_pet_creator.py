@@ -233,6 +233,25 @@ def test_ui_flow_send_preview_save(section: PetSection, qapp: QApplication,
     assert "zaten kurulu" in creator.status.text() and chosen == ["sirin-maskot"]
 
 
+def test_save_oserror_shows_status_and_emits_nothing(
+    section: PetSection, qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # #112 T2 P1: disk dolu/yazılamaz (OSError) kayıtta çökmez, durum satırında görünür.
+    creator = section.creator
+    assert creator is not None
+    creator._sheet = anim.build_sheet(anim.render_svg(pc.sanitize_svg(GOOD)))
+    emitted: list[str] = []
+    creator.installed.connect(emitted.append)
+
+    def full_disk(*_a: Any, **_k: Any) -> None:
+        raise OSError("disk dolu")
+
+    monkeypatch.setattr(panel_mod.pet_animator, "install", full_disk)
+    creator.save()
+    assert "Pet kurulamadı" in creator.status.text() and "disk dolu" in creator.status.text()
+    assert emitted == []
+
+
 @pytest.mark.parametrize(
     ("error", "needle"),
     [

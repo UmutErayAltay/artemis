@@ -687,3 +687,16 @@ def test_read_unread_hits_total_timeout(monkeypatch: pytest.MonkeyPatch) -> None
             folder="INBOX",
             limit=5,
         )
+
+
+def test_section_secret_while_busy_is_reported_not_silently_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # F6: iş sürerken kaydedilen sır sessizce kaybolmamalı, kullanıcı uyarılmalı.
+    pytest.importorskip("PySide6")
+    _app, section = _calendar_mail_section(tmp_path)
+    monkeypatch.setattr(section, "_busy", lambda: True)
+    section._start(lambda: None, "gizli-deger", core.ICS_TARGET, "Takvim")
+    assert section._job is None
+    assert "yeniden yaz" in section.message.text()
+    section.deleteLater()

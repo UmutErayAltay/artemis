@@ -210,12 +210,16 @@ class ResearchJobs:
         )
         return job_id
 
-    def cancel(self) -> str | None:
-        """İptal isteği gönderir; durum işin gerçekten durmasıyla `cancelled` olur."""
+    def cancel(self, job_id: str | None = None) -> str | None:
+        """İptal isteği gönderir; durum işin gerçekten durmasıyla `cancelled` olur.
+
+        `job_id` verilmişse yalnız o iş iptal edilir; çalışan iş başkasıysa None döner."""
         with self._lock:
             context, loop = self._context, self._loop
             job = self.get()
             if job is None or job["status"] not in ACTIVE or context is None:
+                return None
+            if job_id is not None and job["id"] != job_id:
                 return None
             self._update(job["id"], status="cancelling")
         if loop is not None and loop.is_running():
@@ -249,6 +253,11 @@ class ResearchJobs:
         try:
             self._work(job_id, topic, limit, effective_fetches, fetch_max_chars, context)
         except Exception as error:  # noqa: BLE001 - iş parçacığı sınırı
+            # Çökme sessiz kalmaz: sırsız (yalnız tür adı) failed denetim kaydı yazılır.
+            with suppress(OSError, ValueError):
+                self.audit.emit(
+                    "research_failed", job_id=job_id, error_type=type(error).__name__
+                )
             # Kilit: `cancel()` ile aynı kilitte sıralanır; durum `cancelling`de kalmaz.
             with suppress(sqlite3.Error, OSError), self._lock:
                 self._update(

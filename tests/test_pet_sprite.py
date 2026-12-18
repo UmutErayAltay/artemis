@@ -261,6 +261,17 @@ def test_registry_artemis_wins_and_codex_home(
     assert ps.list_pets(tmp_path / "yok", tmp_path / "yok2") == []
 
 
+def test_stale_backup_and_import_folders_are_not_listed(tmp_path: Path) -> None:
+    """K12: .backup-*/.import-* artıkları gerçek pet'i gölgelemez ve listelenmez."""
+    pets = tmp_path / "pets"
+    make_pet(pets, "mine")
+    (pets / "mine").rename(pets / ".backup-mine-abc")  # "mine" kimliğini taşıyan artık
+    make_pet(pets, "mine")
+    found = ps.list_pets(pets, tmp_path / "yok")
+    assert [p.id for p in found] == ["mine"]
+    assert found[0].folder == pets / "mine"
+
+
 def test_delete_only_artemis_folder(tmp_path: Path) -> None:
     pets = tmp_path / "pets"
     make_pet(pets, "mine")

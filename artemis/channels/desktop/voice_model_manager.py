@@ -81,6 +81,14 @@ def _family_name(family: str) -> str:
     return family
 
 
+def _ready_message(entry: VoiceModelEntry) -> str:
+    """İndirme sonu iletisi; özet/revizyon sabitlenmemiş Piper/Whisper için uyarı ekler (SE7)."""
+    msg = t("{label} indirildi ve hazır.").format(label=t(entry.label))
+    if entry.family in ("piper", "whisper") and entry.integrity != "sha256_ok":
+        msg += " " + t("Uyarı: bu model için SHA-256 özeti sabitli değil, içerik doğrulanamadı.")
+    return msg
+
+
 class _ModelOpThread(QThread):
     """Envanter, doğrulama, indirme ve temizleme işlerini GUI dışında yürütür."""
 
@@ -695,7 +703,7 @@ class VoiceModelManagerWidget(QFrame):
         def _work() -> tuple[list[VoiceModelEntry], str]:
             downloaded = self._download_fn(target_id, self._config_path)
             entries = self._inventory_fn(self._config_path)
-            msg = t("{label} indirildi ve hazır.").format(label=t(downloaded.label))
+            msg = _ready_message(downloaded)
             return entries, msg
 
         def _phase_progress_work(
@@ -712,7 +720,7 @@ class VoiceModelManagerWidget(QFrame):
                 cancelled=self._is_interrupted,
             )
             entries = self._run_inventory()
-            msg = t("{label} indirildi ve hazır.").format(label=t(downloaded.label))
+            msg = _ready_message(downloaded)
             return entries, msg
 
         return self._start_task(
@@ -831,7 +839,7 @@ class VoiceModelManagerWidget(QFrame):
         def _work() -> tuple[list[VoiceModelEntry], str]:
             downloaded = self._download_piper_id_fn(cleaned, self._config_path)
             entries = self._inventory_fn(self._config_path)
-            msg = t("{label} indirildi ve hazır.").format(label=t(downloaded.label))
+            msg = _ready_message(downloaded)
             return entries, msg
 
         return self._start_task("download_piper_id", t("Model indiriliyor…"), _work)
@@ -847,6 +855,10 @@ class VoiceModelManagerWidget(QFrame):
 
     def _on_task_failed(self, generation: int, _op: str, error_msg: str) -> None:
         if generation != self._generation:
+            return
+        if _op == "download" and self._cancel_event.is_set():
+            # Kullanıcı iptali hata değildir; ayrı mesaj gösterilir (SE5).
+            self.status_label.setText(t("İndirme iptal edildi."))
             return
         self.status_label.setText(
             t("İşlem başarısız: {error}").format(error=error_msg)

@@ -16,6 +16,8 @@ from artemis.channels.autostart import (
 from artemis.channels.cli import autostart as autostart_cli
 from artemis.tools.registry import discover_tools
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 class FakeStore:
     def __init__(self, value: str | None = None) -> None:
@@ -138,7 +140,8 @@ def test_cli_status_on_linux_reports_windows_only(
 ) -> None:
     monkeypatch.setattr("artemis.channels.autostart.sys.platform", "linux")
     config = tmp_path / "config.yaml"
-    config.write_text(Path("config/config.example.yaml").read_text(encoding="utf-8"), "utf-8")
+    example = ROOT / "config" / "config.example.yaml"
+    config.write_text(example.read_text(encoding="utf-8"), "utf-8")
     assert autostart_cli(config, "ac") == 1
     assert "yalnız Windows" in capsys.readouterr().out
 
@@ -171,7 +174,7 @@ def test_model_has_no_tool_that_touches_autostart_or_registry() -> None:
     names = [definition.name for definition in discover_tools().definitions()]
     assert names
     assert not [name for name in names if "autostart" in name or "registry" in name]
-    plugins = Path("artemis/tools/plugins")
+    plugins = ROOT / "artemis" / "tools" / "plugins"
     for source in plugins.glob("*.py"):
         text = source.read_text(encoding="utf-8")
         assert "artemis.channels.autostart" not in text, source

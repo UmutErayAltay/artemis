@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import copy
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import yaml
@@ -22,19 +22,79 @@ if TYPE_CHECKING:
     from artemis.channels.desktop.provider_section import ProviderSection
 
 
+@dataclass
+class PendingChanges:
+    """Diske yazılmamış yalnız model rolü ve hafif kip değişiklikleri.
+
+    Tam YAML anlık görüntüsü yerine yalnız değişen anahtarlar tutulur; arada başka
+    bölümlerin (Telegram, beceri klasörü, artemis-4b kaydı vb.) diske yazdığı ayarlar
+    birleştirme sırasında ezilmez.
+    """
+
+    roles: dict[str, str | None] = field(default_factory=dict)
+    computer_use_model: str | None = None
+    computer_use_model_set: bool = False
+    light_modes: dict[str, bool | None] = field(default_factory=dict)
+
+
+def _next_pending(section: ProviderSection) -> PendingChanges:
+    if section._pending is None:
+        return PendingChanges()
+    return PendingChanges(
+        roles=dict(section._pending.roles),
+        computer_use_model=section._pending.computer_use_model,
+        computer_use_model_set=section._pending.computer_use_model_set,
+        light_modes=dict(section._pending.light_modes),
+    )
+
+
+def apply_pending(raw: dict[str, object], pending: PendingChanges | None) -> dict[str, object]:
+    """Yalnız bekleyen rol/hafif kip değişikliklerini diskteki güncel ham sözlüğe uygular."""
+    if pending is None:
+        return raw
+    for key, value in pending.roles.items():
+        if value is None:
+            raw.pop(key, None)
+        else:
+            raw[key] = value
+    if pending.computer_use_model_set:
+        computer = raw.get("computer_use")
+        if not isinstance(computer, dict):
+            computer = {}
+            raw["computer_use"] = computer
+        if pending.computer_use_model is None:
+            computer.pop("model", None)
+        else:
+            computer["model"] = pending.computer_use_model
+    if pending.light_modes:
+        models = raw.get("models")
+        if isinstance(models, dict):
+            for alias, mode in pending.light_modes.items():
+                entry = models.get(alias)
+                if isinstance(entry, dict):
+                    if mode is None:
+                        entry.pop("light_mode", None)
+                    else:
+                        entry["light_mode"] = mode
+    return raw
+
+
 def loaded_settings(section: ProviderSection) -> Settings:
     """Kayıtlı ayarları okur; bekleyen rol seçimleri varsa görünüme uygular."""
     settings = load_settings(section.config_path)
-    if section._pending is None:
-        return settings
     pending = section._pending
-    primary = str(pending.get("primary_model") or settings.primary_model)
-    hard = str(pending["hard_model"]) if pending.get("hard_model") else None
-    fallback = str(pending["fallback_model"]) if pending.get("fallback_model") else None
-    cu_raw = pending.get("computer_use")
+    if pending is None:
+        return settings
+    primary = (
+        pending.roles["primary_model"]
+        if pending.roles.get("primary_model")
+        else settings.primary_model
+    )
+    hard = pending.roles.get("hard_model", settings.hard_model)
+    fallback = pending.roles.get("fallback_model", settings.fallback_model)
     cu_model = (
-        str(cu_raw.get("model") or "")
-        if isinstance(cu_raw, dict)
+        (pending.computer_use_model or "")
+        if pending.computer_use_model_set
         else settings.computer_use.model
     )
     cu = settings.computer_use.model_copy(update={"model": cu_model})
@@ -48,19 +108,23 @@ def loaded_settings(section: ProviderSection) -> Settings:
     )
 
 
-def stage(section: ProviderSection, raw: dict[str, object]) -> None:
+def stage(section: ProviderSection, pending: PendingChanges) -> None:
     """Rol değişikliğini diske yazmadan bekletir ve üst paneli kirli işaretler."""
-    section._pending = copy.deepcopy(raw)
+    section._pending = pending
     section.reload()
     section.staged.emit()
 
 
 def commit_pending(section: ProviderSection) -> bool:
-    """Bekleyen rol seçimlerini doğrulanmış olarak diske yazar ve çalışma zamanını uyarır."""
+    """Bekleyen rol seçimlerini diskteki güncel sürümle birleştirip doğrulanmış yazar."""
     if section._pending is None:
         return True
-    pending = copy.deepcopy(section._pending)
-    if not section._write(pending):
+    try:
+        merged = section._raw()
+    except (OSError, yaml.YAMLError):
+        section.status.setText(t("Kaydedilemedi; mevcut ayarlar korunuyor."))
+        return False
+    if not section._write(merged):
         return False
     section.reload()
     section.changed.emit()
@@ -90,10 +154,11 @@ def make_primary(section: ProviderSection) -> None:
         section.status.setText(msg)
         return
     # Takma ada göre yazılır: aynı model kimliğini paylaşan modeller karışmaz.
-    raw["primary_model"] = alias
+    pending = _next_pending(section)
+    pending.roles["primary_model"] = alias
     if raw.get("fallback_model") == alias:
-        raw.pop("fallback_model")  # beyin olan model kendi arıza yedeği olamaz
-    section._stage(raw)
+        pending.roles["fallback_model"] = None  # beyin olan model kendi arıza yedeği olamaz
+    section._stage(pending)
     section.status.setText(
         t("Beyin modeli: {alias} · Kaydet ile uygulanır.").format(alias=alias)
     )
@@ -127,17 +192,20 @@ def toggle_role(section: ProviderSection, key: str) -> None:
         )
         return
     # computer_use.model iç içe alandır; diğer roller kök anahtardır.
-    target = raw.setdefault("computer_use", {}) if key == "computer_use" else raw
+    target = raw.get("computer_use") if key == "computer_use" else raw
     field = "model" if key == "computer_use" else key
-    if not isinstance(target, dict):
+    if target is not None and not isinstance(target, dict):
         section.status.setText(t("Ayarlar okunamadı."))
         return
-    removing = target.get(field) == alias
-    if removing:
-        target.pop(field, None)
+    current = target.get(field) if isinstance(target, dict) else None
+    removing = current == alias
+    pending = _next_pending(section)
+    if key == "computer_use":
+        pending.computer_use_model_set = True
+        pending.computer_use_model = None if removing else alias
     else:
-        target[field] = alias
-    section._stage(raw)
+        pending.roles[key] = None if removing else alias
+    section._stage(pending)
     base = t(off) if removing else t(on).format(alias=alias)
     section.status.setText(base.rstrip(".") + t(" · Kaydet ile uygulanır."))
 
@@ -148,20 +216,17 @@ def apply_layout(section: ProviderSection) -> None:
     if not ana:
         return
     try:
-        raw = section._raw()
+        section._raw()
     except (OSError, yaml.YAMLError):
         section.status.setText(t("Ayarlar okunamadı."))
         return
-    raw["primary_model"] = ana
-    if zor:
-        raw["hard_model"] = zor
-    else:
-        raw.pop("hard_model", None)
+    pending = _next_pending(section)
+    pending.roles["primary_model"] = ana
+    pending.roles["hard_model"] = zor or None
     # Boş computer_use.model ana modeli kullanır; öneri ana modelse boş bırakılır.
-    computer = raw.setdefault("computer_use", {})
-    if isinstance(computer, dict):
-        computer["model"] = pc or ""
-    section._stage(raw)
+    pending.computer_use_model_set = True
+    pending.computer_use_model = pc or ""
+    section._stage(pending)
     section.status.setText(
         t("Düzen seçildi. Beyin: {ana}").format(ana=ana)
         + (t(", zor işler: {zor}").format(zor=zor) if zor else "")
@@ -215,9 +280,7 @@ def set_light_mode(section: ProviderSection) -> None:
         section.status.setText(t("Ayarlar okunamadı."))
         return
     value = section.light_combo.currentData()
-    if value is None:
-        entry.pop("light_mode", None)
-    else:
-        entry["light_mode"] = value
-    section._stage(raw)
+    pending = _next_pending(section)
+    pending.light_modes[alias] = value if isinstance(value, bool) else None
+    section._stage(pending)
     section.status.setText(t("Hafif model kipi değişti · Kaydet ile uygulanır."))

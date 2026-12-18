@@ -202,6 +202,24 @@ def test_speaker_leak_between_dev_and_test_is_rejected(tmp_path: Path) -> None:
         load_corpus(path)
 
 
+def test_speaker_leak_between_dev_and_heldout_is_rejected(tmp_path: Path) -> None:
+    """SE8: denetim yalnız dev/test değil, tüm bölme çiftlerine bakar."""
+    items = [
+        {"id": "a", "category": "c", "speaker_id": "s1", "split": "dev",
+         "audio": "a.wav", "transcript": "bir"},
+        {"id": "b", "category": "c", "speaker_id": "s1", "split": "heldout",
+         "audio": "b.wav", "transcript": "iki"},
+    ]
+    path = tmp_path / "corpus.yaml"
+    path.write_text(yaml.safe_dump({"items": items}), encoding="utf-8")
+    with pytest.raises(ValueError, match="sızıntı"):
+        load_corpus(path)
+
+
+def test_shipped_corpus_has_no_speaker_leak() -> None:
+    load_corpus(Path(__file__).resolve().parent.parent / "bench" / "speech_accuracy_corpus.yaml")
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [

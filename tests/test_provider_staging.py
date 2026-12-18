@@ -168,3 +168,37 @@ def test_light_mode_combo_stages_and_commits(tmp_path: Path, qt_app: QApplicatio
     panel.flush()
     assert load_settings(path).models["second"].light_mode is True
     panel.deleteLater()
+
+
+def test_staged_roles_preserve_concurrent_disk_writes_on_commit(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    path = _two_models_config(tmp_path)
+    panel = SettingsPanel(path)
+
+    panel.providers.select_model("second")
+    panel.providers.primary_button.click()
+    assert panel.providers.has_pending
+
+    # Bekleyen rol seçimi bellekteyken başka bölümlerin diske yazdığı ayarları simüle et.
+    disk_raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    disk_raw["telegram"] = {"chat_id": 987654321}
+    disk_raw["skills"] = {"enabled": True}
+    disk_raw["models"]["artemis-4b"] = {
+        "provider": "ollama",
+        "model": "artemis-4b",
+        "input_per_million": "0",
+        "output_per_million": "0",
+    }
+    path.write_text(yaml.safe_dump(disk_raw), encoding="utf-8")
+
+    assert panel.providers.commit_pending()
+
+    merged_raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    saved = load_settings(path)
+    assert saved.primary_model == "second"
+    assert saved.telegram.chat_id == 987654321
+    assert merged_raw["skills"] == {"enabled": True}
+    assert "artemis-4b" in saved.models
+    assert not panel.providers.has_pending
+    panel.deleteLater()

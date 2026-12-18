@@ -221,6 +221,209 @@ async def test_audit_log_never_stores_read_file_content(
     assert "ozel-deger-123" not in context.audit.path.read_text(encoding="utf-8")
 
 
+async def test_audit_log_masks_clipboard_screen_and_private_text(tmp_path: Path) -> None:
+    """#111: pano, ekran OCR ve gizli metin gövdeleri denetim günlüğüne ham yazılmaz."""
+    from types import SimpleNamespace
+
+    from artemis.config.settings import PerceptionConfig
+    from artemis.perception.screen import ScreenOutcome
+    from artemis.tools.plugins.desktop import ReadClipboard
+    from artemis.tools.plugins.perception import ScreenRead
+
+    class _PrivateArgs(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+    class _PrivateCompanionTool(BaseTool):
+        name = "private_companion_test"
+        description = "Dış kaynaklı sayılmayan ama private=True metin sonucunu sınar."
+        args_model = _PrivateArgs
+        risk: ClassVar[Risk] = Risk.READ_ONLY
+
+        async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
+            return ToolResult(
+                success=True,
+                status="ok",
+                message="1 kaynak okundu.",
+                data={"sources": ["isler"], "content": {"isler": "OZEL-COMPANION-NOTU-77"}},
+                external=False,
+                content_kind="text",
+                private=True,
+            )
+
+    desktop = SimpleNamespace(read_clipboard=lambda: "PANO-PAROLA-991")
+
+    def fake_screen_reader(scope: str, *, timeout: float) -> ScreenOutcome:
+        return ScreenOutcome(
+            status="ok",
+            message="ok",
+            text="EKRAN-OCR-SIFRE-442",
+            language="tr",
+            window_title="GIZLI-BANKA-BASLIGI",
+            truncated=False,
+        )
+
+    settings = Settings(
+        workspace=tmp_path,
+        state_dir=tmp_path / "state",
+        perception=PerceptionConfig(screen_enabled=True),
+    )
+    audit = AuditLog(tmp_path / "audit.jsonl")
+    context = ToolContext(
+        tmp_path,
+        settings,
+        audit,
+        services={"desktop": desktop, "screen_reader": fake_screen_reader},
+    )
+    registry = ToolRegistry()
+    for tool_cls in (ReadClipboard, ScreenRead, _PrivateCompanionTool):
+        registry.register(tool_cls)
+    gate = SafetyGate(registry)
+
+    clip = await gate.dispatch(call("read_clipboard"), context, TurnState(), lambda *_: True)
+    screen = await gate.dispatch(
+        call("screen_read", scope="active_window"), context, TurnState(), lambda *_: True
+    )
+    priv = await gate.dispatch(
+        call("private_companion_test"), context, TurnState(), lambda *_: True
+    )
+
+    # Modele tam metin gider.
+    assert clip.data["text"] == "PANO-PAROLA-991"
+    assert screen.data["text"] == "EKRAN-OCR-SIFRE-442"
+    assert screen.data["window_title"] == "GIZLI-BANKA-BASLIGI"
+    assert priv.data["content"]["isler"] == "OZEL-COMPANION-NOTU-77"
+
+    # Denetim günlüğünde ham metinlerin hiçbiri geçmez.
+    raw_audit = audit.path.read_text(encoding="utf-8")
+    for secret in (
+        "PANO-PAROLA-991",
+        "EKRAN-OCR-SIFRE-442",
+        "GIZLI-BANKA-BASLIGI",
+        "OZEL-COMPANION-NOTU-77",
+    ):
+        assert secret not in raw_audit
+    results = [
+        json.loads(line)["result"]
+        for line in raw_audit.splitlines()
+        if json.loads(line)["event"] == "tool_result"
+    ]
+    assert all("günlüğe yazılmadı" in json.dumps(item, ensure_ascii=False) for item in results)
+
+
+async def test_audit_log_masks_mcp_vault_excerpts_and_code_agent_files(tmp_path: Path) -> None:
+    """#115 G3: MCP metin/yapısal sonuç, vault alıntısı ve kod ajanı dosyaları maskelenir."""
+    from artemis.config.settings import MCPServerConfig
+    from artemis.mcp.bridge import build_tool_class
+    from artemis.mcp.client import MCPCallResult, MCPToolSpec
+
+    class _EmptyArgs(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+    class _VaultSearchFake(BaseTool):
+        name = "vault_search_audit_test"
+        description = "Vault alıntısı maskelemesini sınar."
+        args_model = _EmptyArgs
+        risk: ClassVar[Risk] = Risk.READ_ONLY
+        external = True
+        content_kind = "file"
+
+        async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
+            return ToolResult(
+                success=True,
+                status="ok",
+                message="1 not bulundu.",
+                data={
+                    "results": [
+                        {
+                            "path": "ozel.md",
+                            "title": "VAULT-BASLIK-881",
+                            "score": 0.9,
+                            "excerpt": "VAULT-ALINTI-SIRRI-882",
+                        }
+                    ],
+                    "method": "lexical",
+                },
+                external=True,
+                content_kind="file",
+            )
+
+    class _CodeAgentFilesFake(BaseTool):
+        name = "code_agent_files_audit_test"
+        description = "Kod ajanı dosya başlıkları maskelemesini sınar."
+        args_model = _EmptyArgs
+        risk: ClassVar[Risk] = Risk.READ_ONLY
+        external = True
+        content_kind = "file"
+
+        async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
+            return ToolResult(
+                success=True,
+                status="ok",
+                message="CLAUDE.md okundu.",
+                data={
+                    "project": "demo-repo",
+                    "files": {"CLAUDE.md": "CODE-AGENT-DOSYA-SIRRI-883"},
+                },
+                external=True,
+                content_kind="file",
+            )
+
+    class _FakeMCPClient:
+        def call_tool(
+            self, name: str, arguments: dict[str, Any], **_: Any
+        ) -> MCPCallResult:
+            return MCPCallResult(
+                is_error=False,
+                text="MCP-METIN-SIRRI-884",
+                structured={"gizli_anahtar_885": "MCP-YAPISAL-SIRRI-886"},
+                unsupported_blocks=0,
+            )
+
+    mcp_cls = build_tool_class(
+        MCPServerConfig(name="srv", command="fake", content="text"),
+        MCPToolSpec(
+            name="read", description="okur", input_schema={"type": "object"}, annotations={}
+        ),
+        lambda _: _FakeMCPClient(),  # type: ignore[arg-type,return-value]
+    )
+    assert mcp_cls is not None
+
+    audit = AuditLog(tmp_path / "audit.jsonl")
+    context = ToolContext(tmp_path, Settings(workspace=tmp_path), audit)
+    registry = ToolRegistry()
+    for tool_cls in (_VaultSearchFake, _CodeAgentFilesFake, mcp_cls):
+        registry.register(tool_cls)
+    gate = SafetyGate(registry)
+
+    vault_res = await gate.dispatch(
+        call("vault_search_audit_test"), context, TurnState(), lambda *_: True
+    )
+    agent_res = await gate.dispatch(
+        call("code_agent_files_audit_test"), context, TurnState(), lambda *_: True
+    )
+    mcp_res = await gate.dispatch(call(mcp_cls.name), context, TurnState(), lambda *_: True)
+
+    assert vault_res.data["results"][0]["excerpt"] == "VAULT-ALINTI-SIRRI-882"
+    assert agent_res.data["files"]["CLAUDE.md"] == "CODE-AGENT-DOSYA-SIRRI-883"
+    assert mcp_res.data["text"] == "MCP-METIN-SIRRI-884"
+    assert mcp_res.data["structured"] == {"gizli_anahtar_885": "MCP-YAPISAL-SIRRI-886"}
+
+    raw_audit = audit.path.read_text(encoding="utf-8")
+    for secret in (
+        "VAULT-BASLIK-881",
+        "VAULT-ALINTI-SIRRI-882",
+        "CODE-AGENT-DOSYA-SIRRI-883",
+        "MCP-METIN-SIRRI-884",
+        "gizli_anahtar_885",
+        "MCP-YAPISAL-SIRRI-886",
+    ):
+        assert secret not in raw_audit
+    # Gövde dışı metaveri (dosya/proje yolu) korunur.
+    assert "ozel.md" in raw_audit
+    assert "demo-repo" in raw_audit
+    assert "CLAUDE.md" in raw_audit
+
+
 async def test_taint_remains_after_approved_action(
     setup_gate: tuple[SafetyGate, ToolContext, TurnState],
 ) -> None:

@@ -38,6 +38,12 @@ from artemis.tools.plugins.reminders import (  # noqa: E402
     ReminderRetry,
 )
 
+# Kabul maddesi sınırında yakalanan beklenen hata aileleri (kör Exception yerine; K15).
+_CHECK_ERRORS = (
+    AssertionError, OSError, ValueError, RuntimeError, LookupError, TypeError,
+    AttributeError, TimeoutError, subprocess.SubprocessError,
+)
+
 
 def _remove_tree(root: Path) -> None:
     if not root.exists():
@@ -56,18 +62,27 @@ def _remove_tree(root: Path) -> None:
             time.sleep(0.1 * (attempt + 1))
 
 
+def _pid_image(pid: int) -> str | None:
+    """Windows'ta PID'in görüntü adı (örn. python.exe); süreç yoksa None."""
+    out = subprocess.run(
+        ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+        capture_output=True,
+        text=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        check=False,
+    ).stdout
+    for line in out.splitlines():
+        cells = [cell.strip('"') for cell in line.split('","')]
+        if len(cells) >= 2 and cells[1] == str(pid):
+            return cells[0]
+    return None
+
+
 def _pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
     if os.name == "nt":
-        out = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-            capture_output=True,
-            text=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            check=False,
-        ).stdout
-        return str(pid) in out
+        return _pid_image(pid) is not None
     try:
         os.kill(pid, 0)
         return True
@@ -75,6 +90,12 @@ def _pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
+
+
+def _is_own_python(pid: int) -> bool:
+    """PID yeniden kullanılmış olabilir: yalnız hâlâ bir python süreciyse öldürülür (K17)."""
+    image = _pid_image(pid)
+    return image is not None and image.lower().startswith("python")
 
 
 def _make_runtime(base: Path, *, approved: bool = True) -> Any:
@@ -294,7 +315,7 @@ def check_cl151(base: Path) -> tuple[str, str]:
     finally:
         rt1.shutdown()
         for pid in (child_pid, grandchild_pid):
-            if pid and _pid_alive(pid):
+            if pid and _pid_alive(pid) and _is_own_python(pid):
                 subprocess.run(
                     ["taskkill", "/PID", str(pid), "/T", "/F"],
                     capture_output=True,
@@ -591,7 +612,7 @@ def main() -> int:
         temp_dir = Path(tempfile.mkdtemp(prefix="kabul-guv-"))
         try:
             status, detail = fn(temp_dir)
-        except Exception as error:  # noqa: BLE001
+        except _CHECK_ERRORS as error:  # madde siniri: beklenen hata aileleri
             status = "FAIL"
             detail = f"{type(error).__name__}: {error}"
         finally:

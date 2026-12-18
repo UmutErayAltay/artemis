@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import os
 import struct
 import subprocess
 import sys
@@ -13,6 +12,12 @@ import threading
 from collections.abc import Sequence
 from pathlib import Path
 from typing import IO
+
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from artemis.tools.platform import child_environment  # noqa: E402
 
 _MAX_FRAME_BYTES = 16 * 1024 * 1024
 
@@ -31,7 +36,8 @@ def run_smoke_test(cmd: Sequence[str], *, timeout: float = 120.0) -> int:
     """EMA yan sürecine tek istek gönderir, >0 PCM baytı ve temiz `quit` çıkışını doğrular."""
     if not cmd:
         raise ValueError("Yan süreç komutu boş olamaz.")
-    env = {**os.environ, "HF_HUB_OFFLINE": "1"}
+    # Çocuğa tüm os.environ değil, yalnız izinli OS değişkenleri gider (G13).
+    env = {**child_environment(), "HF_HUB_OFFLINE": "1"}
     if sys.platform == "win32":
         proc = subprocess.Popen(
             list(cmd),
@@ -51,6 +57,18 @@ def run_smoke_test(cmd: Sequence[str], *, timeout: float = 120.0) -> int:
         )
 
     timed_out = False
+    # stderr sürekli boşaltılır: okunmazsa boru dolar ve yan süreç takılır (G13).
+    stderr_buf = bytearray()
+
+    def _drain_stderr() -> None:
+        assert proc.stderr is not None
+        with contextlib.suppress(OSError, ValueError):
+            for chunk in iter(lambda: proc.stderr.read(4096), b""):  # type: ignore[union-attr]
+                if len(stderr_buf) < 1_000_000:
+                    stderr_buf.extend(chunk)
+
+    drain = threading.Thread(target=_drain_stderr, daemon=True)
+    drain.start()
 
     def _kill_on_timeout() -> None:
         nonlocal timed_out
@@ -86,8 +104,9 @@ def run_smoke_test(cmd: Sequence[str], *, timeout: float = 120.0) -> int:
         proc.stdin.flush()
         proc.stdin.close()
 
-        stderr_bytes = proc.stderr.read()
         code = proc.wait(timeout=min(timeout, 10.0))
+        drain.join(timeout=2.0)
+        stderr_bytes = bytes(stderr_buf)
     # RuntimeError: bozuk PCM çerçevesi; süreç yine öldürülmeli (K12 BB5).
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
         with contextlib.suppress(OSError):

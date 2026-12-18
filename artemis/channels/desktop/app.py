@@ -982,8 +982,8 @@ class DesktopWindow(QMainWindow):
     def _new_chat(self) -> None:
         # Ekran, işçi sıfırlamayı doğruladığında (context_reset olayı) temizlenir;
         # işçi reddederse görünen sohbet ile modelin bağlamı ayrışmaz.
+        # Kutu metni silinmediği için `_prompt_tainted` yalnız kutu boşaldığında temizlenir.
         if self.bridge.reset_conversation():
-            self._prompt_tainted = False
             self.new_chat_button.setEnabled(False)
 
     def _cancel_active(self) -> None:
@@ -1217,7 +1217,8 @@ def run_desktop(
         # Ayar okunamazsa arayüz Türkçe kalır.
         with contextlib.suppress(OSError, ValueError, yaml.YAMLError):
             set_language(load_settings(config_path).language)
-    maybe_connect(config_path)
+    if not demo:  # demoda gerçek config'e dokunan bağlantı sihirbazı açılmaz (U6)
+        maybe_connect(config_path)
     window = build_window(config_path, demo=demo, voice=voice, app=app)
     if server is not None:
         server.setParent(window)

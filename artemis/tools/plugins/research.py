@@ -186,8 +186,11 @@ class ResearchCancel(_ResearchTool):
             return ToolResult(
                 message=t("Araştırma işi bu kanalda kullanılamıyor; masaüstünden kullanın.")
             )
-        job_id = jobs.cancel()
+        args = cast(JobArguments, arguments)
+        job_id = jobs.cancel(args.job_id)
         if job_id is None:
+            if args.job_id is not None:
+                return ToolResult(message=t("Bu kimlikte çalışan araştırma yok."))
             return ToolResult(message=t("Çalışan araştırma yok."))
         # İstek gitti ama işin durduğu doğrulanmadı: başarı değil, "sent".
         return ToolResult(

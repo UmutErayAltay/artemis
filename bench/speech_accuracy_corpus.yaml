@@ -102,7 +102,7 @@ items:
     transcript: ''
   - id: background_noise
     category: noise
-    speaker_id: speaker_2
+    speaker_id: speaker_5
     split: heldout
     audio: audio/background_noise.wav
     transcript: ''

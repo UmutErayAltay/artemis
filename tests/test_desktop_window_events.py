@@ -109,3 +109,86 @@ def test_apply_settings_handles_missing_hotkey_keys_and_calls_save_choices(
         _config_path=config_path,
     )
     window_restart.apply_settings(bare, None)  # type: ignore[arg-type]
+
+
+def test_prompt_taint_survives_new_chat_and_settings_restart_until_prompt_cleared(
+    tmp_path: Path,
+) -> None:
+    from artemis.channels.desktop.app import DesktopWindow
+
+    class _FakePrompt:
+        def __init__(self, text: str = "") -> None:
+            self._text = text
+
+        def setPlainText(self, text: str) -> None:
+            self._text = text
+
+        def toPlainText(self) -> str:
+            return self._text
+
+        def setFocus(self) -> None:
+            pass
+
+    class _FakeBridge:
+        def __init__(self, *_args: Any) -> None:
+            pass
+
+    prompt = _FakePrompt()
+    window: Any = SimpleNamespace(
+        _turn_steps={"r1": object()},
+        _reset_cards=lambda: None,
+        chat=SimpleNamespace(clear=lambda: None),
+        _busy=False,
+        _set_status=lambda *_args: None,
+        _set_controls=lambda: None,
+        _prompt_tainted=False,
+        _routine_name="",
+        _routine_suggest="Sync için not hazırla",
+        _routine_suggest_tainted=True,
+        _summary_day="",
+        routine_bar=SimpleNamespace(hide=lambda: None),
+        prompt=prompt,
+        bridge=SimpleNamespace(reset_conversation=lambda: True),
+        new_chat_button=SimpleNamespace(setEnabled=lambda *_args: None),
+        _restart_settings=True,
+        _active_request="r1",
+        _append_chat=lambda *_args: None,
+        _show_voice_state=lambda *_args: None,
+        pet=SimpleNamespace(set_busy=lambda *_args: None),
+        _demo=True,
+        _config_path=tmp_path / "config.yaml",
+        _runtime_factory=None,
+        settings_panel=SimpleNamespace(
+            refresh=lambda: None,
+            notice=SimpleNamespace(setText=lambda *_args: None),
+        ),
+    )
+
+    # Tetikleyici önerisi kutuya yazılınca dış içerik bayrağı açılır.
+    window_events.run_routine_notice(window)
+    assert prompt.toPlainText() == "Sync için not hazırla"
+    assert window._prompt_tainted is True
+
+    # Yeni sohbet ve context_reset kutuyu boşaltmaz; bayrak korunmalıdır.
+    DesktopWindow._new_chat(window)
+    assert window._prompt_tainted is True
+    window_events.clear_chat_view(window)
+    assert window._prompt_tainted is True
+
+    # Ayar yeniden başlatması da kutudaki metni ve açık öneri bayrağını silmez.
+    window_restart.finish_settings_restart(window, _FakeBridge)
+    assert window._prompt_tainted is True
+    assert window._routine_suggest_tainted is True
+
+    # Kutu kısmen düzenlense de boşalmadıkça bayrak kalır; yalnız boşalınca temizlenir.
+    prompt.setPlainText("Sync için not")
+    DesktopWindow._on_prompt_changed(window)
+    assert window._prompt_tainted is True
+
+    prompt.setPlainText("   ")
+    DesktopWindow._on_prompt_changed(window)
+    assert window._prompt_tainted is False
+
+    # Yeniden başlatma sonrasında aynı öneri tekrar yazılırsa bayrak yine açılır.
+    window_events.run_routine_notice(window)
+    assert window._prompt_tainted is True

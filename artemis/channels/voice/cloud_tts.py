@@ -32,6 +32,9 @@ _COMPRESSED_MIMES = (
     "audio/x-flac",
 )
 _WAV_MIMES = ("audio/wav", "audio/x-wav")
+# WAV gövdesi bütün olarak tamponlanır; sınırsız yanıt belleği şişirmesin (SE9).
+_WAV_MAX_BYTES = 64 * 1024 * 1024
+_TOO_LARGE_ERROR = "Bulut konuşma sesi boyut sınırını aştı."
 _COMPRESSED_ERROR = "Bulut konuşma sesi desteklenmeyen sıkıştırılmış biçimde geldi."
 
 
@@ -337,6 +340,7 @@ class CloudSpeechSynthesizer:
         mode: str | None = "wav" if initial_fmt == "wav" else None
         sniff_buf = b""
         wav_parts: list[bytes] = []
+        wav_bytes = 0
         rate = self.config.tts_cloud_sample_rate
         channels = 1
         frame_bytes = 2
@@ -349,10 +353,15 @@ class CloudSpeechSynthesizer:
             if not chunk:
                 continue
             if mode == "wav":
+                wav_bytes += len(chunk)
+                if wav_bytes > _WAV_MAX_BYTES:
+                    raise RuntimeError(_TOO_LARGE_ERROR)
                 wav_parts.append(chunk)
                 continue
             if mode is None:
                 sniff_buf += chunk
+                if len(sniff_buf) > _WAV_MAX_BYTES:
+                    raise RuntimeError(_TOO_LARGE_ERROR)
                 if _needs_more_sniff_bytes(sniff_buf):
                     continue
                 fmt = _detect_audio_format(sniff_buf[:12], content_type)
@@ -361,6 +370,7 @@ class CloudSpeechSynthesizer:
                     raise RuntimeError(_COMPRESSED_ERROR)
                 if fmt == "wav":
                     mode = "wav"
+                    wav_bytes = len(sniff_buf)
                     wav_parts.append(sniff_buf)
                     sniff_buf = b""
                     continue

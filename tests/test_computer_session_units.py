@@ -298,6 +298,9 @@ def test_resolve_action_point_modes() -> None:
         s._resolve_action_point(Action(type="click", x=1, y=1, screen=2), screens)[1]
     )
     assert s._resolve_action_point(Action(type="key", keys="enter"), screens) == (None, None)
+    # K8: type/key'deki görüntü dışı x/y oturumu "invalid" bitirmez, yok sayılır.
+    extra = Action(type="type", text="a", x=999, y=999)
+    assert s._resolve_action_point(extra, screens) == (None, None)
     s._elements = {1: _el(1, "Tamam")}
     point, why = s._resolve_action_point(Action(type="click_element", element=1), screens)
     assert why is None and point == (20, 15)
@@ -345,6 +348,13 @@ def test_destructive_target_gate() -> None:
     assert "Odaktaki öğe bilinmiyor" in str(
         _run(s._destructive_target(Action(type="key", keys="enter"), None, "t"))
     )
+    # UIA öğe listesinde odaklı öğe yoksa ve odak adı okunamıyorsa enter/space kapalı başarısızdır.
+    s._elements = {1: _el(1, "Hesabı sil", focused=False)}
+    s._last_used_vision = False
+    for key in ("space", "enter"):
+        blocked = _run(s._destructive_target(Action(type="key", keys=key), None, "t"))
+        assert "Odaktaki öğe bilinmiyor" in str(blocked)
+        assert s._audit.events[-1][0] == "computer_focus_unreadable"
 
 
 # --- session_observe -----------------------------------------------------------------------
@@ -412,3 +422,18 @@ def test_recapture_hybrid_rereads_elements_only_when_window_changed() -> None:
     assert kept is old
     _, fresh = _run(s._recapture_hybrid(old, (9, (0, 0, 1, 1)), 10.0))
     assert fresh[0].name == "Y1"
+
+
+def test_signature_hwnd_reads_window_id_for_every_action_type() -> None:
+    """hwnd her imza türünde doğru sıradan okunur (click_element'te öğe kimliği değil)."""
+    from artemis.computer.session_types import _signature, _signature_hwnd
+
+    tag = ("button", 123)
+    assert _signature_hwnd(_signature(_Action(type="click", x=40, y=40, reason="r"), hwnd=7)) == 7
+    assert _signature_hwnd(_signature(_Action(type="hover", x=40, y=40, reason="r"), hwnd=7)) == 7
+    element = _signature(
+        _Action(type="click_element", element=1, reason="r"), (80, 80), hwnd=7, element_tag=tag
+    )
+    assert element is not None and _signature_hwnd(element) == 7
+    assert _signature_hwnd(_signature(_Action(type="type", text="a", reason="r"), hwnd=7)) == 7
+    assert _signature_hwnd(_signature(_Action(type="key", keys="enter", reason="r"), hwnd=7)) == 7

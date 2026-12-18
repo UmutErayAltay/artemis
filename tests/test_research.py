@@ -277,6 +277,19 @@ async def test_cancel_stops_job_and_writes_no_report(tmp_path: Path) -> None:
     assert (await env.call("research_cancel")).message == "Çalışan araştırma yok."
 
 
+async def test_cancel_with_other_job_id_is_honest_error(tmp_path: Path) -> None:
+    # K5: job_id yok sayılıp çalışan başka iş iptal edilmemeli.
+    env = Env(tmp_path, scripted(search_call("a"), Completion(content="x")))
+    env.delay = 5
+    started = await env.call("research_start", topic="konu")
+    result = await env.call("research_cancel", job_id="0" * 12)
+    assert not result.success and result.status != "sent"
+    assert "kimlikte" in result.message
+    assert env.jobs.get()["status"] == "running"
+    assert (await env.call("research_cancel", job_id=started.data["job_id"])).status == "sent"
+    env.wait()
+
+
 async def test_time_limit_ends_job_as_timeout(tmp_path: Path) -> None:
     env = Env(tmp_path, scripted(search_call("a"), Completion(content="x")), max_seconds=1)
     env.delay = 5
@@ -305,6 +318,9 @@ async def test_unexpected_error_in_thread_is_recorded_not_raised(tmp_path: Path)
     await env.call("research_start", topic="konu")
     job = env.wait()
     assert job["status"] == "error" and "KeyError" in job["summary"]
+    # K6: çökme denetime de yazılır.
+    failed = env.events("research_failed")
+    assert failed and failed[0]["error_type"] == "KeyError"
 
 
 async def test_one_running_job_at_a_time(tmp_path: Path) -> None:

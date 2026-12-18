@@ -357,16 +357,21 @@ async def test_runtime_discovers_and_calls_fake_stdio_server(tmp_path: Path) -> 
         ),
         Completion(content="Tamam"),
     ]
+    provider = ScriptedProvider(responses)
     runtime = create_runtime(
-        tmp_path / "x.yaml", never, provider=ScriptedProvider(responses), settings=settings
+        tmp_path / "x.yaml", never, provider=provider, settings=settings
     )
     assert runtime.registry.get("mcp_sahte_echo") is not None
     result = await runtime.runner.run("yankıla")
     assert result.text == "Tamam"
+    assert any(m.role == "tool" and "merhaba" in m.content for m in provider.requests[-1])
     events = read_audit(tmp_path / "audit.jsonl")
     [tool_result] = [e for e in events if e["event"] == "tool_result"]
     assert tool_result["result"]["status"] == "ok"
-    assert "merhaba" in json.dumps(tool_result["result"], ensure_ascii=False)
+    # Dış MCP metin/yapılandırılmış gövdesi modele gider ama denetime ham yazılmaz (#111 / G3).
+    assert "merhaba" not in json.dumps(tool_result["result"], ensure_ascii=False)
+    assert "günlüğe yazılmadı" in tool_result["result"]["data"]["text"]
+    assert "günlüğe yazılmadı" in tool_result["result"]["data"]["structured"]
 
 
 # 5. İnceleme bulguları -------------------------------------------------------------------

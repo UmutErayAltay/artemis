@@ -35,6 +35,8 @@ from artemis.channels.desktop.page_kit import make_page_header
 from artemis.channels.desktop.profile_bar import build_profile_button
 from artemis.channels.desktop.widgets import HelpTip, PetFace
 from artemis.i18n import t
+from artemis.tools.base import BaseTool
+from artemis.tools.registry import ToolRegistry, discover_tools
 
 if TYPE_CHECKING:
     from artemis.channels.desktop.app import DesktopWindow
@@ -42,11 +44,40 @@ if TYPE_CHECKING:
 _NAV_WIDTH = 176
 _NAV_COMPACT_WIDTH = 72
 
-_HELP_AUTO = (
-    "Onaylı: bilgisayar kullanımı, pencere kontrolü ve ekran okuma her seferinde sorar. Otomatik: "
-    "bu üçü onay sormadan çalışır (dış içerik okunmuş turda da); Esc durdurur. Diğer araçlar "
-    "etkilenmez. Anında geçerli."
-)
+def auto_mode_tool_labels(registry: ToolRegistry | None = None) -> list[str]:
+    """`auto_mode_ok` bildiren araçların okunur adlarını tek kaynaktan üretir."""
+    active = discover_tools() if registry is None else registry
+    labels: list[str] = []
+    for definition in sorted(active.definitions(), key=lambda item: item.name):
+        tool = active.get(definition.name)
+        if tool is None:
+            continue
+        # Koşullu atlayanlar (open_application, power) auto_mode_allowed'ı ezer; onlar da sayılır.
+        conditional = type(tool).auto_mode_allowed is not BaseTool.auto_mode_allowed
+        if not (getattr(tool, "auto_mode_ok", False) or conditional):
+            continue
+        labels.append(t(tool.label) if tool.label else tool.name)
+    return labels
+
+
+def auto_mode_help_text(registry: ToolRegistry | None = None) -> str:
+    """Üst çubuktaki oto onay yardım baloncuğu: elle liste yerine kayıtlı araçlar."""
+    labels = auto_mode_tool_labels(registry)
+    tools = ", ".join(labels) if labels else "—"
+    return t(
+        "Onaylı: her adım sorulur. Otomatik: {tools} onay sormadan çalışır; Esc durdurur."
+    ).format(tools=tools)
+
+
+def auto_mode_tooltip(on: bool, registry: ToolRegistry | None = None) -> str:
+    """Üst çubuktaki oto onay düğmesinin ipucu metni."""
+    mode = t("otomatik") if on else t("her işlemde sor")
+    labels = auto_mode_tool_labels(registry)
+    tools = ", ".join(labels) if labels else "—"
+    return t(
+        "Onay: {mode}. Oto onayda sormadan çalışan araçlar: {tools}. "
+        "Esc durdurur. Anında geçerli."
+    ).format(mode=mode, tools=tools)
 
 _HELP_NEW_CHAT = (
     "Modelin bağlamını sıfırlar; sonraki mesaj boş geçmişle başlar. Kalıcı konuşma arşivini "
@@ -132,7 +163,7 @@ def build_topbar(window: DesktopWindow) -> QFrame:
     )
     window.auto_button.toggled.connect(window._toggle_auto_mode)
     row.addWidget(window.auto_button)
-    row.addWidget(HelpTip(t(_HELP_AUTO)), 0, Qt.AlignmentFlag.AlignVCenter)
+    row.addWidget(HelpTip(auto_mode_help_text()), 0, Qt.AlignmentFlag.AlignVCenter)
     status_pill = QFrame()
     window.status_pill = status_pill
     status_pill.setObjectName("statusPill")

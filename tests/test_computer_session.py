@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -492,6 +493,7 @@ async def test_sensitive_asks_with_details_and_rejection_stops() -> None:
                 "tuslar": None,
                 "gerekce": "Gönder düğmesi",
                 "pencere": "app.exe",
+                "hwnd": 7,
             },
         )
     ]
@@ -1179,6 +1181,22 @@ async def test_esc_and_deadline_during_typing_stop_remaining_characters(
     assert env.audit.named("computer_input_partial")[0]["sent"] == 1
 
 
+async def test_oserror_mid_typing_reports_uncertain_count() -> None:
+    # K7: yazım ortasında OSError gelince kaç karakterin gittiği ve belirsizlik bildirilir.
+    env = Env(act(type="type", text="ABCDE"), DONE)
+
+    def flaky_type(text: str, should_continue: Callable[[], bool]) -> int:
+        for _ in range(3):
+            should_continue()
+        raise OSError("SendInput")
+
+    env.backend.type_text = flaky_type  # type: ignore[method-assign]
+    result = await env.run()
+    assert result.reason == "error"
+    assert "belirsiz" in result.summary and "en fazla 3" in result.summary
+    assert env.audit.named("computer_input_partial")[0]["sent"] == 3
+
+
 async def test_deadline_alone_during_typing_stops_with_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1277,6 +1295,26 @@ async def test_os_issue_cleared_by_later_successful_click_with_other_signature()
     result = await env.run()
     assert result.verified is True
     assert env.audit.named("computer_verify")[0]["os_check"] != "contradiction"
+
+
+async def test_os_issue_not_cleared_by_success_in_other_window() -> None:
+    # Karne 13 K1: başka pencerede (hwnd 8) başarılı aynı tür eylem hwnd 7'deki sorunu silmemeli.
+    env = Env(click(2, 1), click(70, 40), DONE, YES, backend=FakeBackend(size=(100, 60)))
+    calls = 0
+
+    def window_at(x: int, y: int) -> int:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            # İlk tıklama gönderimden hemen önce kayar; sonra ön plan hwnd 8 olur.
+            env.backend.window = (8, env.backend.window[1])
+        return 7 if calls == 1 else 8
+
+    env.backend.window_at = window_at  # type: ignore[method-assign]
+    result = await env.run()
+    assert result.steps == 1  # ikinci tıklama (hwnd 8) başarılı sayıldı
+    verify = env.audit.named("computer_verify")[0]
+    assert verify["os_check"] == "contradiction"  # hwnd 7'deki eski sorun silinmedi
 
 
 async def test_os_uia_skipped_after_enter_following_type() -> None:
@@ -1587,6 +1625,33 @@ async def test_read_elements_skips_backend_when_past_limit_or_stopped() -> None:
     assert backend.ui_calls == 0 and backend.vision_calls == 0
 
 
+async def test_blocking_read_is_abandoned_on_esc() -> None:
+    # K9: UIA/OCR okuması takılırsa Esc/süre okumanın bitmesini beklemeden turu bırakır.
+    release = threading.Event()
+
+    class Hanging:
+        def ui_elements(self, hwnd: int) -> list[Any]:
+            release.wait(5)
+            return []
+
+    clock = Clock()
+    stop = threading.Event()
+    session = ComputerSession(
+        provider=ScriptedVision(DONE), backend=Hanging(),  # type: ignore[arg-type]
+        approve=lambda _name, _args: True, audit=Audit(),
+        config=ComputerUseConfig(observation="uia", enabled=True, model="m"),
+        own_pid=OWN_PID, stop=stop, on_step=lambda _text: None, provider_timeout=15.0,
+        clock=clock, sleep=clock.sleep,
+    )
+    threading.Timer(0.2, stop.set).start()
+    started = time.monotonic()
+    try:
+        assert await session._read_elements(1, limit=100.0) == []
+        assert time.monotonic() - started < 2
+    finally:
+        release.set()
+
+
 async def test_reason_and_ask_user_secrets_are_masked() -> None:
     memory = SessionMemory()
     env = Env(click(sensitive=True, reason="parola: Gizli123 ile giriyorum"), DONE, YES)
@@ -1738,3 +1803,77 @@ async def test_type_clear_stopped_after_backspace_reports_emptied_field() -> Non
     assert result.reason == "stopped" and "eski değer geri yüklenmedi" in result.summary
     partial = env.audit.named("computer_input_partial")
     assert len(partial) == 1 and partial[0]["cleared"] is True and partial[0]["sent"] == 0
+
+
+async def test_sensitive_type_aborts_before_approval_when_foreground_drifted_after_capture() -> (
+    None
+):
+    # G6: görüntü hwnd 7 iken alındı; model düşünürken odak hwnd 8'e geçti. Onay sorulmamalı
+    # ve hwnd 8'e yazılmamalıdır.
+    typing = act(type="type", text="gizli-metin", sensitive=True, reason="Alana yaz")
+    env = Env(typing, DONE, YES, backend=FakeBackend(foreground=BROWSER))
+    _drift_once(env, lambda b: setattr(b, "window", (8, b.window[1])))
+
+    result = await env.run()
+
+    assert result.reason == "done"
+    assert env.approvals == []
+    assert env.backend.calls == []
+    blocked = env.audit.named("computer_blocked")
+    assert len(blocked) == 1
+    assert "Ön plandaki pencere değişti" in blocked[0]["reason"]
+
+
+async def test_approved_sensitive_type_binds_hwnd_in_approval_and_blocks_switch() -> None:
+    # G6: onayda hedef hwnd 7 gösterilir; onay sonrasında ön plan aynı süreçte bile olsa
+    # hwnd 8'e geçerse girdi gönderilmez.
+    typing = act(type="type", text="gizli-metin", sensitive=True, reason="Alana yaz")
+    env = Env(typing, DONE, YES, backend=FakeBackend(foreground=BROWSER))
+    env.on_approve = lambda: setattr(env.backend, "window", (8, env.backend.window[1]))
+
+    await env.run()
+
+    assert len(env.approvals) == 1
+    assert env.approvals[0][1]["hwnd"] == 7
+    assert env.backend.calls == []
+    blocked = env.audit.named("computer_blocked")
+    assert len(blocked) == 1
+    assert "Onay verilen pencere değişti" in blocked[0]["reason"]
+
+
+async def test_approved_sensitive_type_stops_mid_typing_when_hwnd_changes() -> None:
+    # G6: onaylı yazımda her karakterden önce hedef hwnd 7 karşılaştırılır; 8'e geçince durur.
+    typing = act(type="type", text="ABCDEF", sensitive=True, reason="Alana yaz")
+    env = Env(typing, DONE, YES, backend=FakeBackend(foreground=BROWSER))
+
+    def after_char(_char: str, count: int) -> None:
+        if count == 2:
+            env.backend.window = (8, env.backend.window[1])
+
+    env.backend.on_char = after_char
+    result = await env.run()
+
+    assert env.approvals[0][1]["hwnd"] == 7
+    assert env.backend.calls == [("type", "AB")]
+    assert result.reason == "blocked"
+
+
+async def test_screen_mode_space_requires_approval_when_focus_unreadable() -> None:
+    # G7: odak okunamadığında space tuşu da enter gibi hassas sayılıp onaya düşer.
+    backend = FakeBackend()
+    backend.focus_name = None
+    env = Env(
+        act(type="key", keys="space", reason="Seç", sensitive=False),
+        DONE,
+        YES,
+        backend=backend,
+        approve_result=False,
+    )
+
+    result = await env.run("formu gönder")
+
+    assert result.reason == "rejected"
+    assert len(env.approvals) == 1
+    assert env.approvals[0][1]["tuslar"] == "space"
+    assert backend.calls == []
+    assert env.audit.named("computer_focus_unreadable") == [{"turn_id": "t1"}]

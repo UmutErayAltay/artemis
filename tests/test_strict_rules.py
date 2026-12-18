@@ -32,9 +32,11 @@ class _UiaBackend:
         self,
         elements: list[_UiElement],
         visual_elements: list[_UiElement] | None = None,
+        focus_name: str | None = None,
     ) -> None:
         self.elements = elements
         self.visual_elements: list[_UiElement] = list(visual_elements or ())
+        self.focus_name = focus_name
         self.calls: list[tuple[Any, ...]] = []
         self.foreground = (r"C:\Program Files\App\app.exe", 100)
         self.window = (7, (0, 0, 800, 600))
@@ -73,6 +75,9 @@ class _UiaBackend:
 
     def focused_value_contains(self, expected: str, timeout: float) -> bool | None:
         return None
+
+    def focused_name(self, timeout: float) -> str | None:
+        return self.focus_name
 
     def ui_elements(self, hwnd: int) -> list[_UiElement]:
         return list(self.elements)
@@ -131,8 +136,9 @@ async def _run_uia_session(
     elements: list[_UiElement],
     visual_elements: list[_UiElement] | None = None,
     strict: bool = False,
+    focus_name: str | None = None,
 ) -> tuple[SessionResult, _UiaBackend, _ScriptedVision, _Audit]:
-    backend = _UiaBackend(elements, visual_elements=visual_elements)
+    backend = _UiaBackend(elements, visual_elements=visual_elements, focus_name=focus_name)
     provider = _ScriptedVision(*contents)
     audit = _Audit()
     clock = _Clock()
@@ -535,17 +541,52 @@ async def test_session_gate_blocks_type_newline_on_vision_list_without_focus() -
     assert audit.named("computer_destructive_blocked") == []
 
 
-async def test_session_gate_allows_enter_on_uia_list_without_focus() -> None:
+async def test_session_gate_blocks_enter_and_space_on_uia_list_without_focus() -> None:
+    # G7: UIA listesinde odaklı öğe yoksa (focused=False) ve odak adı okunamıyorsa enter/space
+    # ile boşluk yazımı kapalı başarısız (fail-closed) olmalıdır; "Hesabı sil" + space geçmez.
     elements = [
         _UiElement(id=1, kind="Button", name="Hesabı sil", rect=(10, 10, 80, 30), focused=False)
     ]
-    enter = _act(type="key", keys="enter", reason="Onayla")
+    for action in (
+        _act(type="key", keys="space", reason="Seç", sensitive=False),
+        _act(type="key", keys="enter", reason="Onayla", sensitive=False),
+        _act(type="type", text=" ", reason="Boşluk", sensitive=False),
+    ):
+        result, backend, _provider, audit = await _run_uia_session(
+            "Duyuruyu oku", action, _DONE, _YES, elements=elements
+        )
+        assert result.reason == "done"
+        assert backend.calls == []
+        assert audit.named("computer_focus_unreadable") == [{"turn_id": "t1"}]
+        blocked = audit.named("computer_blocked")
+        assert len(blocked) == 1 and "Odaktaki öğe bilinmiyor" in blocked[0]["reason"]
+
+    # Odak adı focused_name ile "Hesabı sil" olarak okunursa yıkıcı kapı yine engeller.
     result, backend, _provider, audit = await _run_uia_session(
-        "Duyuruyu oku", enter, _DONE, _YES, elements=elements
+        "Duyuruyu oku",
+        _act(type="key", keys="space", reason="Seç", sensitive=False),
+        _DONE,
+        _YES,
+        elements=elements,
+        focus_name="Hesabı sil",
+    )
+    assert result.reason == "done"
+    assert backend.calls == []
+    assert audit.named("computer_destructive_blocked") == [
+        {"turn_id": "t1", "element_kind": "Focus"}
+    ]
+
+    # Odak adı güvenli bir öğe olarak okunursa (ör. "Arama") enter/space geçer.
+    result, backend, _provider, audit = await _run_uia_session(
+        "Duyuruyu oku",
+        _act(type="key", keys="enter", reason="Ara", sensitive=False),
+        _DONE,
+        _YES,
+        elements=elements,
+        focus_name="Arama",
     )
     assert result.reason == "done"
     assert backend.calls == [("keys", ("enter",))]
-    assert audit.named("computer_destructive_blocked") == []
     assert audit.named("computer_blocked") == []
 
 

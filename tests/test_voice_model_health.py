@@ -1009,3 +1009,23 @@ def test_trigger_verify_all_hashes_ema_tree_once_and_surfaces_tamper(
         widget.finish()
         widget.deleteLater()
         app.processEvents()
+
+
+def test_piper_download_honors_cancel_before_writing(tmp_path: Path) -> None:
+    """SE5: iptal edilmişse indirme "hazır" demeden durur, dosya yazılmaz."""
+    cfg = _write_config(tmp_path)
+    piper_dir = tmp_path / "models"
+    silero_dir, dfn3_dir = _copy_bundled_silero_and_dfn3(tmp_path)
+    with pytest.raises(ValueError, match="iptal"):
+        download_voice_model(
+            "piper:tr_TR-dfki-medium",
+            cfg,
+            whisper_installed=lambda _n: None,
+            url_fetcher=lambda _u: b"x",
+            piper_models_dir=piper_dir,
+            silero_dir=silero_dir,
+            dfn3_dir=dfn3_dir,
+            hf_cache_roots=(tmp_path / "hf",),
+            cancelled=lambda: True,
+        )
+    assert not list(piper_dir.glob("*")) if piper_dir.exists() else True

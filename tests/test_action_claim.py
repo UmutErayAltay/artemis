@@ -28,7 +28,13 @@ from tests.test_memory_hint import _loop
         ("Henüz başlatmadım; konuyu netleştirelim.", "araştır", [], False),
         ("Merhaba, nasıl yardımcı olabilirim?", "merhaba", [], False),
         ("Dosyayı kopyaladım.", "dosyayı kopyala", [], True),  # K12 B1
-        ("Dosyalar kopyalandı, 3 adet.", "dosyaları kopyala", [], True),
+        ("Dosyayı güncelledim.", "dosyayı güncelle", [], True),
+        # #112 F1 / #113 T3: hata ve "kayıt göremiyorum" anlatımları iddia değildir.
+        ("Maalesef bir hata oluştu, dosyayı açamadım.", "dosyayı aç", [], False),
+        ("Bağlantı sorunu oluştu.", "dosyayı indir", [], False),
+        ("Yapılandırma güncellendi diye bir kayıt göremiyorum.", "ayarı güncelle", [], False),
+        ("Bir hata oluştu. Dosyayı kopyaladım.", "dosyayı kopyala", [], True),
+        ("Sorunsuz kopyaladım.", "dosyayı kopyala", [], True),
         ("Eski kayıt silindi, yenisi oluştu.", "kaydı yenile", [], True),
         ("Dosyayı sildi.", "dosyayı sil", [], True),
         ("Dosyayı kopyalayamadım.", "dosyayı kopyala", [], False),

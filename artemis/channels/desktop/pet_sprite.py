@@ -240,7 +240,11 @@ def list_pets(pets_dir: Path, codex_dir: Path | None = None) -> list[PetInfo]:
     )
     for root, source in sources:
         try:
-            folders = sorted(p for p in root.iterdir() if p.is_dir() and not p.is_symlink())
+            # `.import-*`/`.backup-*` yarım kurulum artıklarıdır; gerçek pet'i gölgelemesin (K12).
+            folders = sorted(
+                p for p in root.iterdir()
+                if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")
+            )
         except OSError:
             continue  # klasör yok ya da okunamıyor: kaynak boş sayılır
         for folder in folders:

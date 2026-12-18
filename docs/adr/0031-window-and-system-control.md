@@ -26,9 +26,9 @@ betiği (toast, ekran OCR) ile yapılır. Mevcut kurallar: kapatma onay gerektir
   | `window_control` | SIDE_EFFECT | `focus`, `maximize`, `minimize`, `restore`, `left`, `right` |
   | `volume_set` | SIDE_EFFECT | Düzey 0–100 ve/veya sessiz |
   | `brightness_set` | SIDE_EFFECT | Yalnız dahili ekran (WMI); yoksa dürüstçe "desteklenmiyor" |
-  | `power` | işleme göre | `lock`, `cancel_shutdown` SIDE_EFFECT; `sleep`, `shutdown`, `restart` CONFIRM_REQUIRED |
+  | `power` | işleme göre | `lock`, `sleep`, `cancel_shutdown` SIDE_EFFECT (ADR 0097); `shutdown`, `restart` CONFIRM_REQUIRED |
 
-  Kilit geri alınabilir ve iş kaybettirmez; uyku, kapatma ve yeniden başlatma kaydedilmemiş
+  Kilit ve uyku (ADR 0097 ile) onaysız çalışır; kapatma ve yeniden başlatma kaydedilmemiş
   işi ve çalışan kod ajanı işlerini etkiler, bu yüzden her seferinde onay ister. Oturumu
   kapatma (`sign out`) gecikme verilemediği için bilerek yoktur.
 
@@ -56,7 +56,7 @@ betiği (toast, ekran OCR) ile yapılır. Mevcut kurallar: kapatma onay gerektir
 
 **Bitiş şartı (testle):**
 - Risk tablosu ve gözetimsiz turda hiçbir yazma işleminin çalışmadığı.
-- `shutdown`/`restart`/`sleep` onaysız çalışmaz; reddedilince betik çağrılmaz.
+- `shutdown`/`restart` onaysız çalışmaz; reddedilince betik çağrılmaz.
 - Kapatma gecikmesi en az 30 sn; argv sabit bayraklardan oluşur, kullanıcı metni taşımaz.
 - Geri okuma uyuşmazlığı, zaman aşımı, bozuk JSON ve Windows dışı platform dürüst hata verir.
 - `window_list` turu lekeler ve gizli sayılır.

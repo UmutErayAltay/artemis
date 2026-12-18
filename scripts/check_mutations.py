@@ -45,8 +45,11 @@ MUTATIONS = (
         name="tool_failure_reported_as_success",
         source="artemis/tools/plugins/filesystem.py",
         test="tests/test_tools.py::test_trash_error_does_not_destroy_file",
-        before='return ToolResult(status="error", message=f"Dosya işlemi başarısız: {detail}")',
-        after='return ToolResult(success=True, status="ok", message="Dosya işlemi başarılı.")',
+        before=(
+            '    return ToolResult(\n        status="error",\n'
+            '        message=t("Dosya işlemi başarısız: {detail}").format(detail=detail),\n    )'
+        ),
+        after='    return ToolResult(success=True, status="ok", message="Dosya işlemi başarılı.")',
     ),
     Mutation(
         name="f5_start_approval_removed",

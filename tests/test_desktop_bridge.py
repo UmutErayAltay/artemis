@@ -1322,3 +1322,53 @@ def test_notify_routine_chain_tracks_background_task_reference(tmp_path: Path) -
         bridge.shutdown()
         assert bridge._stopped.wait(2)
 
+
+def test_voice_approval_pause_and_resume_run_on_worker_event_loop_thread(
+    tmp_path: Path,
+) -> None:
+    loop_info: dict[str, Any] = {}
+    calls: list[tuple[str, int, asyncio.AbstractEventLoop | None]] = []
+
+    class _ThreadCheckingVoice(FakeVoice):
+        async def run(self) -> None:
+            loop_info["ident"] = threading.get_ident()
+            loop_info["loop"] = asyncio.get_running_loop()
+            await super().run()
+
+        def _record(self, action: str) -> None:
+            try:
+                running: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+            except RuntimeError:
+                running = None
+            calls.append((action, threading.get_ident(), running))
+
+        def pause_for_approval(self) -> None:
+            self._record("pause")
+            super().pause_for_approval()
+
+        def resume_after_approval(self) -> None:
+            self._record("resume")
+            super().resume_after_approval()
+
+    created: list[_ThreadCheckingVoice] = []
+
+    async def factory(runtime: Any, run_command: Any, on_state: Any) -> _ThreadCheckingVoice:
+        voice = _ThreadCheckingVoice(run_command, on_state, "dosyayı yaz")
+        created.append(voice)
+        return voice
+
+    bridge = _fixture(tmp_path, _tool_scenario(), voice_factory=factory)
+    try:
+        assert bridge.start_voice()
+        _collect_until(bridge, lambda items: any(isinstance(i, VoiceCommand) for i in items))
+        prompt = _wait_for(bridge, Approval)
+        assert bridge.decide(prompt.request_id, prompt.turn_id, prompt.approval_id, True)
+        _wait_for(bridge, Finished)
+        assert [action for action, _ident, _loop in calls] == ["pause", "resume"]
+        for _action, ident, running in calls:
+            assert ident == loop_info["ident"]
+            assert running is loop_info["loop"]
+    finally:
+        bridge.shutdown()
+        assert bridge._stopped.wait(2)
+

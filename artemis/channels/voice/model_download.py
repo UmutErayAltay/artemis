@@ -206,6 +206,12 @@ def download_voice_model(
     hf_cache_roots: Sequence[Path] | None = None,
 ) -> VoiceModelEntry:
     """İndirilebilir Whisper, Piper veya EMA ses modelini atomik olarak indirir."""
+
+    def check_cancelled() -> None:
+        # Adımlar arasında iptal bakılır; yazılmamış bir şey varken "hazır" denmez (SE5).
+        if cancelled is not None and cancelled():
+            raise ValueError("Model indirmesi iptal edildi.")
+
     entry = _find_entry(
         entry_id,
         config_path,
@@ -226,6 +232,7 @@ def download_voice_model(
     if entry.family == "whisper":
         if entry_id.startswith("whisper:custom:"):
             raise ValueError("Özel Whisper model yolu indirilemez.")
+        check_cancelled()
         whisper_downloader(entry.name)
     elif entry.family == "piper":
         spec = PIPER_VOICE_CATALOG.get(entry.name)
@@ -237,8 +244,11 @@ def download_voice_model(
         exp_onnx = pinned[0] if pinned is not None else spec.onnx_sha256
         exp_json = pinned[1] if pinned is not None else spec.json_sha256
 
+        check_cancelled()
         onnx_bytes = fetcher(spec.onnx_url)
+        check_cancelled()
         json_bytes = fetcher(spec.json_url)
+        check_cancelled()
         onnx_dest = target_dir / f"{entry.name}.onnx"
         json_dest = target_dir / f"{entry.name}.onnx.json"
         _write_verified_piper_pair(

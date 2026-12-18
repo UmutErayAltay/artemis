@@ -447,8 +447,11 @@ def read_image(
             "unavailable",
             "Windows OCR dil paketi bulunamadı; Ayarlar'dan bir OCR dil paketi kurun.",
         )
+    # Betikle hizalı: 2 = dosya yok, 4 = boyut okunamadı (büyük görsel küçültülür).
+    if code == 2:
+        return ScreenOutcome("error", "Fotoğraf dosyası bulunamadı.")
     if code == 4:
-        return ScreenOutcome("error", "Fotoğraf OCR için fazla büyük.")
+        return ScreenOutcome("error", "Fotoğraf boyutu okunamadı; görsel geçersiz.")
     if code != 0:
         return ScreenOutcome("error", f"Fotoğraf okunamadı (çıkış kodu {code}).")
     payload = _parse_payload(completed.stdout or "")

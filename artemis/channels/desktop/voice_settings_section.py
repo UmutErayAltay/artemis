@@ -55,6 +55,10 @@ class GpuProbe(QThread):
     scanned = Signal(object)
     devices = Signal(object)
 
+    def __init__(self, *, rescan: bool = False) -> None:
+        super().__init__()
+        self._rescan = rescan
+
     @staticmethod
     def _guarded(step: str, work: Callable[[], Any], fallback: Any) -> Any:
         try:
@@ -82,7 +86,11 @@ class GpuProbe(QThread):
         if self.isInterruptionRequested():
             return
         self.scanned.emit(scanned)
-        devices = self._guarded("aygıt", query_device_snapshot, None)
+        devices = self._guarded(
+            "aygıt",
+            (lambda: query_device_snapshot(True)) if self._rescan else query_device_snapshot,
+            None,
+        )
         if self.isInterruptionRequested():
             return
         self.devices.emit(devices)
@@ -92,9 +100,9 @@ class GpuProbe(QThread):
         self.done.emit(gpu)
 
 
-def start_gpu_probe(panel: SettingsPanel) -> None:
+def start_gpu_probe(panel: SettingsPanel, *, rescan: bool = False) -> None:
     """Panel varsayılan öneriyle açılır; GPU belleği gelince öneri güncellenir."""
-    probe = GpuProbe()
+    probe = GpuProbe(rescan=rescan)
     probe.done.connect(panel._gpu_probe_done)
     probe.scanned.connect(panel._stt_scan_done)
     probe.devices.connect(panel._device_scan_done)
@@ -102,6 +110,14 @@ def start_gpu_probe(panel: SettingsPanel) -> None:
     panel.gpu_probe = probe
     # Panel kapanmadan silinirse çalışan sorgu süreci çökertmesin (thread_shutdown).
     start_unparented(probe)
+
+
+def refresh_microphones(panel: SettingsPanel) -> None:
+    """"Mikrofon listesini yenile": PortAudio işçide yeniden başlatılır, GUI beklemez (SE6)."""
+    if not panel._demo and panel.gpu_probe is None:
+        panel._device_snapshot = None
+        start_gpu_probe(panel, rescan=True)
+    panel.refresh()
 
 
 def gpu_probe_done(panel: SettingsPanel, gpu_mb: object) -> None:

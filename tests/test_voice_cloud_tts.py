@@ -676,6 +676,19 @@ async def test_openai_wav_response_buffers_and_decodes_without_header(server: Se
     assert b"RIFF" not in chunks[0].pcm
 
 
+async def test_wav_response_over_total_byte_cap_is_rejected(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SE9: WAV tamponu toplam bayt sınırını aşarsa akış hata verir."""
+    monkeypatch.setattr(cloud_tts, "_WAV_MAX_BYTES", 32)
+    wav_bytes = _make_wav_bytes(b"\x01\x00" * 64, rate=16000, channels=1, sampwidth=2)
+    server.headers = {"Content-Type": "audio/wav"}
+    server.body_chunks = [wav_bytes[:16], wav_bytes[16:]]
+    synth, _ = _synthesizer(server)
+    with pytest.raises(RuntimeError, match="sınır"):
+        _ = [chunk async for chunk in synth.stream("Merhaba", asyncio.Event())]
+
+
 @pytest.mark.parametrize(
     ("payload", "mime"),
     [

@@ -71,9 +71,9 @@ class InputGuardMixin(SessionCore):
 
         Öğe: click_element'te seçilen öğe; koordinatlı tıklamada noktayı içeren en küçük öğe
         (both kipinde UIA listesi vardır); onaylayan tuşta (enter/space) ya da odağı tetikleyen
-        yazımda (satır sonu veya yalnız boşluk) odaktaki öğe. Öğe listesi boşsa (screen kipi
-        veya boş UIA sonucu) odaktaki öğenin adı `focused_name` ile okunur; okunamazsa adım
-        engellenmez ancak `computer_focus_unreadable` denetime yazılır."""
+        yazımda (satır sonu veya yalnız boşluk) odaktaki öğe. Odak listede yoksa `focused_name`
+        ile okunur; okunamazsa `computer_focus_unreadable` denetime yazılır ve UIA listesi varken
+        kapalı başarısız (fail-closed) engellenir, screen kipinde onaya (`is_sensitive`) düşer."""
         element: UiElement | None = None
         typed_text = action.text or ""
         activates_focused = (
@@ -105,22 +105,7 @@ class InputGuardMixin(SessionCore):
 
             element = _Key(0, "Key", "Sil", (0, 0, 0, 0), interactive=True, focused=False)
         elif activates_focused:
-            if not self._elements:
-                # screen kipinde veya boş UIA sonucunda öğe listesi yoktur: yine de odak
-                # adı UIA'dan okunup yıkıcı öğeye basılmasını engeller (ADR 0078).
-                try:
-                    focus_name = await asyncio.to_thread(self._backend.focused_name, 3.0)
-                except (OSError, RuntimeError):
-                    focus_name = None
-                if not focus_name:
-                    self._audit.emit("computer_focus_unreadable", turn_id=turn_id)
-                    return None
-                from artemis.computer.windows import UiElement as _Focus
-
-                element = _Focus(
-                    0, "Focus", focus_name, (0, 0, 0, 0), interactive=True, focused=True
-                )
-            else:
+            if self._elements:
                 element = next((item for item in self._elements.values() if item.focused), None)
                 if element is None and self._last_used_vision:
                     # OCR öğelerinde odak bilgisi yoktur (focused=False): enter/boşluk veya satır
@@ -129,6 +114,32 @@ class InputGuardMixin(SessionCore):
                         "Odaktaki öğe bilinmiyor (görsel öğe listesi); "
                         "enter/boşluk yerine hedef öğeye click_element ile tıkla."
                     )
+            if element is None:
+                # screen kipinde, boş UIA sonucunda veya UIA listesinde odaklı öğe yoksa odak
+                # adı UIA'dan (focused_name) okunup yıkıcı öğeye basılmasını engeller (ADR 0078).
+                focus_reader = getattr(self._backend, "focused_name", None)
+                focus_name: str | None = None
+                if callable(focus_reader):
+                    try:
+                        raw_focus = await asyncio.to_thread(focus_reader, 3.0)
+                        focus_name = raw_focus if isinstance(raw_focus, str) else None
+                    except (OSError, RuntimeError):
+                        focus_name = None
+                if not focus_name:
+                    self._audit.emit("computer_focus_unreadable", turn_id=turn_id)
+                    if self._elements:
+                        # UIA öğe listesi varken odak bilinmiyorsa kapalı başarısız ol
+                        # (fail-closed): listede "Hesabı sil" gibi yıkıcı bir öğe odakta olabilir.
+                        return (
+                            "Odaktaki öğe bilinmiyor; enter/boşluk yerine hedef öğeye "
+                            "click_element ile tıkla ya da ask_user ile kullanıcıya sor."
+                        )
+                    return None
+                from artemis.computer.windows import UiElement as _Focus
+
+                element = _Focus(
+                    0, "Focus", focus_name, (0, 0, 0, 0), interactive=True, focused=True
+                )
         if element is None:
             return None
         safe_name = mask_screen_secrets(_LIST_SYNTAX.sub(" ", element.name))
@@ -201,7 +212,8 @@ class InputGuardMixin(SessionCore):
         if action.type == "click_element":
             resolved = self._element_point(action)
             return (None, resolved) if isinstance(resolved, str) else (resolved, None)
-        if action.x is not None and action.y is not None:
+        # type/key gibi işaretçisiz eylemlerde fazladan x/y yok sayılır (oturumu bitirmez).
+        if action.type in _POINTER_ACTIONS and action.x is not None and action.y is not None:
             screen = screens[min(action.screen, len(screens)) - 1]
             try:
                 scaled = scale_point(action.x, action.y, screen.shot, screen.size)
@@ -365,11 +377,14 @@ class InputGuardMixin(SessionCore):
                 backend.scroll(point[0], point[1], action.dy or 0)
             elif action.type == "type":
                 why: list[str] = []
+                asked = [0]  # OSError'da yazılan sayı kaybolmasın: izin verilen kod noktası sayısı
 
                 def should_continue() -> bool:
                     reason = check()
                     if reason:
                         why.append(reason)
+                    else:
+                        asked[0] += 1
                     return reason is None
 
                 if action.clear:
@@ -379,7 +394,11 @@ class InputGuardMixin(SessionCore):
                         if reason:
                             return reason, 0, False
                         backend.press_keys(combo)
-                typed = backend.type_text(action.text or "", should_continue)
+                try:
+                    typed = backend.type_text(action.text or "", should_continue)
+                except OSError:
+                    # Yazım ortasında hata: son karakter gitmiş olabilir; üst sınır bildirilir.
+                    return "oserror", asked[0], action.clear
                 return (why[0] if why else "sent"), typed, action.clear
             elif action.type == "key":
                 parsed = parse_keys(action.keys or "")

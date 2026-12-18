@@ -42,6 +42,7 @@ def _make_context(
             control_request=control_request,
             gate_handle=gate_handle,
             turn_read_external=False,
+            in_routine=False,
         ),
     )
 

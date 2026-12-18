@@ -41,6 +41,22 @@ class ObservationMixin(SessionCore):
         ctx, _title = await self._window_context_and_title()
         return ctx
 
+    async def _read_bounded(self, limit: float, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        """Engelleyen UIA/OCR okumasını kalan süre ve Esc ile sınırlar; vazgeçilirse `[]` döner.
+
+        İş parçacığı öldürülemez: arka planda biter, sonucu atılır. Ama oturum süresi dolmuş ya
+        da Esc basılmış bir turda okumanın bitmesi beklenmez (hata dışarıda yakalanır).
+        """
+        task = asyncio.ensure_future(asyncio.to_thread(fn, *args, **kwargs))
+        while not task.done():
+            remaining = limit - self._clock()
+            if self._stop.is_set() or remaining <= 0:
+                # Sahipsiz kalan işin hatası "retrieved" uyarısı üretmesin.
+                task.add_done_callback(lambda done: done.cancelled() or done.exception())
+                return []
+            await asyncio.wait({task}, timeout=min(0.1, remaining))
+        return task.result()
+
     async def _read_vision_elements(
         self, hwnd: int, start_id: int, *, limit: float
     ) -> list[UiElement]:
@@ -51,10 +67,12 @@ class ObservationMixin(SessionCore):
         reader = getattr(self._backend, "vision_elements", None)
         try:
             if reader is not None:
-                return list(await asyncio.to_thread(reader, hwnd, start_id))
+                return list(await self._read_bounded(limit, reader, hwnd, start_id))
             from artemis.computer.vision_elements import vision_elements
 
-            return list(await asyncio.to_thread(vision_elements, hwnd, start_id=start_id))
+            return list(
+                await self._read_bounded(limit, vision_elements, hwnd, start_id=start_id)
+            )
         except (OSError, RuntimeError, ValueError):
             return []
 
@@ -69,7 +87,7 @@ class ObservationMixin(SessionCore):
         elements: list[UiElement] = []
         if reader is not None:
             try:
-                elements = list(await asyncio.to_thread(reader, hwnd))
+                elements = list(await self._read_bounded(limit, reader, hwnd))
             except (OSError, RuntimeError, ValueError):
                 elements = []
         self._last_used_vision = False

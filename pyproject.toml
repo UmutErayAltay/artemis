@@ -67,7 +67,11 @@ target-version = "py312"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = ["E", "F", "I", "UP", "B", "SIM", "BLE"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test iş parçacıkları BaseException'ı toplayıp ana iş parçacığında yeniden fırlatır.
+"tests/**" = ["BLE001"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

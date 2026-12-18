@@ -366,31 +366,20 @@ def test_main_success_with_fake_deps(
     assert harness.display_versions == ["2.0.0"]
 
 
-def test_minimal_env_drops_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_restart_env_keeps_user_env_but_drops_pyinstaller_internals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # U1: güncellemeden sonra yeniden başlayan uygulama API anahtarlarını kaybetmemeli.
     monkeypatch.setenv("OPENROUTER_API_KEY", "gizli-deger")
-    monkeypatch.setenv("SYSTEMROOT", r"C:\Windows")
+    monkeypatch.setenv("ARTEMIS_TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", r"C:\Temp\_MEI1")
+    monkeypatch.setenv("_MEIPASS2", r"C:\Temp\_MEI1")
 
-    env = updater_main.minimal_env()
+    env = updater_main.restart_env()
 
-    assert "OPENROUTER_API_KEY" not in env
-    assert "gizli-deger" not in env.values()
-    assert env.get("SYSTEMROOT") == r"C:\Windows"
-    assert set(env) <= {
-        "SYSTEMROOT",
-        "WINDIR",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "TEMP",
-        "TMP",
-        "PATH",
-        "PATHEXT",
-        "COMSPEC",
-        "HOMEDRIVE",
-        "HOMEPATH",
-        "USERNAME",
-        "PROGRAMDATA",
-    }
+    assert env["OPENROUTER_API_KEY"] == "gizli-deger"
+    assert env["ARTEMIS_TELEGRAM_BOT_TOKEN"] == "123:abc"
+    assert not [key for key in env if key.upper().startswith(("_PYI", "_MEIPASS"))]
 
 
 def test_main_leaves_install_dir_as_working_directory(

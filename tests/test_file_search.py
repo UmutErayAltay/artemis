@@ -617,3 +617,82 @@ def test_file_search_section_close_detaches_running_clear_job(
     assert thread.wait(3000)
     app.processEvents()
     assert thread not in mod._DETACHED
+
+
+def test_reindex_reloads_roots_purges_removed_roots_and_reports_missing_fts5(
+    tmp_path: Path,
+) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    import yaml
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from artemis.channels.desktop.file_search_section import FileSearchSection
+
+    app = QApplication.instance() or QApplication([])
+    docs_a = tmp_path / "docs_a"
+    docs_b = tmp_path / "docs_b"
+    docs_a.mkdir()
+    docs_b.mkdir()
+    (docs_a / "eski.txt").write_text("eski_kok_verisi", encoding="utf-8")
+    (docs_b / "yeni.txt").write_text("yeni_kok_verisi", encoding="utf-8")
+    cfg = tmp_path / "config.yaml"
+
+    def write_cfg(roots: list[str]) -> None:
+        cfg.write_text(
+            yaml.safe_dump(
+                {
+                    "workspace": str(tmp_path),
+                    "state_dir": str(tmp_path / "state"),
+                    "audit_path": str(tmp_path / "audit.jsonl"),
+                    "persist_memory": False,
+                    "file_search": {"enabled": True, "roots": roots},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    write_cfg([str(docs_a)])
+    section = FileSearchSection(cfg)
+    try:
+        assert section._index is not None
+        section.reindex_button.click()
+        assert section._index.wait(10)
+        assert [Path(h.path).name for h in section._index.search("eski_kok_verisi", 5)] == [
+            "eski.txt"
+        ]
+
+        # Config'te docs_a kaldırılıp docs_b eklendi; refresh() olmadan Yeniden dizinle tazelemeli.
+        write_cfg([str(docs_b)])
+        section.reindex_button.click()
+        assert section._index.wait(10)
+        assert section._index.search("eski_kok_verisi", 5) == []
+        assert [Path(h.path).name for h in section._index.search("yeni_kok_verisi", 5)] == [
+            "yeni.txt"
+        ]
+        with closing(sqlite3.connect(section._index.path)) as db:
+            paths = [row[0] for row in db.execute("SELECT path FROM files")]
+        assert len(paths) == 1 and paths[0].endswith("yeni.txt")
+
+        # Tüm kökler kaldırılınca eski satırlar veritabanından tamamen temizlenmeli.
+        write_cfg([])
+        section.reindex_button.click()
+        assert section._index.wait(10)
+        assert section._index.status()["files"] == 0
+        with closing(sqlite3.connect(section._index.path)) as db:
+            assert db.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 0
+            assert db.execute("SELECT COUNT(*) FROM files_fts").fetchone()[0] == 0
+
+        # FTS5 yokken "Dizinleme zaten sürüyor" değil, FTS5 hatası gösterilmeli.
+        section._index.available = False
+        section.reindex_button.click()
+        assert "FTS5" in section.notice.text()
+        assert "zaten sürüyor" not in section.notice.text()
+    finally:
+        section.close()
+        section.deleteLater()
+        app.processEvents()

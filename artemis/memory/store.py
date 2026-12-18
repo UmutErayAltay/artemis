@@ -97,10 +97,12 @@ def _protect_cell(val: str, protector: Protector, prefix: str) -> str:
     return protector.protect(val)
 
 
-def _sweep_encrypted(db: sqlite3.Connection, protector: Protector) -> None:
-    """Açılışta düz metin satırları tek işlemde şifreler (ADR 0076)."""
+def _sweep_encrypted(db: sqlite3.Connection, protector: Protector) -> bool:
+    """Açılışta düz metin satırları tek işlemde şifreler (ADR 0076); değişiklik varsa True döner."""
     prefix = getattr(protector, "prefix", getattr(protector, "FAKE_PREFIX", PREFIX))
+    changed = False
     try:
+        db.execute("PRAGMA secure_delete = ON")
         db.execute("BEGIN IMMEDIATE")
         turn_rows = db.execute(
             "SELECT id, record_json, user_text, answer, search_text FROM turns"
@@ -121,6 +123,7 @@ def _sweep_encrypted(db: sqlite3.Connection, protector: Protector) -> None:
                     " WHERE id = ?",
                     (new_record, new_user, new_answer, new_search, row_id),
                 )
+                changed = True
         note_rows = db.execute("SELECT id, text FROM notes").fetchall()
         for row_id, text in note_rows:
             new_text = _protect_cell(text, protector, prefix)
@@ -129,6 +132,7 @@ def _sweep_encrypted(db: sqlite3.Connection, protector: Protector) -> None:
                     "UPDATE notes SET text = ? WHERE id = ?",
                     (new_text, row_id),
                 )
+                changed = True
         db.commit()
     except (UnreadableMemory, ValueError, OSError) as error:
         with suppress(sqlite3.Error):
@@ -138,6 +142,7 @@ def _sweep_encrypted(db: sqlite3.Connection, protector: Protector) -> None:
         with suppress(sqlite3.Error):
             db.rollback()
         raise
+    return changed
 
 
 @dataclass(frozen=True)
@@ -164,10 +169,12 @@ def _now() -> str:
 
 
 def _scrub_residue(path: Path) -> None:
-    # DELETE yalnız satırı işaretler: metin WAL'da ve boş sayfalarda kalır. Kullanıcı
-    # "sil" dediğinde dosyada okunabilir iz bırakmamak için WAL ana dosyaya işlenip
-    # kesilir, dosya VACUUM ile yeniden yazılır. (SSD/yedek kopyalarını kapsamaz.)
+    # DELETE/UPDATE yalnız satırı işaretler: metin WAL'da ve boş sayfalarda kalır. Kullanıcı
+    # "sil" dediğinde veya şifrelemeye geçerken dosyada okunabilir iz bırakmamak için
+    # secure_delete açılır, WAL ana dosyaya işlenip kesilir ve dosya VACUUM ile yeniden
+    # yazılır. (SSD/yedek kopyalarını kapsamaz.)
     with closing(sqlite3.connect(path, timeout=5)) as db:
+        db.execute("PRAGMA secure_delete = ON")
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         db.execute("VACUUM")
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -178,6 +185,7 @@ class MemoryStore:
         self.path = path
         self._protector: Protector = protector if protector is not None else PlainProtector()
         path.parent.mkdir(parents=True, exist_ok=True)
+        swept = False
         with self._connect() as db:
             ensure_schema(
                 db,
@@ -186,7 +194,12 @@ class MemoryStore:
                 _migrate,
             )
             if self._protector.encrypts:
-                _sweep_encrypted(db, self._protector)
+                swept = _sweep_encrypted(db, self._protector)
+        if swept:
+            # Açık bağlantı kapalıyken WAL kesilir ve dosya VACUUM ile temizlenir;
+            # şema geçişi sırasında kalan düz metin yedekleri de silinir.
+            _scrub_residue(self.path)
+            purge_backups(self.path)
 
     @staticmethod
     def _log_unreadable(table: str, row_id: int, error: UnreadableMemory) -> None:

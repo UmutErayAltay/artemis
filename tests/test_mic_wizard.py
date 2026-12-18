@@ -607,3 +607,51 @@ def test_mic_wizard_go_to_step3_keeps_stt_button_disabled_while_stt_running() ->
         wizard.reject()
         wizard.deleteLater()
         app.processEvents()
+
+
+def test_mic_wizard_restart_meter_does_not_orphan_new_thread_or_leak_mic() -> None:
+    app = QApplication.instance() or QApplication([])
+    assert isinstance(app, QApplication)
+    mics: list[_BlockingMic] = []
+
+    def make_mic() -> _BlockingMic:
+        mic = _BlockingMic()
+        mics.append(mic)
+        return mic
+
+    wizard = MicTestWizard(
+        VoiceConfig(),
+        mic_factory=make_mic,
+        sink_factory=_FakeSink,
+        recognizer_factory=_FakeLocalRecognizer,
+        auto_start=True,
+    )
+    try:
+        deadline = time.monotonic() + 2.0
+        while not mics and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+        first_thread = wizard._meter_thread
+        assert first_thread is not None and first_thread.isRunning()
+
+        # "Ölçümü yenile" eski ölçüm iş parçacığını durdurup yenisini başlatır;
+        # eski iş parçacığının geciken finished sinyali yeni _meter_thread'i sıfırlamamalı (SE1).
+        wizard.meter_retry_button.click()
+        second_thread = wizard._meter_thread
+        assert second_thread is not None and second_thread is not first_thread
+        for _ in range(10):
+            app.processEvents()
+            time.sleep(0.01)
+        assert wizard._meter_thread is second_thread
+        assert second_thread.isRunning()
+        assert len(mics) == 2
+        assert mics[0].closed is True
+
+        wizard.reject()
+        app.processEvents()
+        assert not second_thread.isRunning()
+        assert wizard._meter_thread is None
+        assert all(mic.closed for mic in mics)
+    finally:
+        wizard.deleteLater()
+        app.processEvents()

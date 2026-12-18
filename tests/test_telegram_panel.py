@@ -432,6 +432,21 @@ def test_channel_toggle_writes_yaml_and_emits_without_runtime_restart(
     panel.deleteLater()
 
 
+def test_private_profile_blocker_is_shown(
+    store: dict[str, str], fake: FakeTelegram, tmp_path: Path
+) -> None:
+    # F5: Gizli profilde kanal başlamaz; panel work_profile'ı geçirip nedeni göstermeli.
+    store[TOKEN_TARGET] = FAKE_TOKEN
+    path = make_config(tmp_path, fake, chat_id=CHAT_ID)
+    data = raw(path)
+    data["work_profile"] = "private"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    panel = section(path)
+    assert "Gizli profilde" in panel.channel_label.text()
+    assert not panel.channel_check.isEnabled()
+    panel.deleteLater()
+
+
 def test_channel_toggle_is_disabled_without_token_or_chat_and_in_demo(
     store: dict[str, str], fake: FakeTelegram, tmp_path: Path
 ) -> None:

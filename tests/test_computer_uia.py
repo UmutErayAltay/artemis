@@ -294,6 +294,7 @@ async def test_sensitive_click_element_asks_approval_and_rejection_stops() -> No
                 "tuslar": None,
                 "gerekce": "Gönder düğmesi",
                 "pencere": "app.exe",
+                "hwnd": 7,
             },
         )
     ]

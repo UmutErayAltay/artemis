@@ -84,7 +84,8 @@ class UpdateDownloadThread(QThread):
                 progress=self.progress.emit,
                 cancelled=self._cancel.is_set,
             )
-        except (UpdateDownloadError, update_delta.DeltaError) as exc:
+        except (UpdateDownloadError, update_delta.DeltaError, OSError) as exc:
+            # OSError de yakalanır: yoksa iş parçacığı ölür, "İndiriliyor…" takılı kalır (K13).
             self.failed.emit(str(exc))
             return
         self.done.emit(path)
@@ -112,6 +113,7 @@ class UpdateSection(QWidget):
         prefs: QSettings | None = None,
     ) -> None:
         super().__init__(parent)
+        self.can_install = False  # son denetimde "İndir ve kur" yapılabildi mi (açılış bildirimi)
         self._check = check
         self._download = download
         self._frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
@@ -247,6 +249,7 @@ class UpdateSection(QWidget):
             and result.installer_size > 0
             and self._frozen
         )
+        self.can_install = can_install
         self.install_button.setVisible(can_install)
         self.install_button.setEnabled(can_install)
         if self._announce and result.status == "newer":

@@ -44,7 +44,7 @@ from artemis.channels.telegram.media import (
 from artemis.channels.voice.core import MAX_DIRECT_AUDIO_BYTES, SpeechRecognizer, pcm_to_wav
 from artemis.channels.voice.factory import build_dictation_recognizer
 from artemis.config.settings import load_settings
-from artemis.config.work_profile import is_local_only_profile
+from artemis.config.work_profile import effective_settings_for_profile, is_local_only_profile
 from artemis.i18n import t
 from artemis.perception.screen import ScreenOutcome, read_image
 from artemis.safety.audit import AuditLog
@@ -274,9 +274,16 @@ class TelegramChannel:
         ):
             self._private_turns.add(turn_id)
 
-    def _private_reason(self, runtime: Runtime) -> str | None:
+    def _private_reason(self, runtime: Runtime, tool_name: str = "") -> str | None:
         if runtime.context.turn_id in self._private_turns:
             return "private_turn"
+        if tool_name == "computer_action":
+            # Bilgisayar kullanımı adım onayları (öğe adı, gerekçe, pencere) ekrandan türeyen
+            # metin taşır; araç henüz bitmediğinden privacy_decision olayı henüz yayınlanmamıştır.
+            # allow_cloud_screen kapalıysa adım onayı Telegram bulutuna gönderilmez (fail-closed).
+            settings = effective_settings_for_profile(runtime.context.settings)
+            if not settings.perception.allow_cloud_screen:
+                return "private_screen"
         history = runtime.runner.conversation.render()
         if any(message.private for message in history.messages):
             return "private_history"
@@ -397,7 +404,7 @@ class TelegramChannel:
             return False
 
     def _approve(self, runtime: Runtime, tool_name: str, arguments: dict[str, Any]) -> bool:
-        reason = self._private_reason(runtime)
+        reason = self._private_reason(runtime, tool_name)
         if reason is not None:
             # Argümanlar yazılmaz; yalnız araç adı ve neden denetlenir.
             self.audit.emit("approval_withheld", tool=tool_name, reason=reason)
@@ -655,6 +662,16 @@ class TelegramChannel:
 
     # ------------------------------------------------------------------ ses/fotoğraf/dosya
 
+    def _remove_photo_temp(self, name: str) -> None:
+        """Geçici fotoğrafı siler; Windows'ta iptalden sonra OCR iş parçacığı dosyayı tutuyorsa
+        silinemez: hata denetime yazılır, artık dosyayı sonraki açılış süpürür (G14)."""
+        try:
+            os.unlink(name)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            self._audit_download("photo", None, "temp_left")
+
     def _audit_download(self, kind: str, size: int | None, outcome: str) -> None:
         # İçerik ve dosya adı yazılmaz; yalnız tür, bayt sayısı ve sonuç.
         self.audit.emit("telegram_download", kind=kind, size=size, outcome=outcome)
@@ -814,8 +831,7 @@ class TelegramChannel:
                 self._refuse_media("photo", len(data), "error", t("Fotoğraf işlenemedi."))
                 return
         finally:
-            with contextlib.suppress(OSError):
-                os.unlink(name)
+            self._remove_photo_temp(name)
         if outcome.status != "ok":
             self._refuse_media("photo", len(data), f"ocr_{outcome.status}", outcome.message)
             return
@@ -964,6 +980,7 @@ class TelegramChannel:
         """Güncellemeleri işler. `give_up_on_conflict`: başka bir yoklayıcı (HTTP 409) varsa
         yeniden denemeden çıkar ve "HTTP 409" döner (masaüstü kanalı, ADR 0052)."""
         backoff = 1.0
+        sweep_stale_photo_temps()
         # Uzun yoklama iş parçacığında sürer; durdurma onu beklemeden fark edilir.
         stopper = asyncio.ensure_future(stop.wait())
         try:
@@ -1043,6 +1060,25 @@ def reset_startup_notice_state() -> None:
     """Testler için süreç içi açılış bildirimi kaydını sıfırlar."""
     with _NOTICE_SENT_LOCK:
         _NOTICE_SENT_KEYS.clear()
+
+
+def sweep_stale_photo_temps(directory: Path | None = None, *, min_age: float = 600.0) -> int:
+    """Önceki oturumdan kalan `artemis-tg-*.jpg` geçici dosyalarını siler (G14)."""
+    root = directory or Path(tempfile.gettempdir())
+    removed = 0
+    now = time.time()
+    try:
+        candidates = list(root.glob("artemis-tg-*.jpg"))
+    except OSError:
+        return 0
+    for path in candidates:
+        try:
+            if now - path.stat().st_mtime >= min_age:
+                path.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 async def run_telegram(config_path: Path) -> int:

@@ -244,9 +244,14 @@ _MUSIC_WORDS = re.compile(r"m[üu]zi[kğg]|[şs]ark[ıi]|par[çc]a|spotify|alb[�
 _VIDEO_WORDS = re.compile(r"video|youtube|dizi|film|yay[ıi]n|movie|episode", re.IGNORECASE)
 
 
-# Eylem de aynı nedenle kullanıcının cümlesinden düzeltilir: model "müziği devam ettir"e
-# next, "duraklat"a geçiş seçebiliyor. Cümle tek bir niyet söylüyorsa o kazanır.
-_MEDIA_INTENTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+MediaAction = Literal[
+    "play_pause", "play", "pause", "next", "previous", "stop", "spotify_search"
+]
+
+# Eylem de aynı nedenle kullanıcının cümlesinden onay ÖNCESİ argümana dönüştürülür: model
+# "müziği devam ettir"e next, "duraklat"a geçiş seçebiliyor. Cümle tek bir niyet söylüyorsa
+# o kazanır; sabit rutin adımları ve doğrudan kontrol istekleri yeniden yorumlanmaz.
+_MEDIA_INTENTS: tuple[tuple[Literal["pause", "play", "next", "previous"], re.Pattern[str]], ...] = (
     ("pause", re.compile(r"duraklat|durdur|pause|stop", re.IGNORECASE)),
     ("play", re.compile(r"ba[şs]lat|devam|oynat|resume|play(?!\w)", re.IGNORECASE)),
     ("next", re.compile(r"sonraki|atla|next|skip", re.IGNORECASE)),
@@ -254,7 +259,7 @@ _MEDIA_INTENTS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 
-def _media_action_from(text: str, chosen: str) -> str:
+def _media_action_from(text: str, chosen: MediaAction) -> MediaAction:
     found = [action for action, pattern in _MEDIA_INTENTS if pattern.search(text)]
     return found[0] if len(found) == 1 else chosen
 
@@ -269,7 +274,7 @@ def _media_target_from(text: str) -> Literal["auto", "music", "video"]:
 class MediaArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["play_pause", "play", "pause", "next", "previous", "stop", "spotify_search"]
+    action: MediaAction
     query: str | None = Field(default=None, max_length=200)
     target: Literal["auto", "music", "video"] = "auto"
 
@@ -303,6 +308,21 @@ class MediaControl(BaseTool):
     # spotify_search arama metnini Spotify'a (ağa) gönderir; dış içerik bağlamdayken sorulsun.
     outbound = True
 
+    def normalize_arguments(self, arguments: BaseModel, context: ToolContext) -> BaseModel:
+        args = cast(MediaArguments, arguments)
+        if (
+            args.action == "spotify_search"
+            or context.in_routine
+            or context.control_request
+            or not context.user_text
+        ):
+            return args
+        target = args.target if args.target != "auto" else _media_target_from(context.user_text)
+        action = _media_action_from(context.user_text, args.action)
+        if action == args.action and target == args.target:
+            return args
+        return args.model_copy(update={"action": action, "target": target})
+
     async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
         args = cast(MediaArguments, arguments)
         service = _service(context)
@@ -310,7 +330,5 @@ class MediaControl(BaseTool):
             query = args.query or ""
             outcome = await run_blocking(service.spotify_search, query)
             return _result(outcome, {"action": args.action, "query": query})
-        target = args.target if args.target != "auto" else _media_target_from(context.user_text)
-        action = _media_action_from(context.user_text, args.action)
-        outcome = await run_blocking(service.media_session, action, target)
-        return _result(outcome, {"action": action, "target": target})
+        outcome = await run_blocking(service.media_session, args.action, args.target)
+        return _result(outcome, {"action": args.action, "target": args.target})

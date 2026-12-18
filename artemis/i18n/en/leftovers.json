@@ -9,7 +9,6 @@
   "Hata": "Error",
   "Konuşuyor": "Speaking",
   "Onay bekleme": "Waiting for approval",
-  "Onaylı: bilgisayar kullanımı, pencere kontrolü ve ekran okuma her seferinde sorar. Otomatik: bu üçü onay sormadan çalışır (dış içerik okunmuş turda da); Esc durdurur. Diğer araçlar etkilenmez. Anında geçerli.": "With approval: computer use, window control, and screen reading ask every time. Automatic: all three run without asking for approval (even in turns where external content was read); Esc stops them. Other tools are unaffected. Takes effect immediately.",
   "Otomasyon": "Automation",
   "Petler": "Pets",
   "Projeler": "Projects",
@@ -25,5 +24,6 @@
   "Yalnız güvenilen yerel depo; dosya düzenleme ve yerel commit. Claude Code Bash, alt ajanlar, kullanıcı hooks/MCP ayarları Artemis SafetyGate dışında çalışabilir. Push yasağı CLI deseni/talimattır; OS izolasyonu veya harcama garantisi değildir. İptalde yarım değişiklikler kalır; otomatik geri alma yapılmaz.": "Trusted local repository only; file editing and local commits. Claude Code Bash, sub-agents, and user hooks/MCP settings may run outside Artemis SafetyGate. The push ban is a CLI pattern/instruction, not OS isolation or a spending guarantee. Partial changes remain on cancel; no automatic rollback is performed.",
   "Zıplama": "Jumping",
   "Çalışma": "Working",
-  "İnceleme": "Inspecting"
+  "İnceleme": "Inspecting",
+  "Başka bir işlem sürüyor; kaydedilmedi. Bitince değeri yeniden yaz.": "Another operation is running; not saved. Enter the value again when it finishes."
 }

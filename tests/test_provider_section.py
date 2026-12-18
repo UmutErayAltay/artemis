@@ -1329,3 +1329,18 @@ def test_paid_speech_model_shows_price_box_saves_prices_and_shows_note(
     assert "bütçe korumasınca" not in section.status.text()
     section.select_model("gemini-2-5-flash-preview-tts")
     assert "Tahmin:" in section.kind_info.text()
+
+
+def test_provider_section_has_single_status_label(app: QApplication, tmp_path: Path) -> None:
+    """K11: sahipsiz ikinci durum etiketi oluşmaz."""
+    from PySide6.QtWidgets import QLabel, QSizePolicy
+
+    section = ProviderSection(config(tmp_path))
+    ignored = [
+        label
+        for label in section.findChildren(QLabel)
+        if label.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Ignored
+        and label.wordWrap()
+        and label.text() == section.status.text()
+    ]
+    assert ignored == [section.status]

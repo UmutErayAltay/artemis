@@ -331,7 +331,8 @@ def clear_chat_view(window: DesktopWindow) -> None:
     window._turn_steps.clear()
     window._reset_cards()
     window.chat.clear()
-    window._prompt_tainted = False
+    # Yazma kutusu temizlenmez; kutudaki tetikleyici önerisinin dış içerik bayrağı yalnız
+    # kutu boşaldığında veya gönderildiğinde sıfırlanır.
     if not window._busy:
         window._set_status(t("Hazır"), "ready")
     window._set_controls()
@@ -570,7 +571,7 @@ def append_summary_to_vault(window: DesktopWindow) -> None:
     try:
         text = path.read_text(encoding="utf-8")[:VAULT_TEXT_LIMIT].strip()
     except (OSError, UnicodeError):
-        window._set_status(t("Özet dosyası okunamadı."), "running")
+        window._set_status(t("Özet dosyası okunamadı."), "error")
         return
     if text:
         window._submit_routine_tool("vault_append", AppendArguments(path=note, text=text))

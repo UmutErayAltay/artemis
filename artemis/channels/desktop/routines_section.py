@@ -11,12 +11,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from pydantic import ValidationError
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -55,7 +56,7 @@ def _describe(routine: Routine) -> str:
 
 
 class RoutinesSection(QWidget):
-    # Artık yayılmaz (silme panelde doğrudan); pencere bağlantıları bozulmasın diye durur.
+    # Makro kaydedici `routine_save`i bu sinyalle gönderir; silme panelde doğrudan yapılır.
     tool_requested = Signal(str, object)
 
     def __init__(
@@ -156,7 +157,11 @@ class RoutinesSection(QWidget):
         else:
             try:
                 for routine in self._store.load():
-                    self.routine_list.addItem(_describe(routine))
+                    item = QListWidgetItem(_describe(routine))
+                    # Seçim satır sırasına değil rutin adına bağlanır: dosya sohbetten
+                    # değişse de zaman/düzenleme yanlış rutine yazılmaz.
+                    item.setData(Qt.ItemDataRole.UserRole, name_key(routine.name))
+                    self.routine_list.addItem(item)
             except RoutinesError as error:
                 # Bozuk dosya sessizce sıfırlanmaz; kullanıcı "Dosyayı düzelt" ile düzeltir.
                 self._corrupt = True
@@ -186,12 +191,15 @@ class RoutinesSection(QWidget):
             self.notice.setText(str(error))
             return []
 
+    def _current_key(self) -> str | None:
+        item = self.routine_list.currentItem()
+        return None if item is None else item.data(Qt.ItemDataRole.UserRole)
+
     def _current(self) -> Routine | None:
-        row = self.routine_list.currentRow()
-        if row < 0:
+        key = self._current_key()
+        if key is None:
             return None
-        routines = self._routines()
-        return routines[row] if row < len(routines) else None
+        return next((r for r in self._routines() if name_key(r.name) == key), None)
 
     def _set_controls(self) -> None:
         usable = self._enabled and not self._demo
@@ -283,7 +291,14 @@ class RoutinesSection(QWidget):
         self.tool_requested.emit("routine_save", dialog.result_args)
 
     def _edit(self) -> None:
-        self._edit_routine(self.routine_list.currentRow())
+        # Satır sırası değil ad kimliği: dosya sohbetten değişmiş olabilir.
+        key = self._current_key()
+        routines = self._routines()
+        row = next((i for i, r in enumerate(routines) if name_key(r.name) == key), None)
+        if row is None:
+            self.refresh()  # seçili rutin artık yok; liste tazelenir
+            return
+        self._edit_routine(row)
 
     def _edit_routine(self, row: int | None) -> None:
         routines = self._load_strict()

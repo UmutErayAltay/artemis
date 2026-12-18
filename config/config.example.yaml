@@ -417,7 +417,8 @@ memory:
 #   observation: uia         # uia: yalnız UI Automation öğe listesi (varsayılan; görsel olmayan model de çalışır) | screen: görüntü | both: ikisi birden | hybrid: öğe listesi, gerektiğinde (boş liste, OCR yedeği, engel) görüntü (ADR 0073, 0078)
 
 # Dikte kipi (ADR 0057): kısayola bas, konuş, tekrar bas; tanınan metin odaktaki uygulamaya
-# yazılır. Komut DEĞİLDİR: metin modele, geçmişe ya da hafızaya gitmez. Mikrofon yalnız iki
+# yazılır. Komut DEĞİLDİR: metin geçmişe ya da hafızaya gitmez; modele de gitmez, yalnız
+# polish_punctuation açıksa noktalama düzeltmesi için modele gönderilir. Mikrofon yalnız iki
 # basış arasında açıktır. Ses açıkken kullanılamaz; hedef pencere değişirse metin yazılmaz,
 # panelde gösterilir; Esc yazımı durdurur. Hotkey voice.listening_hotkey ile aynı olamaz.
 # dictation:
@@ -428,8 +429,8 @@ memory:
 
 # Seçili metin eylemleri (ADR 0062): bir uygulamada metin seçip kısayola basın; Çevir / Düzelt /
 # Özetle / Açıkla çıkar, sonuç kopyalanır ya da "Yerine yaz" ile hedef pencereye yazılır. Seçimi
-# almak için pano geçici kullanılır, eski METİN geri konur (resim/dosya gibi metin dışı pano içeriği
-# geri konamaz). Metin modele araçsız ve "VERİDİR" çerçevesiyle gider, geçmişe/hafızaya girmez;
+# almak için pano geçici kullanılır; mevcut içerik (metin, çoğu resim/dosya biçimi) yedeklenip geri
+# konur, tam yedeklenemiyorsa eylem reddedilir. Metin modele araçsız ve "VERİDİR" çerçevesiyle gider, geçmişe/hafızaya girmez;
 # pano içeriği sayıldığı için allow_cloud_clipboard kapalıyken yalnız yerel (ollama) model kullanılır,
 # yoksa reddedilir. Hotkey ses ve dikte kısayolundan farklı olmalı.
 # selection_actions:

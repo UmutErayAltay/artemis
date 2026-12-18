@@ -315,6 +315,7 @@ PANEL_BINDINGS: tuple[PanelBinding, ...] = (
         "computer_auto",
         lambda box: "auto" if box.isChecked() else "accept",
         lambda box, value: box.setChecked(value == "auto"),
+        quiet=True,
     ),
     _combo(("computer_use", "observation"), "computer_observation", fallback_first=True),
 )
@@ -521,9 +522,15 @@ def microphone_choices(
     return result
 
 
-def query_device_snapshot() -> tuple[Any, Any, Any]:
-    """PortAudio aygıt, ana makine API ve varsayılan giriş sorgusu (yavaş olabilir; GUI dışında)."""
+def query_device_snapshot(rescan: bool = False) -> tuple[Any, Any, Any]:
+    """PortAudio aygıt, ana makine API ve varsayılan giriş sorgusu (yavaş olabilir; GUI dışında).
+
+    `rescan`: PortAudio yeniden başlatılır; yoksa sonradan takılan aygıt görünmez (SE6).
+    """
     sd = importlib.import_module("sounddevice")
+    if rescan:
+        sd._terminate()
+        sd._initialize()
     default_device = getattr(sd.default, "device", None)
     return (
         sd.query_devices(),
