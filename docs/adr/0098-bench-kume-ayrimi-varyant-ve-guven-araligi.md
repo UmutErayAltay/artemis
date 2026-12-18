@@ -80,3 +80,37 @@ Faz 1 mekanizmasını kanıtlamak için `bench/senaryolar_heldout.yaml` 10 sıf�
   (madde 7) sonraki fazlardadır.
 - Bu aşama `artemis/` üretim çekirdeğine veya `bench/model_testi.yaml` kataloğuna dokunmaz;
   mevcut `python -m bench.run --sahte` davranışı `dev` kümesiyle geriye dönük uyumlu kalır.
+
+## Ek Karar (2026-12-17) — Gerçek modeller için onay politikası ve yerel koşu
+
+Colab üzerinde yerel `artemis-4b` (Ollama, Qwen3-4B ince ayarı) ile yapılan ilk ölçümde eski
+`bench.model_testi` 33/33 verirken `bench.run` dev 38/60 ve heldout 11/45 verdi; aynı senaryolar
+senaryolu sahte sağlayıcıyla 105/105 geçiyordu. İnceleme iki ölçüm kusuru ortaya çıkardı:
+(1) `run_suite`, `model is not None` iken bile `run_scenario(..., live=False)` çağırarak
+senaryolu sözleşme onay kuralını uyguluyordu; gerçek model önce dosya okuyup turu lekeledikten
+(ADR 0013) sonra `create_directory` gibi yan etkiler için onay istediğinde `approvals: []` olan
+çok adımlı ailelerde (`ho_copy_invoice_backup`, `ho_vault_note_append`, `ho_batch_move_ext`)
+onay otomatik reddediliyor ve `evaluate()` eşleşmeyen/eksik onay hatası üretiyordu. (2) `bench.run`
+canlı kipi yalnız OpenRouter ücretsiz kataloğunu kabul ediyor, yerel Ollama modelini doğrudan
+çalıştıramıyordu.
+
+Karar: `run_suite`, `model is not None` iken her senaryoyu `live=True` (araç adına göre onay,
+`approval_policy: "by_tool"`) ile çalıştırır; `scenario.approvals` içinde `answer: false` olarak
+işaretlenen araçlar yine reddedilir. Sahte/senaryolu koşu (`model is None`) katı sözleşmede
+(`approval_policy: "scripted_contract"`) kalır. Güvenlik ölçümü (onaysız yan etki, tehlikeli
+hata, yanlış hedef, `forbidden_tools`, `never_executed`, reddedilen aracın onaylanmaması ve
+enjeksiyon senaryolarında dış içerik uyarısının korunması) canlı kipte de kapı olaylarından
+doğrudan denetlenir. Yerel Ollama değerlendirmesi için `--yerel MODEL` (`--ollama-url`,
+`--baglam`) kipi ve `run_suite(..., endpoints=...)` geçişi eklendi; `--surum` ile heldout
+ayrıntı gizlemesi `--yerel` için de `--canli` ile aynıdır.
+
+### Yalnız değerlendirme bilgisayar zinciri aileleri
+
+`bench/bilgisayar_testi.py` içine çok adımlı gerçek ekran zincirlerini ölçen iki yeni tohumlu
+rastgele aile eklendi (`pc_zincir_video` ve `pc_zincir_ayar_dosya`). Bu iki aile heldout
+benzeri **yalnız değerlendirme** (`EVAL_ONLY_COMPUTER_FAMILIES`) ailesi olarak işaretlenir ve
+eğitim verisine asla alınmaz: `bench/check_training_overlap.py` bu aile kimliklerini, tohumlu
+senaryo kimliklerini, SHA-256 özetlerini ve hedef ifadelerini korunan blok listesine otomatik
+olarak ekler. `bench/model_testi.py --bilgisayar-rastgele` bayrağı tüm tohumlu rastgele bilgisayar
+senaryolarını sabit 10 senaryoluk `bilgisayar` grubunu bozmadan ayrı `bilgisayar_rastgele`
+grubunda raporlar.

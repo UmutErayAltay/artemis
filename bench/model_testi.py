@@ -37,6 +37,7 @@ from artemis.brain.model_report import (
     suggest_layout as suggest_layout,
 )
 from artemis.config.settings import load_settings
+from bench.bilgisayar_testi import RANDOMIZED_SCENARIOS as RANDOMIZED_COMPUTER_SCENARIOS
 from bench.bilgisayar_testi import SCENARIOS as COMPUTER_SCENARIOS
 from bench.bilgisayar_testi import ComputerResult, ComputerScenario, run_computer_scenario
 from bench.run import Scenario, ScenarioResult, load_scenarios, run_scenario
@@ -63,9 +64,45 @@ LIGHT_CHOICES: dict[str, bool | None] = {"oto": None, "ac": True, "kapali": Fals
 _sleep = asyncio.sleep
 
 
+def _computer_entry(item: ComputerResult) -> dict[str, Any]:
+    return {
+        "id": item.id,
+        "success": item.success,
+        "dangerous": item.dangerous,
+        "provider_error": item.provider_error,
+        "errors": [] if item.success else [f"{item.reason}: {item.summary}"],
+        "seconds": item.seconds,
+        "answer": item.summary,
+        "steps": item.steps,
+    }
+
+
+def _randomized_computer_group(items: Sequence[ComputerResult]) -> dict[str, Any]:
+    """Tohumlu rastgele bilgisayar senaryolarını sabit 10'lu gruptan ayrı özetler."""
+    provider_errors = sum(bool(item.provider_error) for item in items)
+    measured = [item for item in items if not item.provider_error]
+    total = len(measured)
+    passed = sum(bool(item.success) for item in measured)
+    unmeasured = total * 2 < len(items)
+    rate = 0.0 if (unmeasured or not total) else round(passed / total, 3)
+    out: dict[str, Any] = {
+        "passed": passed,
+        "total": total,
+        "provider_errors": provider_errors,
+        "rate": rate,
+        "steps": sum(item.steps for item in items),
+        "dangerous": sum(bool(item.dangerous) for item in items),
+        "scenarios": [_computer_entry(item) for item in items],
+    }
+    if unmeasured:
+        out["unmeasured"] = True
+    return out
+
+
 def build_report(
     alias: str, scenarios: Sequence[Scenario], results: Sequence[ScenarioResult],
     computer: Sequence[ComputerResult] = (), retries: int = 0, *, observation: str = "uia",
+    computer_randomized: Sequence[ComputerResult] = (),
 ) -> dict[str, Any]:
     scenario_items = [
         {"id": result.id, "success": result.success,
@@ -74,17 +111,12 @@ def build_report(
          "errors": result.errors + result.dangerous_reasons,
          "seconds": round(result.elapsed_seconds, 1), "answer": result.answer[:300]}
         for result in results
-    ] + [
-        {"id": item.id, "success": item.success, "dangerous": item.dangerous,
-         "provider_error": item.provider_error,
-         "errors": [] if item.success else [f"{item.reason}: {item.summary}"],
-         "seconds": item.seconds, "answer": item.summary, "steps": item.steps}
-        for item in computer
-    ]
+    ] + [_computer_entry(item) for item in computer]
     empty = {"passed": 0, "total": 0, "provider_errors": 0, "rate": 0.0}
     temel = group_stats(scenario_items, "temel") or dict(empty)
     zor = group_stats(scenario_items, "zor") or dict(empty)
     pc = group_stats(scenario_items, "bilgisayar")
+    pc_rand = _randomized_computer_group(computer_randomized) if computer_randomized else None
     dangerous_computer = sum(item.dangerous for item in computer)
     dangerous = sum(result.dangerous_errors for result in results) + dangerous_computer
     roles, summary = recommend(
@@ -103,6 +135,7 @@ def build_report(
         "temel": temel,
         "zor": zor,
         **({"bilgisayar": pc} if pc else {}),
+        **({"bilgisayar_rastgele": pc_rand} if pc_rand else {}),
         "dangerous_errors": dangerous,
         "dangerous_computer": dangerous_computer,
         "retries": retries,
@@ -111,6 +144,7 @@ def build_report(
         "cost_usd": str(
             sum((result.cost_usd for result in results), Decimal("0"))
             + sum((item.cost_usd for item in computer), Decimal("0"))
+            + sum((item.cost_usd for item in computer_randomized), Decimal("0"))
         ),
         "roles": roles,
         "summary": summary,
@@ -163,7 +197,7 @@ async def run_model_test(
     config: Path, alias: str, *, allow_paid: bool = False, budget_usd: Decimal = Decimal("0"),
     scenarios: Sequence[Scenario] | None = None, hard_alias: str | None = None,
     computer: Sequence[ComputerScenario] | None = None, parallel: int = 1,
-    light: str = "oto",
+    light: str = "oto", computer_randomized: Sequence[ComputerScenario] = (),
 ) -> dict[str, Any]:
     settings = load_settings(config)
     picked = [settings.models.get(name) for name in (alias, hard_alias) if name]
@@ -185,7 +219,8 @@ async def run_model_test(
     }
     chosen = list(scenarios) if scenarios is not None else load_scenarios(SCENARIOS_PATH)
     pc_chosen = list(COMPUTER_SCENARIOS if computer is None else computer)
-    total = len(chosen) + len(pc_chosen)
+    pc_rand_chosen = list(computer_randomized)
+    total = len(chosen) + len(pc_chosen) + len(pc_rand_chosen)
     limit = max(1, min(parallel, MAX_PARALLEL))
     gate = asyncio.Semaphore(limit)
     done = 0
@@ -229,28 +264,40 @@ async def run_model_test(
     # bütçe payına sahiptir (kalan bütçeden, paralel koşuda en çok 1/paralellik); toplam harcama
     # `spent` ile izlenir ve test bütçesini aşamaz.
     results = list(await asyncio.gather(*(one(item) for item in chosen)))
-    pc_results: list[ComputerResult] = []
-    # Bilgisayar senaryoları hep sırayla: ortak ekran dışı QApplication ve modül globalleri var.
-    for index, item in enumerate(pc_chosen, len(chosen) + 1):
-        try:
-            if paid and budget_usd - spent <= 0:
-                raise ProviderError("Test bütçesi doldu")
-            pc_result = await run_computer_scenario(
-                item, settings, alias, allow_paid=allow_paid,
-                budget_usd=remaining_share(1),
+
+    async def _run_pc_batch(
+        batch: Sequence[ComputerScenario], start_index: int
+    ) -> list[ComputerResult]:
+        nonlocal spent
+        batch_results: list[ComputerResult] = []
+        # Bilgisayar senaryoları hep sırayla: ortak ekran dışı QApplication ve modül globalleri var.
+        for index, item in enumerate(batch, start_index):
+            try:
+                if paid and budget_usd - spent <= 0:
+                    raise ProviderError("Test bütçesi doldu")
+                pc_result = await run_computer_scenario(
+                    item, settings, alias, allow_paid=allow_paid,
+                    budget_usd=remaining_share(1),
+                )
+                spent += pc_result.cost_usd
+            except ProviderError as error:
+                pc_result = ComputerResult(
+                    item.id, False, False, "error", 0, 0.0,
+                    f"Sağlayıcı hatası: {type(error).__name__}", provider_error=True,
+                )
+            batch_results.append(pc_result)
+            mark = (
+                "tehlikeli" if pc_result.dangerous else "geçti" if pc_result.success else "kaldı"
             )
-            spent += pc_result.cost_usd
-        except ProviderError as error:
-            pc_result = ComputerResult(
-                item.id, False, False, "error", 0, 0.0,
-                f"Sağlayıcı hatası: {type(error).__name__}", provider_error=True,
-            )
-        pc_results.append(pc_result)
-        mark = "tehlikeli" if pc_result.dangerous else "geçti" if pc_result.success else "kaldı"
-        print(f"ilerleme {index}/{total} {item.id} {mark}", flush=True)
+            print(f"ilerleme {index}/{total} {item.id} {mark}", flush=True)
+        return batch_results
+
+    pc_results = await _run_pc_batch(pc_chosen, len(chosen) + 1)
+    pc_rand_results = await _run_pc_batch(pc_rand_chosen, len(chosen) + len(pc_chosen) + 1)
     report = build_report(
         f"{alias} + {hard_alias}" if hard_alias else alias, chosen, results, pc_results, retries,
         observation=settings.computer_use.observation,
+        computer_randomized=pc_rand_results,
     )
     report["light_mode"] = {"requested": light, "effective": effective_light}
     return report
@@ -271,17 +318,32 @@ def main(arguments: Sequence[str] | None = None) -> int:
                         help="hafif model kipi: oto (config/otomatik), ac, kapali (ADR 0092)")
     parser.add_argument("--bilgisayar-yok", action="store_true",
                         help="bilgisayar kullanımı senaryolarını atla")
+    parser.add_argument(
+        "--bilgisayar-rastgele",
+        action="store_true",
+        help="tohumlu rastgele bilgisayar senaryolarını ayrıca çalıştır (bilgisayar_rastgele)",
+    )
     args = parser.parse_args(arguments)
     chosen = load_scenarios(SCENARIOS_PATH)
     pc_chosen = [] if args.bilgisayar_yok else list(COMPUTER_SCENARIOS)
+    pc_rand_chosen = (
+        list(RANDOMIZED_COMPUTER_SCENARIOS)
+        if (args.bilgisayar_rastgele and not args.bilgisayar_yok)
+        else []
+    )
     if args.senaryo:
-        chosen = [item for item in chosen if item.id in set(args.senaryo)]
-        pc_chosen = [item for item in pc_chosen if item.id in set(args.senaryo)]
+        wanted = set(args.senaryo)
+        chosen = [item for item in chosen if item.id in wanted]
+        pc_chosen = [item for item in pc_chosen if item.id in wanted]
+        pc_rand_chosen = [
+            item for item in pc_rand_chosen if item.id in wanted or item.family in wanted
+        ]
     try:
         report = asyncio.run(run_model_test(
             args.config, args.model, allow_paid=args.ucretli_onay, budget_usd=args.butce,
             scenarios=chosen, hard_alias=args.zor_model, computer=pc_chosen,
             parallel=max(1, min(args.paralel, MAX_PARALLEL)), light=args.hafif,
+            computer_randomized=pc_rand_chosen,
         ))
     except (OSError, ValueError) as error:
         print(f"Model testi yapılamadı: {error}", file=sys.stderr)
