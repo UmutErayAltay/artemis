@@ -129,7 +129,7 @@ protobuf==7.37.0
     # via
     #   livekit
     #   onnxruntime
-pyarrow==25.0.1
+pyarrow==26.0.1
     # via artemis-tr (pyproject.toml)
 pycparser==3.12 ; implementation_name != 'PyPy'
     # via cffi
