@@ -577,6 +577,8 @@ class CreateDirectory(BaseTool):
         args = cast(PathArguments, arguments)
         try:
             path = safe_join(context.workspace, args.path, allow_symlinks=False)
+            if path.is_dir():  # zaten var: hedefe ulaşıldı, model işi yarıda bırakmasın
+                return ToolResult(success=True, status="ok", message=t("Klasör zaten var."))
             path.mkdir()
             if not path.is_dir():
                 raise OSError("Klasör oluşturma doğrulanamadı.")
