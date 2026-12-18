@@ -134,7 +134,7 @@ _KEYWORDS: dict[str, str] = {
     r"bilgisayar\w* kapat|shutdown|restart|sleep|lock|pil(?!\w)|battery|cpu|ram(?!\w)|disk|"
     r"sistem|system|saat|zaman|tarih|time|date|pano|clipboard|mute|sessiz|"
     r"müzi[kğ]\w*|şarkı\w*|parça\w*|video\w*|oynat\w*|spotify|duraklat\w*|durdur\w*|"
-    r"sonraki|önceki|devam ettir\w*|"
+    r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|"
     r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
     r"görüntü",
@@ -226,6 +226,14 @@ def route_groups(text: str) -> list[str]:
     # web_search/web_fetch'i çıkarır, open_url kalır (adres çubuğu otomatik tamamlaması).
     if "screen_computer" in groups and any(_SCREEN_ACTION_INTENT.search(v) for v in variants):
         groups = [g for g in groups if g != "system_media"]
+    # Belli bir ana sarma media_control'ün işidir; küçük model zaman çubuğuna tıklayamıyor
+    # (issue #120). Göreli sarma ("10 saniye ileri") araçta yok, ekran yolu açık kalır.
+    elif (
+        "system_media" in groups
+        and any(_SEEK_INTENT.search(v) for v in variants)
+        and not any(_RELATIVE_SEEK.search(v) for v in variants)
+    ):
+        groups = [g for g in groups if g != "screen_computer"]
     return groups
 
 
@@ -782,6 +790,14 @@ SCREEN_CHECK_MESSAGE = (
 _SCREEN_ACTION_INTENT = re.compile(
     r"(?<!\w)(?:tıkla\w*|click\w*|rastgele (?:bir )?video\w*)", re.IGNORECASE
 )
+
+
+_SEEK_INTENT = re.compile(
+    r"(?<!\w)(?:sar(?:ar|sana|ın)?(?!\w)|seek|skip to|jump to|"
+    r"(?:dakika|saniye)(?:ya|ye|dan|den)\b|\d[:.]\d\d['’](?:y?[ae]|d[ae]n)(?!\w))",
+    re.IGNORECASE,
+)
+_RELATIVE_SEEK = re.compile(r"(?<!\w)(?:ileri|geri|forward|back\w*|rewind)(?!\w)", re.IGNORECASE)
 
 
 MEDIA_CHECK_MESSAGE = (

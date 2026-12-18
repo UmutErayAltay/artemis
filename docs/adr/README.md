@@ -100,3 +100,4 @@ Bu dizin Artemis'in mimari kararlarını numaralı kayıtlar olarak tutar; aşa�
 - [0096 — Kod imzalama yolu kaldırıldı](0096-kod-imzalama-kaldirildi.md)
 - [0097 — Uyku ve kilit temiz turda onaysız](0097-uyku-kilit-onaysiz.md)
 - [0098 — Bench küme ayrımı (dev/heldout/taze), parametreli varyantlar ve güven aralığı](0098-bench-kume-ayrimi-varyant-ve-guven-araligi.md)
+- [0099 — Video sarma Windows medya oturumuyla](0099-medya-oturumunda-video-sarma.md)
