@@ -241,6 +241,7 @@ def test_refresh_and_revert_do_not_trigger_live_auto_mode_handler(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`computer_auto` bağı `quiet=True` olmalı: yenileme/geri alma canlı işleyiciyi tetiklemez."""
+    pytest.importorskip("PySide6")
     import artemis.channels.desktop.app as app_module
     from artemis.config.settings import load_settings
     from tests.test_desktop_gui import _close_cleanly, _wait
@@ -280,6 +281,7 @@ def test_decline_after_refresh_and_revert_persists_accept_in_config_and_runtime(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Yenileme/geri alma sonrası ret config'i ve runtime kipini `accept` bırakır (#114)."""
+    pytest.importorskip("PySide6")
     import artemis.channels.desktop.app as app_module
     from artemis.config.settings import load_settings
     from tests.test_desktop_gui import _close_cleanly, _wait

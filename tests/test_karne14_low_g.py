@@ -6,6 +6,8 @@ import os
 import time
 from pathlib import Path
 
+import pytest
+
 from artemis.channels.telegram.channel import sweep_stale_photo_temps
 
 
@@ -59,6 +61,7 @@ def test_device_snapshot_rescan_restarts_portaudio(monkeypatch) -> None:
 
 def test_ready_message_warns_only_when_digest_not_pinned() -> None:
     """SE7: özet sabitli değilse uyarı; hash uydurulmaz."""
+    pytest.importorskip("PySide6")
     from types import SimpleNamespace
 
     from artemis.channels.desktop.voice_model_manager import _ready_message
@@ -71,6 +74,7 @@ def test_ready_message_warns_only_when_digest_not_pinned() -> None:
 
 def test_probe_models_reports_non_ascii_key_and_invalid_url() -> None:
     """K10: ASCII olmayan anahtar ya da geçersiz adres yoklamayı çökertmez."""
+    pytest.importorskip("PySide6")
     from artemis.channels.desktop.provider_helpers import probe_models
     from artemis.channels.desktop.tts_cloud_box import fetch_tts_models
 
@@ -84,6 +88,7 @@ def test_probe_models_reports_non_ascii_key_and_invalid_url() -> None:
 
 def test_demo_budget_target_ignores_real_config(tmp_path: Path) -> None:
     """U6: demo penceresi gerçek config'in bütçe veritabanını kullanmaz."""
+    pytest.importorskip("PySide6")
     from decimal import Decimal
     from types import SimpleNamespace
 
@@ -102,6 +107,7 @@ def test_demo_budget_target_ignores_real_config(tmp_path: Path) -> None:
 
 def test_unreadable_summary_uses_error_tone(tmp_path: Path, monkeypatch) -> None:
     """K16: gün sonu özeti okunamazsa durum "error" tonuyla gösterilir."""
+    pytest.importorskip("PySide6")
     from types import SimpleNamespace
 
     from artemis.channels.desktop import window_events
@@ -120,8 +126,6 @@ def test_unreadable_summary_uses_error_tone(tmp_path: Path, monkeypatch) -> None
 def test_pid_helpers_identify_own_python_and_missing_pid() -> None:
     """K17: öldürmeden önce PID'in görüntü adı doğrulanır."""
     import sys
-
-    import pytest
 
     if sys.platform != "win32":
         pytest.skip("tasklist yalnız Windows'ta")
