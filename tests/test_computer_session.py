@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 
-from artemis.brain.models import Completion, Message
+from artemis.brain.models import Completion, Message, Usage
+from artemis.brain.ollama_options import OLLAMA_CALL_OPTIONS
 from artemis.computer.session import ComputerSession, SessionMemory, SessionResult, StepRecord
 from artemis.config.settings import ComputerUseConfig
 
@@ -245,7 +246,17 @@ async def test_done_ends_without_input() -> None:
     assert result == SessionResult("done", "Bitti.", 0, True, evidence)
     assert env.backend.calls == []
     assert env.audit.named("computer_session_end") == [
-        {"turn_id": "t1", "reason": "done", "steps": 0}
+        {
+            "turn_id": "t1",
+            "reason": "done",
+            "steps": 0,
+            "observe_ms": 0,
+            "model_ms": 0,
+            "act_ms": 0,
+            "settle_ms": 0,
+            "prompt_tokens": 0,
+            "output_tokens": 0,
+        }
     ]
 
 
@@ -1877,3 +1888,48 @@ async def test_screen_mode_space_requires_approval_when_focus_unreadable() -> No
     assert env.approvals[0][1]["tuslar"] == "space"
     assert backend.calls == []
     assert env.audit.named("computer_focus_unreadable") == [{"turn_id": "t1"}]
+
+
+async def test_step_audit_carries_timings_tokens_and_ollama_options() -> None:
+    """#119: süre/token sayaçları; şema ve kısa tavan yalnız eylem çağrısında."""
+    env = Env(click(), DONE, YES)
+    seen: list[dict[str, Any]] = []
+    scripted = env.provider
+
+    class Timed:
+        async def complete(self, messages: list[Message], tools: list[Any], *, timeout: float):
+            seen.append(dict(OLLAMA_CALL_OPTIONS.get() or {}))
+            env.clock.now += 2.0
+            done = await scripted.complete(messages, tools, timeout=timeout)
+            usage = Usage(input_tokens=100, output_tokens=10, cost_usd=0)
+            return done.model_copy(update={"usage": usage})
+
+    env.provider = Timed()  # type: ignore[assignment]
+    env.approve_result = True
+    result = await env.run()
+    assert result.reason == "done"
+    step = env.audit.named("computer_step")[0]
+    assert (step["model_ms"], step["settle_ms"], step["prompt_tokens"]) == (2000, 600, 100)
+    assert (step["observe_ms"], step["act_ms"], step["output_tokens"]) == (0, 0, 10)
+    end = env.audit.named("computer_session_end")[0]
+    assert (end["model_ms"], end["prompt_tokens"], end["output_tokens"]) == (6000, 300, 30)
+    assert seen[0]["format"]["properties"]["type"]["enum"]
+    assert seen[0]["num_predict"] == 512 and seen[0]["keep_alive"] == "10m"
+    assert "format" not in seen[2] and "num_predict" not in seen[2]  # doğrulama çağrısı
+    assert OLLAMA_CALL_OPTIONS.get() is None
+
+
+async def test_invalid_action_retry_drops_short_output_cap() -> None:
+    env = Env("bozuk", DONE, YES)
+    seen: list[dict[str, Any]] = []
+    scripted = env.provider
+
+    class Spy:
+        async def complete(self, messages: list[Message], tools: list[Any], *, timeout: float):
+            seen.append(dict(OLLAMA_CALL_OPTIONS.get() or {}))
+            return await scripted.complete(messages, tools, timeout=timeout)
+
+    env.provider = Spy()  # type: ignore[assignment]
+    await env.run()
+    assert "num_predict" in seen[0]
+    assert "num_predict" not in seen[1] and "format" in seen[1]
