@@ -43,7 +43,7 @@ edge-tts==7.3.0
     # via artemis-tr (pyproject.toml)
 faster-whisper==1.2.1
     # via artemis-tr (pyproject.toml)
-filelock==4.6.0
+filelock==4.6.1
     # via huggingface-hub
 flatbuffers==26.12.11
     # via onnxruntime
