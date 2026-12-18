@@ -95,6 +95,17 @@ class RememberApplicationAlias(BaseTool):
                 status="error",
                 message=t("Hedef uygulama izin listesinde tam adla bulunamadı."),
             )
+        said = normalize(context.user_text or "")
+        if key in said and normalize(target.name) not in said:
+            # Kullanıcı yanlış adı bu mesajda söyledi ama doğrusunu söylemedi: model takma adı
+            # kendisi öğrenip yanlış duyma korumasını aşamaz ("Breyv'i kapat" -> Brave).
+            return ToolResult(
+                status="error",
+                message=t(
+                    "Kullanıcı doğru uygulama adını söylemeden takma ad öğrenilmez; "
+                    "önce hangi uygulamayı kastettiğini sor."
+                ),
+            )
         shadowed = resolve_application(applications, {}, args.spoken, fuzzy=False)
         if shadowed.name is not None:
             if shadowed.name == target.name:
