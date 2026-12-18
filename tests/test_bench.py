@@ -1061,3 +1061,11 @@ async def test_cli_yerel_mode_parsing_no_api_key_and_surum_redaction(
     with pytest.raises(SystemExit) as exc_model:
         await main_async(["--yerel", "x", "--model", "other"])
     assert exc_model.value.code == 2
+
+
+def test_clock_spelling_is_not_an_information_difference() -> None:
+    from bench.run import _comparable
+
+    assert _comparable("09.00") in _comparable("Kütüphane 09:00-18:00 açık.")
+    assert _comparable("09.00") not in _comparable("Kütüphane 19:00 açık.".replace("19", "10"))
+    assert _comparable("v1.2.30") == "v1.2.30"

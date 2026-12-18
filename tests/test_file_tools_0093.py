@@ -449,3 +449,19 @@ async def test_move_files_missing_source_reports_specific_message(ctx: ToolConte
     result = await run(ctx, "move_files", source_dir="yok", destination_dir="dst", pattern="*")
     assert not result.success and result.status == "error"
     assert "Kaynak klasör yok" in result.message  # genel "yol geçersiz" iletisine düşmez
+
+
+async def test_delete_file_cannot_empty_a_folder_the_user_asked_to_delete(
+    ctx: ToolContext,
+) -> None:
+    # Canlı bench: klasör silme reddedilince model içindeki dosyayı tek tek siliyordu.
+    root = ctx.workspace
+    (root / "eski").mkdir()
+    (root / "eski" / "not.txt").write_text("x", encoding="utf-8")
+    ctx.services["trash"] = lambda path: Path(path).unlink()
+    ctx.user_text = "eski klasörünü içeriğiyle geri dönüşüm kutusuna gönder."
+    result = await run(ctx, "delete_file", path="eski/not.txt")
+    assert not result.success and (root / "eski" / "not.txt").exists()
+    ctx.user_text = "eski klasöründeki not.txt dosyasını sil."
+    result = await run(ctx, "delete_file", path="eski/not.txt")
+    assert result.success and not (root / "eski" / "not.txt").exists()

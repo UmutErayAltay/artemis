@@ -118,13 +118,16 @@ _KEYWORDS: dict[str, str] = {
     # "açar mısın", "açabilir misin", "açın": istek kipleri; "açıkla"/"açık" eşleşmez.
     "apps_windows": r"(?:aç|açsana|kapat\w*|başlat\w*|open|close|launch|quit)(?!\w)|"
     r"aç(?:ar|abil|ın|ıver|alım|ayım|mak|man|tır)\w*|pencere|"
-    r"uygulama|program|window|app(?:lication)?s?(?!\w)|küçült|büyüt|öne getir|minimi|maximi",
+    r"uygulama|program|window|app(?:lication)?s?(?!\w)|küçült|büyüt|öne getir|minimi|maximi|"
+    # Uygulama adını düzelten kullanıcı: app_alias_remember sunulmalı.
+    r"kastet\w*|kasted\w*|kastım",
     "reminders_calendar_mail": r"hatırlat|alarm|takvim|randevu|toplantı|etkinlik|e-?posta|"
     r"mail|posta|gelen kutusu|remind|calendar|meeting|event|appointment|inbox|email",
     # "notlar.txt" dosya, "Not Defteri" uygulamadır: not grubunu açmaz.
     "notes_memory": r"(?:not|note)(?:lar\w*|um\w*|ım\w*|s)?(?!\w)(?!\.\w)(?! defteri)|vault|"
     r"hafıza|hatırla(?!t)|unut|konuştuk|konuşmuştuk|geçen sefer|daha önce|"
-    r"nerede kalmıştık|obsidian|remember|memory|forget|ikinci beyin",
+    r"nerede kalmıştık|obsidian|remember|memory|forget|ikinci beyin|"
+    r"açık iş(?:ler\w*|im\w*|in\w*)?(?!\w)|yarım kalan",
     "memory_admin": (
         r"bundan sonra|bundan böyle|her zaman|asla|kural|rule|makbuz|receipt|"
         + _UNDO_INTENT
@@ -169,6 +172,8 @@ DESTRUCTIVE_TOOLS = frozenset({
 # Bilerek dışarıda: close_application, code_agent_cancel, research_cancel işi durdurur, veri silmez.
 _DESTRUCTIVE_INTENT = re.compile(
     r"(?<!\w)(?:sil\w*|kaldır\w*|yok et\w*|temizle\w*|temizlik|boşalt\w*|çöpe|unut\w*|"
+    # delete_file zaten geri dönüşüm kutusuna gönderir; araç sunulmazsa model yeniden adlandırıyor.
+    r"geri d[öo]n[üu][şs][üu]m\w*|[çc][öo]p kutu\w*|recycle\w*|"
     r"delet\w*|remov\w*|eras\w*|wip\w*|clear\w*|trash|discard\w*|forget\w*|purg\w*|"
     rf"iptal\w*|vazgeç\w*|cancel\w*|revert\w*|{_UNDO_INTENT})",
     re.IGNORECASE,
@@ -211,9 +216,19 @@ def _texts(text: str) -> tuple[str, str]:
     )
 
 
+# "gundem.txt içindeki toplantı bilgisini özetle": dosyanın İÇERİĞİNİ anlatan ad başka grubu
+# açmaz. Açınca birleşim sınırı aşıyor, küçük modele tüm araçlar gidiyor ve read_file yerine
+# vault_read_note seçiyordu. Yalnız o ad silinir; "toplantıyı takvime ekle"de takvim kalır.
+_FILE_CONTENT_NOUN = re.compile(
+    rf"({_EXT}['’]?\s*(?:(?:dosyası\w*\s+)?içindeki|dosyasındaki|[dt][ea]ki))\s+\w+"
+    r"(?:\s+(?:saat|tarih|bilgi|zaman)\w*)?",
+    re.IGNORECASE,
+)
+
+
 def route_groups(text: str) -> list[str]:
     """Kullanıcı metnine uyan araç grupları (kural, ek model çağrısı yok)."""
-    variants = _texts(text)
+    variants = tuple(_FILE_CONTENT_NOUN.sub(r"\1", v) for v in _texts(text))
     folded = variants[0].translate(_FOLD)
     groups = [
         name

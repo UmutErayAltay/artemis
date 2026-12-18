@@ -257,7 +257,8 @@ class VaultAppend(BaseTool):
         # Boş dosyada ayırıcı satır gereksizdir; doluysa son satır sonlandırılır ve
         # eski içerikle yeni metin arasında bir boş satır bırakılır.
         separator = "" if not original else ("" if original.endswith(b"\n") else "\n") + "\n"
-        addition_text = separator + text + "\n"
+        # Ayırıcıyı araç koyar; modelin başa/sona eklediği satır sonları ikinci boşluk açmasın.
+        addition_text = separator + text.strip("\r\n") + "\n"
         # Yazmadan önce kodlanır: geçersiz (örn. yalnız surrogate) metin dosyaya yarım gitmesin.
         addition = addition_text.encode("utf-8")
         with path.open("a", encoding="utf-8", newline="") as stream:
