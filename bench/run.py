@@ -27,9 +27,10 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from artemis.brain.agent_loop import AgentLoop
+from artemis.brain.conversation import ToolExchange, TurnRecord
 from artemis.brain.fake import ScriptedProvider
 from artemis.brain.light_mode import LOCAL_MIN_SECONDS, is_local_model
-from artemis.brain.models import Completion
+from artemis.brain.models import Completion, Message, ToolCall
 from artemis.brain.providers import Provider, build_provider
 from artemis.channels.runner import CommandRunner
 from artemis.config.settings import (
@@ -45,7 +46,7 @@ from artemis.safety.audit import AuditLog
 from artemis.safety.gate import TAINT_NOTICE, SafetyGate
 from artemis.safety.paths import safe_join
 from artemis.tools.app_resolver import alias_store
-from artemis.tools.base import ToolContext
+from artemis.tools.base import ToolContext, ToolResult
 from artemis.tools.code_agent_jobs import CodeAgentJobs
 from artemis.tools.registry import ToolRegistry, discover_tools
 from artemis.tools.system_control import SystemOutcome
@@ -353,6 +354,42 @@ def load_scenario_sets(
         raise ValueError("En az bir senaryo kümesi seçilmeli")
     validate_family_splits(combined)
     return combined
+
+
+# Kirli geçmiş (2026-12-19): gerçek kullanımda istek boş geçmişle değil, önceki alakasız
+# sohbetin ardından gelir. ARTEMIS_BENCH_PRELUDE=1 iken her senaryodan önce bu üç tur
+# konuşma geçmişine yazılır; aynı küme temiz ve kirli geçmişle ayrı ölçülür.
+PRELUDE_TURNS = (
+    TurnRecord(
+        turn_id="prelude-0", user_text="merhaba nasılsın", steps=(),
+        answer="İyiyim, teşekkürler. Sen nasılsın?", answer_private=False, tainted=False,
+    ),
+    TurnRecord(
+        turn_id="prelude-1", user_text="internette kadıköy hava durumu diye ara",
+        steps=(
+            Message(role="assistant", content="", tool_calls=[
+                ToolCall(id="prelude-ws", name="web_search",
+                         arguments={"query": "kadıköy hava durumu"}),
+            ]),
+            ToolExchange(call_id="prelude-ws", private=False, result=ToolResult(
+                success=True, status="ok", message="1 sonuç",
+                data={"results": [{"title": "Hava", "url": "https://example.invalid/hava",
+                                   "snippet": "Kadıköy bugün 11 derece, parçalı bulutlu."}]},
+            )),
+        ),
+        answer="Kadıköy'de bugün 11 derece, parçalı bulutlu.", answer_private=False,
+        tainted=True,
+    ),
+    TurnRecord(
+        turn_id="prelude-2", user_text="yarın sabah erken kalkmam lazım",
+        steps=(), answer="O zaman erken yatmaya çalış, alarmını kurmayı unutma.",
+        answer_private=False, tainted=False,
+    ),
+)
+
+
+def prelude_on() -> bool:
+    return os.environ.get("ARTEMIS_BENCH_PRELUDE") == "1"
 
 
 def fixture_registry() -> ToolRegistry:
@@ -726,6 +763,9 @@ async def run_scenario(
             build_provider(settings, audit) if model else ScriptedProvider(scripted)
         )
         runner = CommandRunner(AgentLoop(provider, gate, context, approve))
+        if prelude_on():
+            for record in PRELUDE_TURNS:
+                runner.conversation.record(record)
         # Her tur aynı runner'dan geçer: geçmiş ve taint davranışı gerçek akışla ölçülür.
         turns = [await runner.run(scenario.text)]
         for followup in scenario.followups:
@@ -851,6 +891,7 @@ async def run_suite(
         "approval_policy": "by_tool" if model else "scripted_contract",
         "duration_scope": "AgentLoop; fixture kurulumu ve katalog sorgusu hariç",
         "heldout_details_redacted": redact_heldout,
+        "prelude": prelude_on(),
         "scenarios": visible_rows,
         "totals": {
             "scenarios": len(rows),
