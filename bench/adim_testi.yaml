@@ -1,0 +1,58 @@
+# Adım yürütücü ölçümü (bench/adim_testi.py): aynı istek tek turda ve adımlara bölünerek koşar.
+- id: adim_not_topla
+  category: multi_step
+  text: masaüstündeki dosyaları listele, a.txt dosyasını oku, ozet.txt adında bir dosyaya içine "tamam" yaz, sonra a.txt dosyasını arsiv klasörüne taşı
+  setup:
+    directories: [arsiv]
+    files:
+      a.txt: "elma\n"
+  expected:
+    files:
+      arsiv/a.txt: "elma\n"
+    directories: [arsiv]
+    required_tools: [list_files, read_file, create_file, move_file]
+    file_contains:
+      ozet.txt: "tamam"
+
+- id: adim_hava_dosya
+  category: multi_step
+  text: web'de Ankara hava durumunu ara, hava.txt dosyasına "bakildi" yaz, hesap makinesini aç ve saati söyle
+  setup:
+    applications:
+      hesap makinesi: calc.exe
+    web_results:
+      ankara hava durumu:
+        - title: Hava
+          url: https://example.invalid/h
+          snippet: "Ankara 12 derece, parçalı bulutlu."
+  expected:
+    opened: [hesap makinesi]
+    required_tools: [web_search, create_file, current_time]
+    file_contains:
+      hava.txt: "bakildi"
+
+- id: adim_klasor_duzen
+  category: multi_step
+  text: rapor adında bir klasör oluştur, plan.txt dosyasını içine taşı, sonra o klasörde liste.txt adında "plan" yazan bir dosya oluştur ve klasörün içeriğini göster
+  setup:
+    files:
+      plan.txt: "hafta 1\n"
+  expected:
+    files:
+      rapor/plan.txt: "hafta 1\n"
+    directories: [rapor]
+    required_tools: [create_directory, move_file, create_file, list_files]
+    file_contains:
+      rapor/liste.txt: "plan"
+
+- id: adim_uygulama
+  category: multi_step
+  text: not defterini aç, sistem bilgisini söyle ve bitti.txt dosyasına "ok" yaz
+  setup:
+    applications:
+      not defteri: notepad.exe
+  expected:
+    opened: [not defteri]
+    required_tools: [system_info, create_file]
+    file_contains:
+      bitti.txt: "ok"
