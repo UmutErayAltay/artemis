@@ -252,3 +252,20 @@ def test_open_work_and_name_correction_get_their_tools() -> None:
     names = route_tools("Brave'i kastettim, bunu hatırla.")
     assert names is None or "app_alias_remember" in names
     assert route_groups("bunu açık ve kısa anlat") == []
+
+
+@pytest.mark.parametrize(
+    ("text", "tool"),
+    [
+        ("bilgisayarın işlemcisi ne, bi bak", "system_info"),
+        ("bugün euro kaç lira bir bak", "web_search"),
+        ("ankarada yarın yağmur var mı araştır", "web_search"),
+        ("galatasaray maçı saat kaçta", "web_search"),
+        ("vs codeu aç sonra spotifyı da aç", "open_application"),
+    ],
+)
+def test_everyday_requests_get_their_tool(text: str, tool: str) -> None:
+    # Gerçek kullanım kümesinde (2026-12-19) bu istekler yalnız saat aracıyla ya da tam setle
+    # gidiyordu; küçük model işi yapamıyor ya da uyduruyordu.
+    names = route_tools(text)
+    assert names is not None and tool in names

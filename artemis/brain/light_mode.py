@@ -114,7 +114,10 @@ _KEYWORDS: dict[str, str] = {
     "files": rf"dosya|klasör|dizin|belge|masaüstü|indirilenler|yeniden adlandır|file|folder|"
     rf"director|document|desktop|downloads|rename|{_EXT}",
     "web": r"web|internet|google|http|www\.|(?:url|site)(?!\w)|siteye|siteyi|tarayıcı|browser|"
-    r"youtube|ara(?:ştırma)? yap",
+    r"youtube|ara(?:ştırma)? yap|"
+    # Günlük bilgi soruları web'den gelir; araç sunulmazsa küçük model uydurur (gercek kümesi).
+    r"internetten|araştır\w*|kaç lira|fiyat\w*|döviz|dolar(?!\w)|euro(?!\w)|"
+    r"hava durum\w*|yağmur\w*|yağış\w*|maç(?:ı|lar\w*)?(?!\w)|haber\w*",
     # "açar mısın", "açabilir misin", "açın": istek kipleri; "açıkla"/"açık" eşleşmez.
     "apps_windows": r"(?:aç|açsana|kapat\w*|başlat\w*|open|close|launch|quit)(?!\w)|"
     r"aç(?:ar|abil|ın|ıver|alım|ayım|mak|man|tır)\w*|pencere|"
@@ -135,13 +138,16 @@ _KEYWORDS: dict[str, str] = {
     "system_media": r"(?:ses|sesi)(?!\w)|volume|parlaklık|parlak\w*|brightness|"
     r"yeniden başlat|uyut|kilitle|"
     r"bilgisayar\w* kapat|shutdown|restart|sleep|lock|pil(?!\w)|battery|cpu|ram(?!\w)|disk|"
+    r"işlemci\w*|bellek|ekran kart\w*|donanım\w*|"
     r"sistem|system|saat|zaman|tarih|time|date|pano|clipboard|mute|sessiz|"
     r"müzi[kğ]\w*|şarkı\w*|parça\w*|video\w*|oynat\w*|spotify|duraklat\w*|durdur\w*|"
     r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|"
     r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
     r"görüntü",
-    "code_agent": r"kod(?!\w)|kodu|kodla|code|codex|proje|project|ajan|agent|commit|repo|"
+    # "VS Code" uygulama adıdır; kod ajanı grubunu açıp araç setini taşırıyordu.
+    "code_agent": r"kod(?!\w)|kodu|kodla|(?<!vs )(?<!visual studio )code|codex|"
+    r"proje|project|ajan|agent|commit|repo|"
     r"refactor|taslak|iş yaptır|implement",
     # Yalın "rapor|report" dosya adlarını (rapor.txt, report.pdf) ve dosya işlerini yanlışlıkla
     # araştırma grubuna çekip daraltmayı bozar; yalnız araştırma raporu bu grubu açar.
