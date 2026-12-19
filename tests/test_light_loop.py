@@ -994,3 +994,23 @@ def test_click_task_rejects_web_search_and_refuses_expansion() -> None:
         result = intercept(light, ToolCall(id="x", name=name, arguments={}))
         assert result is not None and "computer_use" in result[0].message
     assert light.names is not None and not light.expanded
+
+
+async def test_follow_up_without_group_words_inherits_previous_groups(tmp_path: Path) -> None:
+    # "Onu oku bakalım." hiçbir gruba uymuyordu; yalnız saat aracı sunulunca model dosyayı
+    # okuyamıyordu (heldout2 h2_cok_tur_c). Önceki isteğin grubu devralınır.
+    from artemis.brain.conversation import ContextWindow
+
+    past = [Message(role="user", content="tarifler klasöründe ne var?"),
+            Message(role="assistant", content="Yalnız mercimek.txt var.")]
+    window = ContextWindow(messages=past, turns=1, shortened_outputs=0, dropped_turns=0,
+                           estimated_tokens=1)
+    loop, provider, _ = make(tmp_path, [Completion(content="tamam")])
+    await loop.run("Onu oku bakalım.", window)
+    names = {d.name for d in provider.requests[0][1]}
+    assert "read_file" in names
+    assert "delete_file" not in names  # yıkıcı araç devralınan grupla gelmez
+
+    fresh, fresh_provider, _ = make(tmp_path, [Completion(content="tamam")])
+    await fresh.run("Onu oku bakalım.")
+    assert "read_file" not in {d.name for d in fresh_provider.requests[0][1]}
