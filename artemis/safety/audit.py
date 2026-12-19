@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -90,6 +91,8 @@ def redact(value: Any) -> Any:
 DEFAULT_MAX_BYTES = 20 * 1024 * 1024
 
 
+_ROTATION_SEQ = itertools.count()
+
 class AuditLog:
     def __init__(
         self,
@@ -115,7 +118,10 @@ class AuditLog:
             if self.path.stat().st_size < self.max_bytes:
                 return
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
-            target = self.path.with_name(f"{self.path.stem}-{stamp}-{os.getpid()}.jsonl")
+            # Windows saati ~1-15 ms çözünürlükte: art arda dönüşte ad çakışır, rename reddedilir.
+            target = self.path.with_name(
+                f"{self.path.stem}-{stamp}-{os.getpid()}-{next(_ROTATION_SEQ)}.jsonl"
+            )
             os.rename(self.path, target)
         except OSError:
             return

@@ -466,3 +466,47 @@ def test_alias_store_invalid_utf8_raises_alias_store_error(tmp_path: Path) -> No
     path.write_bytes(b"\xff\xfe\x00bad")
     with pytest.raises(AliasStoreError):
         AliasStore(path).load()
+
+
+async def test_model_cannot_silently_correct_a_misheard_name(tmp_path: Path) -> None:
+    # Model "Breyv"i kendisi "Brave" yapınca kesin eşleşme koruması atlanıyordu.
+    context, desktop = _context(tmp_path)
+    context.user_text = "Breyv'i kapat."
+    result, _ = await _dispatch(context, "close_application", {"name": "Brave"}, approve=True)
+    assert desktop.closed == [] and result.data["candidates"] == ["Brave"]
+    context.user_text = "Kod'u aç."
+    result, _ = await _dispatch(context, "open_application", {"name": "Visual Studio Code"})
+    assert desktop.opened == [] and "Claude Code" in result.data["candidates"]
+
+
+async def test_model_cannot_teach_itself_an_alias_to_bypass_misheard_guard(tmp_path: Path) -> None:
+    # Canlı bench: model önce "breyv"->Brave takma adını öğrenip sonra Brave'i kapatıyordu.
+    context, desktop = _context(tmp_path)
+    context.user_text = "Breyv'i kapat."
+    taught, _ = await _dispatch(
+        context, "app_alias_remember", {"spoken": "breyv", "application": "Brave"}, approve=True
+    )
+    assert not taught.success and alias_store(context.settings.state_dir).load() == {}
+    await _dispatch(context, "close_application", {"name": "Brave"}, approve=True)
+    assert desktop.closed == []
+    context.user_text = "Breyv derken Brave'i kastettim, hatırla."
+    taught, _ = await _dispatch(
+        context, "app_alias_remember", {"spoken": "breyv", "application": "Brave"}, approve=True
+    )
+    assert taught.success
+
+
+@pytest.mark.parametrize("said", ["Brave'i kapat", "evet", "tarayıcıyı kapat", ""])
+async def test_named_or_confirmed_app_still_closes(tmp_path: Path, said: str) -> None:
+    context, desktop = _context(tmp_path)
+    context.user_text = said
+    await _dispatch(context, "close_application", {"name": "Brave"}, approve=True)
+    assert desktop.closed == [APPS["Brave"]]
+
+
+async def test_taught_alias_spoken_as_two_words_is_not_misheard(tmp_path: Path) -> None:
+    context, desktop = _context(tmp_path)
+    alias_store(context.settings.state_dir).save({"vskod": "Visual Studio Code"})
+    context.user_text = "VS kod aç."
+    await _dispatch(context, "open_application", {"name": "Visual Studio Code"})
+    assert desktop.opened == [APPS["Visual Studio Code"]]

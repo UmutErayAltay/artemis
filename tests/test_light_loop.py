@@ -994,3 +994,47 @@ def test_click_task_rejects_web_search_and_refuses_expansion() -> None:
         result = intercept(light, ToolCall(id="x", name=name, arguments={}))
         assert result is not None and "computer_use" in result[0].message
     assert light.names is not None and not light.expanded
+
+
+async def test_follow_up_without_group_words_inherits_previous_groups(tmp_path: Path) -> None:
+    # "Onu oku bakalım." hiçbir gruba uymuyordu; yalnız saat aracı sunulunca model dosyayı
+    # okuyamıyordu (heldout2 h2_cok_tur_c). Önceki isteğin grubu devralınır.
+    from artemis.brain.conversation import ContextWindow
+
+    past = [Message(role="user", content="tarifler klasöründe ne var?"),
+            Message(role="assistant", content="Yalnız mercimek.txt var.")]
+    window = ContextWindow(messages=past, turns=1, shortened_outputs=0, dropped_turns=0,
+                           estimated_tokens=1)
+    loop, provider, _ = make(tmp_path, [Completion(content="tamam")])
+    await loop.run("Onu oku bakalım.", window)
+    names = {d.name for d in provider.requests[0][1]}
+    assert "read_file" in names
+    assert "delete_file" not in names  # yıkıcı araç devralınan grupla gelmez
+
+    fresh, fresh_provider, _ = make(tmp_path, [Completion(content="tamam")])
+    await fresh.run("Onu oku bakalım.")
+    assert "read_file" not in {d.name for d in fresh_provider.requests[0][1]}
+
+
+async def test_compound_request_is_finished_after_first_step(tmp_path: Path) -> None:
+    # "A'yı aç sonra B'yi aç": model ilk işten sonra "ona da ekleyeyim mi?" diye duruyordu
+    # (gercek kümesi g_bilesik_a). Bir kez bitirme denetimi istenir.
+    loop, provider, _ = make(tmp_path, [
+        Completion(tool_calls=[ToolCall(id="c1", name="open_application",
+                                        arguments={"name": "Visual Studio Code"})]),
+        Completion(content="VS Code açıldı. Spotify'ı da açmamı ister misin?"),
+        Completion(content="tamam"),
+    ])
+    await loop.run("vs codeu aç sonra spotifyı da aç")
+    assert len(provider.requests) == 3
+    last_user = [m for m in provider.requests[2][0] if m.role == "user"][-1].content
+    assert "tüm parçalarını" in last_user
+
+
+async def test_single_create_with_content_is_not_rechecked(tmp_path: Path) -> None:
+    loop, provider, _ = make(tmp_path, [
+        tool_call("create_file", path="a.txt", content="x"),
+        Completion(content="a.txt oluşturuldu."),
+    ])
+    await loop.run("a.txt adında bir dosya oluştur, içine x yaz")
+    assert len(provider.requests) == 2

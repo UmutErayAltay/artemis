@@ -127,7 +127,9 @@ async def test_need_more_tools_expansion_trims_with_history_routing_and_audits(
     assert len(provider.requests) == 2
 
     first_tools = {tool.name for tool in provider.requests[0][1]}
-    assert first_tools == set(ALWAYS_TOOLS) | {NEED_MORE_TOOLS}
+    # Grup çıkmayan takip isteği önceki isteğin grubunu devralır (heldout2 h2_cok_tur_c).
+    assert set(ALWAYS_TOOLS) | {NEED_MORE_TOOLS, "reminder_create"} <= first_tools
+    assert len(first_tools) < len(discover_tools().definitions())
 
     second_messages, second_tools = provider.requests[1]
     second_names = {tool.name for tool in second_tools}
