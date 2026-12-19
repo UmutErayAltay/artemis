@@ -882,6 +882,22 @@ def _looks_like_raw_json(answer: str) -> bool:
     return text.startswith("{") and text.endswith("}")
 
 
+_CLAUSE_SPLIT = re.compile(
+    r"\s*(?:[,;]|(?<!\w)(?:sonra|ardından|bir de|ayrıca|ve|then|and)(?!\w))\s*", re.IGNORECASE
+)
+_CLAUSE_VERB = re.compile(
+    # "yaz" yok: "oluştur, içine X yaz" tek create_file çağrısıdır.
+    r"(?<!\w)(?:aç|kapat|oku|taşı|sil|oluştur|söyle|listele|ara|arat|durdur|duraklat|"
+    r"başlat|kopyala|bak|göster|open|close|read|move|write|create|tell|list|search)\w*(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def _request_clauses(text: str) -> int:
+    """Bağlaçla ayrılmış, kendi fiili olan istek parçası sayısı ("aç sonra aç" = 2)."""
+    return sum(1 for part in _CLAUSE_SPLIT.split(text) if part and _CLAUSE_VERB.search(part))
+
+
 def needs_completion_check(
     light: LightState | None,
     user_text: str,
@@ -902,8 +918,13 @@ def needs_completion_check(
         or calls <= 0
         or denied
         or not has_steps_left
-        or _CONSENT.search(answer)
     ):
+        return False
+    # "X'i aç sonra Y'yi aç": küçük model ilk işten sonra "ona da ekleyeyim mi?" diye durur
+    # (gercek kümesi 2026-12-19). Yıkıcı olmayan bileşik istekte izin sorusu da bitirilmez.
+    if calls < _request_clauses(user_text) and not _wants_destructive(user_text):
+        return True
+    if _CONSENT.search(answer):
         return False
     # Yerel model pencereyi açıp tıklamayı hiç yapmadan "yaptım" diyebiliyor (2026-12-14).
     if (
