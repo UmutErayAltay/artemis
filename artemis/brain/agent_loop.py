@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 from artemis.brain import prompts_en
 from artemis.brain.context_budget import fit_tools_to_context
 from artemis.brain.conversation import (
+    EARLIER_REQUESTS_PREFIX,
     HISTORY_PREFIX,
     NORMAL_BODY_CHARS,
     ContextWindow,
@@ -843,7 +844,8 @@ class AgentLoop:
         history_texts = tuple(
             message.content
             for message in past
-            if message.role == "user" and not message.content.startswith(HISTORY_PREFIX)
+            if message.role == "user"
+            and not message.content.startswith((HISTORY_PREFIX, EARLIER_REQUESTS_PREFIX))
         )
         if light is not None and history_texts:
             # "Onu sil" önceki turda adı geçen dosyaya işaret edebilir; yalnız ilk istekte engelle.

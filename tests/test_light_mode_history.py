@@ -681,3 +681,32 @@ async def test_hard_model_tier_keeps_non_light_history_rendering(tmp_path: Path)
     assert any(m.role == "tool" and m.tool_call_id == "r1" for m in turn2)
     assistants = [m.content for m in turn2 if m.role == "assistant" and not m.tool_calls]
     assert assistants == ["Orijinal düz yazı burada."]
+
+
+def test_light_history_lists_older_requests_in_one_line() -> None:
+    # Son 2 turdan eskisi yalnız kullanıcının sözüyle tek satırda kalır; asistan yanıtı ve
+    # araç çıktısı girmez. Böylece "az önceki" atfı 2 turdan eskiye uzansa da kaybolmaz.
+    from artemis.brain.conversation import (
+        EARLIER_REQUESTS_PREFIX,
+        ContextWindow,
+        render_light_history,
+    )
+
+    records = [
+        TurnRecord(turn_id=str(i), user_text=f"istek{i}", steps=(), answer=f"GIZLI_YANIT{i}",
+                   answer_private=False, tainted=False)
+        for i in range(4)
+    ]
+    window = ContextWindow(messages=[], turns=4, shortened_outputs=0, dropped_turns=0,
+                           estimated_tokens=1, records=records)
+    rendered = render_light_history(window, "devam", max_turns=2)
+    note = rendered[0].content
+    assert note == EARLIER_REQUESTS_PREFIX + "istek0 | istek1"
+    assert all("GIZLI_YANIT0" not in m.content for m in rendered)
+    assert [m.content for m in rendered[1:] if m.role == "user"] == ["istek2", "istek3"]
+
+    short = ContextWindow(messages=[], turns=2, shortened_outputs=0, dropped_turns=0,
+                          estimated_tokens=1, records=records[:2])
+    assert not render_light_history(short, "devam", max_turns=2)[0].content.startswith(
+        EARLIER_REQUESTS_PREFIX
+    )
