@@ -73,11 +73,11 @@ class Action(BaseModel):
     type: Literal[
         "click", "click_element", "hover", "type", "key", "scroll", "wait", "done", "ask_user"
     ]
+    screen: int = Field(default=1, ge=1, le=8)
     x: int | None = None
     y: int | None = None
     element: int | None = Field(default=None, ge=1, le=1000)
     ratio: float | None = Field(default=None, ge=0.0, le=1.0)
-    screen: int = Field(default=1, ge=1, le=8)
     button: Literal["left", "right", "middle"] = "left"
     double: bool = False
     text: str | None = None

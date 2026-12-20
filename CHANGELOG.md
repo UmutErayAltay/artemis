@@ -3,6 +3,11 @@
 Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır.
 
+## 0.2.19 (2026-12-21)
+
+- Bilgisayar kullanımı: `Action` JSON şema alan sırası düzeltildi (`screen` artık `x` ve `y` önünde) ve ikinci denemede serbest JSON (`format="json"`) kullanılıyor; yerel görsel model (`artemis-vlm-4b`) `llama.cpp` GBNF gramer kilidine takılmadan geçerli eylem üretiyor. İsteğe bağlı `computer_use.active_monitor_only` ayarı eklendi (varsayılan kapalı).
+- Hafif kip ve yerel sohbet: `memory.hide_history_from_model` ayarı eklendi; `research_start` ve `web_search` ayrıldı; `light_mode` yönlendirme, araçsız eylem iddiası engeli, kör `window_id` toparlama ve pencere odak düzeltmeleri eklendi.
+
 ## 0.2.18 (2026-12-20)
 
 - Yerel model: hafif kip modeli `artemis-4b`, `ft38` sürümüne güncellendi. Beş tekrarlı ölçümde gerçek kullanım komutlarında %97,6 (önceki %87,6), araya alakasız sohbet girmiş geçmişte %91,8 (%80,0), hiç görmediği senaryolarda %89,5 (%87,1). Eski modeli kurulu olanlara Ayarlar'da güncelleme sunulur; indirme yalnız onayla başlar. Bilinen zayıflık: çok belirsiz bir istekte bazen sormadan iş yapabilir.

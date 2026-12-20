@@ -244,7 +244,7 @@ class VerifyMixin(ObservationMixin):
                 return None
             options: dict[str, Any] = {"keep_alive": _KEEP_ALIVE}
             if parse is parse_action:
-                options["format"] = _ACTION_SCHEMA
+                options["format"] = "json" if attempt else _ACTION_SCHEMA
                 # Düşünen model kısa tavanda boş/kesik dönebilir: ikinci deneme tam tavanla.
                 if not attempt:
                     options["num_predict"] = _ACTION_NUM_PREDICT

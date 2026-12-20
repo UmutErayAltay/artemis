@@ -1932,7 +1932,9 @@ async def test_invalid_action_retry_drops_short_output_cap() -> None:
     env.provider = Spy()  # type: ignore[assignment]
     await env.run()
     assert "num_predict" in seen[0]
-    assert "num_predict" not in seen[1] and "format" in seen[1]
+    assert "num_predict" not in seen[1] and seen[1]["format"] == "json"
+    keys = list(seen[0]["format"]["properties"].keys())
+    assert keys.index("screen") < keys.index("x") < keys.index("y")
 
 
 async def test_active_monitor_only_captures_only_foreground_monitor() -> None:
