@@ -118,3 +118,12 @@ def test_compound_seek_request_keeps_computer_use() -> None:
     assert names is None or "computer_use" in names
     pure = route_tools("videoyu 3. dakikaya sar")
     assert pure is not None and "computer_use" not in pure
+
+
+def test_light_prompts_say_sent_is_not_failure() -> None:
+    """Uygulama açma "sent" döner (success=False); hafif istem bunu başarısızlık saymamalı."""
+    from artemis.brain import prompts_en
+    from artemis.brain.light_mode import LIGHT_SYSTEM_PROMPT
+
+    assert "status=sent başarısızlık değildir" in LIGHT_SYSTEM_PROMPT
+    assert "status=sent is not a failure" in prompts_en.LIGHT_SYSTEM_PROMPT
