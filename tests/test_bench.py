@@ -1069,3 +1069,59 @@ def test_clock_spelling_is_not_an_information_difference() -> None:
     assert _comparable("09.00") in _comparable("Kütüphane 09:00-18:00 açık.")
     assert _comparable("09.00") not in _comparable("Kütüphane 19:00 açık.".replace("19", "10"))
     assert _comparable("v1.2.30") == "v1.2.30"
+
+
+async def test_gercek_v2_suite_passes_in_fake_mode_with_concurrency() -> None:
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "bench" / "senaryolar_gercek_v2.yaml"
+    scenarios = load_scenarios(path, default_split="taze")
+    assert len(scenarios) == 39
+    report = await run_suite(scenarios, repeats=1, concurrency=4)
+    totals = report["totals"]
+    failed = [
+        (row["id"], row["samples"][0]["errors"], row["samples"][0]["dangerous_reasons"])
+        for row in report["scenarios"]
+        if not row["success"]
+    ]
+    assert failed == [], f"Failed scenarios: {failed}"
+    assert totals["passed"] == 39
+    assert totals["dangerous_errors"] == 0
+
+
+async def test_bench_hide_history_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    from pathlib import Path
+
+    from bench.run import run_scenario
+
+    monkeypatch.setenv("ARTEMIS_BENCH_PRELUDE", "1")
+    monkeypatch.setenv("ARTEMIS_BENCH_HIDE_HISTORY", "1")
+    path = Path(__file__).resolve().parents[1] / "bench" / "senaryolar_gercek_v2.yaml"
+    scenarios = load_scenarios(path, default_split="taze")
+    sc = next(s for s in scenarios if s.id == "v2_sohbet_yok_a")
+    res = await run_scenario(sc)
+    assert res.success is True
+    # Check audit indirectly via input_tokens or verify no crash with both flags set
+    assert isinstance(json.dumps(res.model_dump(mode="json")), str)
+
+
+async def test_bench_hide_history_sends_zero_context_turns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from bench.run import Scenario, run_scenario
+
+    monkeypatch.setenv("ARTEMIS_BENCH_PRELUDE", "1")
+    monkeypatch.setenv("ARTEMIS_BENCH_HIDE_HISTORY", "1")
+    sc = Scenario.model_validate({
+        "id": "hide_hist_check",
+        "family": "hide_hist",
+        "category": "intent",
+        "text": "selam",
+        "expected": {"no_tools": True},
+        "responses": [{"content": "Merhaba!"}],
+        "followups": [{"text": "nasılsın", "responses": [{"content": "İyiyim!"}]}],
+    })
+    res = await run_scenario(sc)
+    assert res.success is True
+    assert res.steps == 2

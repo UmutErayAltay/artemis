@@ -71,9 +71,10 @@ class ResearchStart(_ResearchTool):
     label = "Araştırma başlat"
     done_label = "Araştırma başladı"
     description = (
-        "Konuyu arka planda web araması ve sayfa okumasıyla araştırıp kaynaklı Markdown rapor "
-        "yazar. Onay, gösterilen konu için en fazla max_searches arama ve max_fetches sayfa "
-        "okumasına ön onaydır."
+        "Kullanıcı bir konu hakkında kapsamlı araştırma/rapor istediğinde ('X hakkında araştırma "
+        "yap') arka planda web araması ve sayfa okumasıyla kaynaklı Markdown rapor yazar. "
+        "Onay, gösterilen konu için en fazla max_searches arama ve max_fetches sayfa okumasına "
+        "ön onaydır."
     )
     args_model = StartArguments
     risk = Risk.CONFIRM_REQUIRED

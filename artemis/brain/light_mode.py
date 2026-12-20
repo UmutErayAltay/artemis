@@ -139,7 +139,7 @@ _KEYWORDS: dict[str, str] = {
     r"yeniden başlat|uyut|kilitle|"
     r"bilgisayar\w* kapat|shutdown|restart|sleep|lock|pil(?!\w)|battery|cpu|ram(?!\w)|disk|"
     r"işlemci\w*|bellek|ekran kart\w*|donanım\w*|"
-    r"sistem|system|saat|zaman|tarih|time|date|pano|clipboard|mute|sessiz|"
+    r"sistem|system|saat|zaman|tarih(?!\w)|time|date|pano|clipboard|mute|sessiz|"
     r"müzi[kğ]\w*|şarkı\w*|parça\w*|video\w*|oynat\w*|spotify|duraklat\w*|durdur\w*|"
     r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|"
     r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
@@ -167,6 +167,21 @@ _COMPILED_FOLDED = {
     name: re.compile(r"(?<!\w)(?:" + pattern.translate(_FOLD) + ")", re.IGNORECASE)
     for name, pattern in _KEYWORDS.items()
 }
+_DEEP_RESEARCH_INTENT = re.compile(
+    r"(?<!\w)(?:hakkında\s+araştırma|konusunda\s+araştırma|tarih\w*\s+araştır|"
+    r"araştırma\s+(?:yap|başlat|rapor)|derin\s+araştır|"
+    r"research\s+(?:about|on|start)|start\s+research)",
+    re.IGNORECASE,
+)
+_DEEP_RESEARCH_INTENT_FOLDED = re.compile(
+    _DEEP_RESEARCH_INTENT.pattern.translate(_FOLD), re.IGNORECASE
+)
+_QUICK_FACT_WEB = re.compile(
+    r"(?<!\w)(?:kaç lira|fiyat\w*|döviz|dolar|euro|hava durum\w*|yağmur\w*|yağış\w*|"
+    r"maç|haber\w*|saat kaç)",
+    re.IGNORECASE,
+)
+_QUICK_FACT_WEB_FOLDED = re.compile(_QUICK_FACT_WEB.pattern.translate(_FOLD), re.IGNORECASE)
 
 # Yıkıcı araçlar: kullanıcı silme/temizleme istemediyse daraltılmış sette sunulmaz (enjekte
 # edilmiş "sil" talimatına karşı). Araç meta verisinde böyle bir bayrak yok; ad listesi test
@@ -257,6 +272,15 @@ def route_groups(text: str) -> list[str]:
         and not any(_SEEK_NEEDS_SCREEN.search(v) for v in variants)
     ):
         groups = [g for g in groups if g != "screen_computer"]
+    if "routines_research" in groups and "web" in groups:
+        deep = any(_DEEP_RESEARCH_INTENT.search(v) for v in variants) or bool(
+            _DEEP_RESEARCH_INTENT_FOLDED.search(folded)
+        )
+        quick = any(_QUICK_FACT_WEB.search(v) for v in variants) or bool(
+            _QUICK_FACT_WEB_FOLDED.search(folded)
+        )
+        if deep and not quick:
+            groups = [g for g in groups if g != "web"]
     return groups
 
 

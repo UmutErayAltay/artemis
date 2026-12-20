@@ -282,3 +282,33 @@ def test_chat_app_and_acip_routing() -> None:
     assert {"computer_use", "window_list", "window_control"} <= names_enter
 
     assert route_tools("sohbet edelim") == set(ALWAYS_TOOLS)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "köpekler hakkında araştırma yap",
+        "kopekler hakkinda arastirma yap",
+        "Anadolu rock tarihi hakkında araştırma yapar mısın",
+    ],
+)
+def test_deep_research_routes_to_research_start_without_web_search(text: str) -> None:
+    groups = route_groups(text)
+    assert "routines_research" in groups
+    assert "web" not in groups
+    names = route_tools(text)
+    assert names is not None
+    assert "research_start" in names
+    assert "web_search" not in names
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ankarada yarın yağmur var mı araştır",
+        "bugün euro kaç lira bir bak",
+    ],
+)
+def test_quick_fact_queries_keep_web_search(text: str) -> None:
+    names = route_tools(text)
+    assert names is not None and "web_search" in names
