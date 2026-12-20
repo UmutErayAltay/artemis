@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,11 +27,11 @@ from artemis.tools.platform import child_environment
 
 ARTEMIS_4B_MODEL_NAME = "artemis-4b"
 ARTEMIS_4B_REPO = "ArtemisUmut/artemis-4b-GGUF"
-ARTEMIS_4B_FILENAME = "artemis-4b.Q4_K_M.gguf"
-ARTEMIS_4B_URL = (
-    "https://huggingface.co/ArtemisUmut/artemis-4b-GGUF/resolve/main/artemis-4b.Q4_K_M.gguf"
+ARTEMIS_4B_FILENAME = "artemis-4b-ft38.Q4_K_M.gguf"
+ARTEMIS_4B_URL = f"https://huggingface.co/{ARTEMIS_4B_REPO}/resolve/main/{ARTEMIS_4B_FILENAME}"
+ARTEMIS_4B_SHA256 = (
+    "0000000000000000000000000000000000000000000000000000000000000000"  # ft38 – filled at release
 )
-ARTEMIS_4B_SHA256 = "19c6bf21bfe288a6e295d67c9f42a0ac3eaf175dcb387d65d76efd3d7682bdd2"
 ARTEMIS_4B_SIZE_BYTES = 2_497_281_120
 ARTEMIS_4B_MAX_BYTES = 4 * 1024**3
 OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434"
@@ -42,6 +43,10 @@ _CHUNK_BYTES = 1024 * 1024
 _OLLAMA_CREATE_POLL_SECONDS = 0.2
 _OLLAMA_CREATE_TIMEOUT_SECONDS = 600.0
 _OLLAMA_STOP_GRACE_SECONDS = 5.0
+_MODELFILE_FROM_SHA256_RE = re.compile(
+    r'^\s*FROM\s+(?:["\']?(?:.*[/\\])?)sha256[-:]([0-9a-fA-F]{64})["\']?\s*$',
+    re.IGNORECASE,
+)
 
 ProgressFn = Callable[[int, int | None], None]
 CancelFn = Callable[[], bool]
@@ -184,8 +189,50 @@ def ensure_ollama_running(
             time.sleep(min(0.25, remaining))
 
 
+def _extract_modelfile_gguf_sha256(modelfile: str) -> str | None:
+    """Ollama `/api/show` Modelfile içeriğindeki `FROM .../sha256-<hex>` özetini çıkarır."""
+    for line in modelfile.splitlines():
+        match = _MODELFILE_FROM_SHA256_RE.match(line)
+        if match is not None:
+            return match.group(1).lower()
+    return None
+
+
+def is_artemis_4b_up_to_date(base_url: str = OLLAMA_DEFAULT_BASE_URL) -> bool | None:
+    """Yerel Ollama'daki `artemis-4b` GGUF özetini `ARTEMIS_4B_SHA256` ile karşılaştırır.
+
+    Eşleşirse `True`, farklı bir GGUF özetiyse `False`, ağ/Ollama/ayrıştırma hatasında veya
+    yerel olmayan adreste bilinmiyor anlamında `None` döner (hata eski sürüm sayılmaz).
+    """
+    origin = _local_ollama_origin(base_url)
+    if origin is None:
+        return None
+    try:
+        response = httpx.post(
+            f"{origin}/api/show",
+            json={"model": ARTEMIS_4B_MODEL_NAME},
+            timeout=2.0,
+            follow_redirects=False,
+        )
+        if response.status_code != 200:
+            return None
+        payload = response.json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    modelfile = payload.get("modelfile")
+    if not isinstance(modelfile, str):
+        return None
+    installed_sha = _extract_modelfile_gguf_sha256(modelfile)
+    if installed_sha is None:
+        return None
+    return installed_sha == ARTEMIS_4B_SHA256.strip().lower()
+
+
 def is_artemis_4b_installed_in_ollama(base_url: str = OLLAMA_DEFAULT_BASE_URL) -> bool:
-    """Ollama `/api/tags` listesinde `artemis-4b` modeli kayıtlıysa True döner."""
+    """Ollama `/api/tags` listesinde `artemis-4b` kayıtlıysa ve güncel olmayan bir GGUF yapısı
+    olarak tespit edilmediyse True döner."""
     origin = _format_origin(base_url)
     if origin is None:
         return False
@@ -206,7 +253,7 @@ def is_artemis_4b_installed_in_ollama(base_url: str = OLLAMA_DEFAULT_BASE_URL) -
         for key in ("name", "model"):
             val = item.get(key)
             if isinstance(val, str) and val.strip() in expected:
-                return True
+                return is_artemis_4b_up_to_date(base_url) is not False
     return False
 
 

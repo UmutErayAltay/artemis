@@ -5,6 +5,7 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 
 ## Yayımlanmamış (Unreleased)
 
+- Yerel model: hafif kip modeli `artemis-4b`, `ft38` sürümüne güncellendi (5 koşuda gerçek kullanım %97.6, kirli geçmiş %91.8, heldout2 %89.5; önceki sürüm %87.6 / %80.0 / %87.1); mevcut kurulumlara güncelleme sunulur.
 - Yapı: CI ve Windows yayın iş akışı geçişli bağımlılıkları `packaging/constraints.txt` kilidiyle kurar (ctranslate2/PyAV gibi paketler sürümler arasında kendiliğinden değişmez); yayın, testler/bench/ruff/mypy geçmeden derlenmez. Kilit değişimi bu günlüğe yazılır.
 - Gizlilik metni: açılışta güncelleme denetiminin varsayılan açık olduğu belirtildi.
 

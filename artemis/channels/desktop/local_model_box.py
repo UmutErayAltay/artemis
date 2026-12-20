@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -16,12 +17,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from artemis.brain import local_model_installer
 from artemis.brain.local_model_installer import (
     OLLAMA_DEFAULT_BASE_URL,
     install_artemis_4b,
 )
 from artemis.channels.desktop.form_kit import _HeightForWidthBox, _WrapLabel, group
-from artemis.channels.desktop.thread_shutdown import DETACHED, shutdown_thread
+from artemis.channels.desktop.thread_shutdown import (
+    DETACHED,
+    is_thread_running,
+    shutdown_thread,
+    start_unparented,
+)
 from artemis.i18n import t
 
 _DETACHED = DETACHED
@@ -86,10 +93,43 @@ class Artemis4BInstallThread(QThread):
         self.finished_ok.emit()
 
 
+class Artemis4BCheckThread(QThread):
+    """Yerel Ollama'yı (istenirse) uyandırıp `artemis-4b` güncelleme durumunu denetler."""
+
+    outdated = Signal()
+
+    def __init__(
+        self,
+        *,
+        base_url: str = OLLAMA_DEFAULT_BASE_URL,
+        ensure_running: bool = False,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._base_url = base_url
+        self._ensure_running = ensure_running
+
+    def run(self) -> None:
+        if self.isInterruptionRequested():
+            return
+        if self._ensure_running and not local_model_installer.ensure_ollama_running(
+            self._base_url
+        ):
+            return
+        if self.isInterruptionRequested():
+            return
+        if (
+            local_model_installer.is_artemis_4b_up_to_date(self._base_url) is False
+            and not self.isInterruptionRequested()
+        ):
+            self.outdated.emit()
+
+
 class LocalModelBox(_HeightForWidthBox):
     """Ayarlar ve ilk kurulum sihirbazında tek tıkla `artemis-4b` kurulumu."""
 
     installed = Signal()
+    update_available = Signal()
 
     def __init__(
         self,
@@ -102,6 +142,8 @@ class LocalModelBox(_HeightForWidthBox):
         self._demo = demo
         self._installer: Callable[..., Path] = installer or install_artemis_4b
         self._thread: Artemis4BInstallThread | None = None
+        self._check_thread: Artemis4BCheckThread | None = None
+        self._update_available = False
 
         box, inner = group(t("Yerel model: artemis-4b"))
         outer = QVBoxLayout(self)
@@ -157,6 +199,45 @@ class LocalModelBox(_HeightForWidthBox):
     def hasHeightForWidth(self) -> bool:
         """Sarılan etiketlerin yüksekliği genişliğe bağlıdır; üst yerleşim bunu sormalıdır."""
         return True
+
+    def set_update_available(self, available: bool) -> None:
+        """Eski `artemis-4b` kurulumu için güncelleme düğmesi ve durumunu gösterir."""
+        self._update_available = available
+        if self._demo or (self._thread is not None and self._thread.isRunning()):
+            return
+        if available:
+            self.install_button.setText(t("artemis-4b güncelle"))
+            self.status_label.setText(t("Yeni artemis-4b sürümü var (~2.5 GB)."))
+        else:
+            self.install_button.setText(t("artemis-4b indir ve kur"))
+
+    def check_for_update(
+        self,
+        base_url: str = OLLAMA_DEFAULT_BASE_URL,
+        *,
+        ensure_running: bool = False,
+    ) -> None:
+        """Arka planda yerel `artemis-4b` özetini denetler; eskiyse güncelleme sunar."""
+        if (
+            self._demo
+            or is_thread_running(self._check_thread)
+            or (self._thread is not None and self._thread.isRunning())
+        ):
+            return
+        thread = Artemis4BCheckThread(base_url=base_url, ensure_running=ensure_running)
+        self._check_thread = thread
+        thread.outdated.connect(self._on_outdated)
+        thread.finished.connect(self._on_check_finished)
+        start_unparented(thread)
+
+    def _on_outdated(self) -> None:
+        self.set_update_available(True)
+        self.update_available.emit()
+
+    def _on_check_finished(self) -> None:
+        sender = self.sender()
+        if sender is None or sender is self._check_thread:
+            self._check_thread = None
 
     def start_install(self) -> None:
         if self._demo or (self._thread is not None and self._thread.isRunning()):
@@ -225,6 +306,8 @@ class LocalModelBox(_HeightForWidthBox):
 
     def _on_finished_ok(self) -> None:
         self._retire_thread()
+        self._update_available = False
+        self.install_button.setText(t("artemis-4b indir ve kur"))
         self.install_button.setEnabled(not self._demo)
         self.cancel_button.setVisible(False)
         self.progress_bar.setRange(0, 100)
@@ -241,6 +324,15 @@ class LocalModelBox(_HeightForWidthBox):
         self.status_label.setText(message)
 
     def shutdown(self) -> None:
+        check_thread, self._check_thread = self._check_thread, None
+        if check_thread is not None:
+            with contextlib.suppress(RuntimeError):
+                if check_thread.isRunning():
+                    check_thread.requestInterruption()
+            with contextlib.suppress(RuntimeError, TypeError):
+                check_thread.outdated.disconnect(self._on_outdated)
+            with contextlib.suppress(RuntimeError, TypeError):
+                check_thread.finished.disconnect(self._on_check_finished)
         thread, self._thread = self._thread, None
         if thread is None:
             return
