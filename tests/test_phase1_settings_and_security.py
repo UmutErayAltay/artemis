@@ -306,6 +306,7 @@ def test_privacy_encryption_and_close_without_confirmation_app_sync(
         panel.allow_cloud_file_content.setChecked(True)
         panel.allow_cloud_clipboard.setChecked(True)
         panel.memory_encrypt_at_rest.setChecked(True)
+        panel.memory_hide_history.setChecked(True)
 
         # Uygulama eklenince yeni öğe unchecked eklenir, mevcut işaret korunur.
         panel.applications["demoapp"] = str(exe)
@@ -337,19 +338,30 @@ def test_privacy_encryption_and_close_without_confirmation_app_sync(
         assert saved.allow_cloud_file_content is True
         assert saved.allow_cloud_clipboard is True
         assert saved.memory.encrypt_at_rest is True
+        assert saved.memory.hide_history_from_model is True
         assert saved.close_without_confirmation == ["demoapp"]
 
         # Eksik bölüm YAML'da yokken güvenle oluşturulur.
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
         raw.pop("memory", None)
         path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-        assert save_choices(path, None, values={("memory", "encrypt_at_rest"): False})
-        assert load_settings(path).memory.encrypt_at_rest is False
+        assert save_choices(
+            path,
+            None,
+            values={
+                ("memory", "encrypt_at_rest"): False,
+                ("memory", "hide_history_from_model"): True,
+            },
+        )
+        loaded = load_settings(path)
+        assert loaded.memory.encrypt_at_rest is False
+        assert loaded.memory.hide_history_from_model is True
         assert {b.path for b in PANEL_BINDINGS} >= {
             ("voice", "listening_hotkey"),
             ("allow_cloud_file_content",),
             ("allow_cloud_clipboard",),
             ("memory", "encrypt_at_rest"),
+            ("memory", "hide_history_from_model"),
             ("close_without_confirmation",),
         }
     finally:

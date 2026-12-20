@@ -862,8 +862,35 @@ def test_step_block_is_wide_enough_for_its_longest_visible_line(app: QApplicatio
     )
     # Gizli iç satır genişliği büyütmez; görünür satır tek satıra sığar.
     assert needed < block.minimumWidth() < needed + 60
+    assert not block.isVisible()  # üst penceresi yokken ayrı OS penceresi olarak açılmaz
     block._toggle.setChecked(True)
     assert block.minimumWidth() == 520
+
+
+def test_computer_session_event_minimizes_and_restores_window(app: QApplication) -> None:
+    from types import SimpleNamespace
+
+    from artemis.channels.desktop.window_events import handle_event
+
+    acked: list[bool] = []
+    calls: list[str] = []
+    fake_win = SimpleNamespace(
+        _minimized_for_computer=False,
+        isVisible=lambda: True,
+        isMinimized=lambda: False,
+        showMinimized=lambda: calls.append("minimize"),
+        showNormal=lambda: calls.append("normal"),
+        raise_=lambda: calls.append("raise"),
+        _set_status=lambda *_: None,
+        bridge=SimpleNamespace(ack_computer_session=lambda: acked.append(True)),
+    )
+    handle_event(fake_win, State("computer_session", "start"))  # type: ignore[arg-type]
+    assert calls == ["minimize"]
+    assert acked == [True]
+    assert fake_win._minimized_for_computer is True
+    handle_event(fake_win, State("computer_session", "end"))  # type: ignore[arg-type]
+    assert calls == ["minimize", "normal", "raise"]
+    assert fake_win._minimized_for_computer is False
 
 
 # --- ADR 0030: tek örnek ve arka planda başlama ---------------------------------------

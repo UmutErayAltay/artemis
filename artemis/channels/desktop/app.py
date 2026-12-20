@@ -275,6 +275,7 @@ class DesktopWindow(QMainWindow):
         self.resize(1180, 780)
         self.setMinimumSize(720, 560)
         self._busy = False
+        self._minimized_for_computer = False
         self._worker_ready = False
         self._exiting = False
         self._allow_close = False

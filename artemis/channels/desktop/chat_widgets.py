@@ -190,7 +190,10 @@ class StepBlock(QFrame):
         visible = any(not line.internal for _label, line, _activity in self._rows)
         self._toggle.setVisible(visible)
         self._fit_width()
-        self.setVisible(visible)
+        # Üst penceresi olmayan blokta setVisible(True) ayrı bir üst düzey pencere açıp
+        # odağı çalıyordu (stepBlockWindow); sohbete bağlanmadan önce görünür yapılmaz.
+        if not visible or self.parentWidget() is not None:
+            self.setVisible(visible)
 
     def _fit_width(self) -> None:
         """Sohbette sola hizalı blok, sarılan etiketin küçük ipucuna göre daralmasın.
@@ -504,6 +507,8 @@ class ChatTranscript(QWidget):
             steps_row.addWidget(steps, 0, Qt.AlignmentFlag.AlignLeft)
             steps_row.addStretch(1)
             column.addLayout(steps_row)
+            if isinstance(steps, StepBlock):
+                steps._refresh()
         bubble_row = QHBoxLayout()
         bubble_row.setContentsMargins(0, 0, 0, 0)
         bubble_row.setSpacing(_AVATAR_GAP)

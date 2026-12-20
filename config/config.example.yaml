@@ -192,6 +192,8 @@ memory:
 #   # Konuşma hafızasını (memory.sqlite3) diskte Windows DPAPI ile şifreler (ADR 0076).
 #   # Yeni kurulumlar şifrelidir; mevcut config dosyaları değişmez.
   encrypt_at_rest: true # Windows DPAPI. Windows dışında şifresiz devam eder ve uyarı loglanır.
+  # Açıkken sohbet kayıtlı kalır ama modele önceki turlar gönderilmez (yerel modeller için yararlı).
+  hide_history_from_model: false
 
 # Telegram (ADR 0016). KAPALI gelir: chat_id verilmedikçe ne araç ne kanal çalışır.
 # Bot token'ı BURAYA YAZILMAZ ve YAML'da `token:` alanı yoktur (eklenirse doğrulama

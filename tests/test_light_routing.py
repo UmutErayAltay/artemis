@@ -269,3 +269,16 @@ def test_everyday_requests_get_their_tool(text: str, tool: str) -> None:
     # gidiyordu; küçük model işi yapamıyor ya da uyduruyordu.
     names = route_tools(text)
     assert names is not None and tool in names
+
+
+def test_chat_app_and_acip_routing() -> None:
+    groups = route_groups("whatsapp ta memedolozano sohbetini açıp, görüntülü ara")
+    assert {"apps_windows", "screen_computer"} <= set(groups)
+
+    groups_enter = route_groups("memedolozano yazan sohbete gir whatsapp ta")
+    assert "screen_computer" in groups_enter
+    names_enter = route_tools("memedolozano yazan sohbete gir whatsapp ta")
+    assert names_enter is not None
+    assert {"computer_use", "window_list", "window_control"} <= names_enter
+
+    assert route_tools("sohbet edelim") == set(ALWAYS_TOOLS)

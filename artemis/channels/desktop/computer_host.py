@@ -11,7 +11,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import Any
 
 from artemis.channels.desktop.hotkey import GlobalHotkey
@@ -36,11 +36,15 @@ class ComputerHost:
         emit_status: Callable[[str], None],
         on_escape: Callable[[], object] | None = None,
         *,
+        on_session_start: Callable[[], object] | None = None,
+        on_session_end: Callable[[], object] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._approve = approve
         self._emit_status = emit_status
         self._on_escape = on_escape
+        self._on_session_start = on_session_start
+        self._on_session_end = on_session_end
         self._stop: threading.Event | None = None
         self._clock = clock
         self._last_escape: float | None = None
@@ -88,9 +92,14 @@ class ComputerHost:
             # Kayıt başarısızsa oturum yine çalışır ama kullanıcı bunu bilmelidir.
             if not hotkey.start():
                 self._emit_status(t(_ESC_UNAVAILABLE))
+            if self._on_session_start is not None:
+                self._on_session_start()
             yield stop, self._emit_status, self._approve
         finally:
             hotkey.stop()
+            if self._on_session_end is not None:
+                with suppress(Exception):
+                    self._on_session_end()
             self._emit_status("")
             self._stop = None
             SCREEN_LOCK.release()

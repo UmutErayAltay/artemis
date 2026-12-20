@@ -39,6 +39,10 @@ from tests.test_memory_hint import _loop
         ("Dosyayı sildi.", "dosyayı sil", [], True),
         ("Dosyayı kopyalayamadım.", "dosyayı kopyala", [], False),
         ("Dosyayı kopyaladım.", "dosyayı kopyala", ["copy_file"], False),
+        ("WhatsApp penceresi öne getirildi.", "whatsappı öne getir", [], True),
+        ("WhatsApp penceresi öne getirildi.", "whatsappı öne getir", ["window_control"], False),
+        ("Pencereyi küçülttüm.", "pencereyi küçült", [], True),
+        ("Pencereyi büyüttüm.", "pencereyi büyüt", [], True),
     ],
 )
 def test_unbacked_action_claim(
@@ -70,12 +74,72 @@ async def test_repeated_claim_gets_undone_note(tmp_path: Path) -> None:
 
 
 async def test_claim_after_successful_tool_is_left_alone(tmp_path: Path) -> None:
-    call = ToolCall(id="c1", name="list_files", arguments={})
+    call = ToolCall(id="c1", name="create_file", arguments={"path": "a.txt", "content": "hi"})
     loop, provider = _loop(
-        tmp_path, [Completion(tool_calls=[call]), Completion(content="Klasörü taşıdım.")]
+        tmp_path, [Completion(tool_calls=[call]), Completion(content="Dosyayı oluşturdum.")]
     )
-    result = await loop.run("dosyaları listele")
-    assert result.text == "Klasörü taşıdım." and len(provider.requests) == 2
+    result = await loop.run("a.txt dosyasını oluştur")
+    assert result.text == "Dosyayı oluşturdum." and len(provider.requests) == 2
+
+
+async def test_read_only_tool_does_not_suppress_action_claim(tmp_path: Path) -> None:
+    from artemis.tools.system_control import SystemOutcome, WindowInfo
+
+    class _FakeSys:
+        def list_windows(self) -> SystemOutcome:
+            return SystemOutcome(
+                "ok",
+                "1 pencere bulundu.",
+                windows=(WindowInfo(id=42, title="WhatsApp", process="WhatsApp", active=False),),
+            )
+
+        def control_window(
+            self, window_id: int, action: str, *, screen: int | None = None
+        ) -> SystemOutcome:
+            return SystemOutcome("ok", "Pencere işlemi tamamlandı.")
+
+    call = ToolCall(id="c1", name="window_list", arguments={})
+    loop, provider = _loop(
+        tmp_path,
+        [
+            Completion(tool_calls=[call]),
+            Completion(content="WhatsApp penceresi öne getirildi."),
+            Completion(content="Henüz öne getirmedim."),
+        ],
+    )
+    loop.context.services["system_control"] = _FakeSys()
+    result = await loop.run("whatsappı öne getir")
+    assert result.text == "Henüz öne getirmedim."
+    assert provider.requests[2][-1].content == ACTION_CLAIM_CHECK_MESSAGE
+
+
+async def test_window_control_backs_focus_claim(tmp_path: Path) -> None:
+    from artemis.tools.system_control import SystemOutcome
+
+    class _FakeSys:
+        def control_window(
+            self, window_id: int, action: str, *, screen: int | None = None
+        ) -> SystemOutcome:
+            return SystemOutcome("ok", "Pencere işlemi tamamlandı.")
+
+    call = ToolCall(id="c1", name="window_control", arguments={"window_id": 42, "action": "focus"})
+    loop, provider = _loop(
+        tmp_path,
+        [Completion(tool_calls=[call]), Completion(content="WhatsApp penceresi öne getirildi.")],
+    )
+    loop.context.services["system_control"] = _FakeSys()
+    result = await loop.run("whatsappı öne getir")
+    assert result.text == "WhatsApp penceresi öne getirildi." and len(provider.requests) == 2
+
+
+async def test_read_file_answer_is_not_flagged(tmp_path: Path) -> None:
+    (tmp_path / "not.txt").write_text("merhaba", encoding="utf-8")
+    call = ToolCall(id="c1", name="read_file", arguments={"path": "not.txt"})
+    loop, provider = _loop(
+        tmp_path, [Completion(tool_calls=[call]), Completion(content="Dosyayı okudum: merhaba")]
+    )
+    result = await loop.run("not.txt oku")
+    assert result.text == "Dosyayı okudum: merhaba" and len(provider.requests) == 2
 
 
 async def test_sent_tool_does_not_get_undone_note(tmp_path: Path) -> None:

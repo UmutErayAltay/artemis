@@ -195,6 +195,19 @@ def handle_state(window: DesktopWindow, event: State) -> None:
             window.overlay.set_busy(True)
         else:
             window._set_status(t("Hazır"), "ready")
+    elif event.state == "computer_session":
+        # Ekran tıklaması öncesi Artemis'in kendi penceresi önde kalıp hedefi örtmesin.
+        if event.message == "start":
+            if window.isVisible() and not window.isMinimized():
+                window._minimized_for_computer = True
+                window.showMinimized()
+            ack = getattr(window.bridge, "ack_computer_session", None)
+            if callable(ack):
+                ack()
+        elif event.message == "end" and getattr(window, "_minimized_for_computer", False):
+            window._minimized_for_computer = False
+            window.showNormal()
+            window.raise_()
     elif event.state.startswith("selection_"):
         window._show_selection(event.state.removeprefix("selection_"), event.message)
     elif event.state.startswith("dictation_"):

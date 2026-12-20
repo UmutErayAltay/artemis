@@ -307,6 +307,9 @@ class MemoryConfig(BaseModel):
     # Konuşma hafızasını (memory.sqlite3) Windows DPAPI ile diskte şifreler (ADR 0076);
     # mevcut kurulumları değiştirmemek için varsayılan kapalıdır.
     encrypt_at_rest: bool = False
+    # Açıkken sohbet ekranı ve memory.sqlite3 kayıt tutmaya devam eder ama modele önceki
+    # turlar gönderilmez; küçük yerel modellerde bağlam dolmasını ve karışmayı önler.
+    hide_history_from_model: bool = False
 
 
 class TelegramConfig(BaseModel):

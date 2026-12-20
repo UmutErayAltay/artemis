@@ -120,7 +120,7 @@ _KEYWORDS: dict[str, str] = {
     r"hava durum\w*|yağmur\w*|yağış\w*|maç(?:ı|lar\w*)?(?!\w)|haber\w*",
     # "açar mısın", "açabilir misin", "açın": istek kipleri; "açıkla"/"açık" eşleşmez.
     "apps_windows": r"(?:aç|açsana|kapat\w*|başlat\w*|open|close|launch|quit)(?!\w)|"
-    r"aç(?:ar|abil|ın|ıver|alım|ayım|mak|man|tır)\w*|pencere|"
+    r"aç(?:ar|abil|ın|ıver|alım|ayım|ıp|mak|man|tır)\w*|pencere|"
     r"uygulama|program|window|app(?:lication)?s?(?!\w)|küçült|büyüt|öne getir|minimi|maximi|"
     # Uygulama adını düzelten kullanıcı: app_alias_remember sunulmalı.
     r"kastet\w*|kasted\w*|kastım",
@@ -144,7 +144,7 @@ _KEYWORDS: dict[str, str] = {
     r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|"
     r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
-    r"görüntü",
+    r"görüntü|whatsapp|discord|sohbet(?:i(?:ni)?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)",
     # "VS Code" uygulama adıdır; kod ajanı grubunu açıp araç setini taşırıyordu.
     "code_agent": r"kod(?!\w)|kodu|kodla|(?<!vs )(?<!visual studio )code|codex|"
     r"proje|project|ajan|agent|commit|repo|"
@@ -281,8 +281,10 @@ def names_for_groups(groups: list[str], text: str) -> set[str] | None:
     names |= ALWAYS_TOOLS
     if not _wants_destructive(text):
         names -= DESTRUCTIVE_TOOLS
-    if "screen_computer" in groups and any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(text)):
-        names -= {"web_search", "web_fetch"}
+    if "screen_computer" in groups:
+        names |= {"window_list", "window_control"}
+        if any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(text)):
+            names -= {"web_search", "web_fetch"}
     return None if len(names) > MAX_NARROWED_TOOLS else names
 
 

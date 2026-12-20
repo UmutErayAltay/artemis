@@ -377,6 +377,25 @@ async def test_host_session_works_inside_event_loop(fake_hotkey: type[FakeHotkey
         assert not stop.is_set()
 
 
+def test_host_session_lifecycle_callbacks_run_and_cleanup(fake_hotkey: type[FakeHotkey]) -> None:
+    events: list[str] = []
+
+    def fail_end() -> None:
+        events.append("end")
+        raise RuntimeError("boom")
+
+    host = ComputerHost(
+        lambda *_: True,
+        lambda _: None,
+        on_session_start=lambda: events.append("start"),
+        on_session_end=fail_end,
+    )
+    with host.session():
+        assert events == ["start"]
+    assert events == ["start", "end"]
+    assert not host.active
+
+
 def test_settings_enabled_requires_known_model() -> None:
     with pytest.raises(ValidationError):
         Settings(computer_use=ComputerUseConfig(observation="screen", enabled=True))

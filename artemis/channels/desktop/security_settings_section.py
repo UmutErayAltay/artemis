@@ -74,6 +74,18 @@ def build_privacy_security_group(panel: SettingsPanel, parent_layout: QVBoxLayou
         )
     )
 
+    panel.memory_hide_history = QCheckBox(t("Modele sohbet geçmişini gösterme"))
+    panel.memory_hide_history.setAccessibleName(t("Modele sohbet geçmişini gösterme"))
+    privacy.addWidget(panel.memory_hide_history)
+    privacy.addWidget(
+        _hint_label(
+            t(
+                "Açıkken her komut modele geçmiş olmadan gider; yerel modellerde bağlam "
+                "dolmasını ve önceki turlardan karışmayı önler. Sohbet ekranı yine kayıtlı kalır."
+            )
+        )
+    )
+
 
 def refresh_close_without_confirmation(panel: SettingsPanel) -> None:
     """Onaysız kapatma listesini güncel `panel.applications` ile eşler."""

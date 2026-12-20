@@ -61,6 +61,7 @@ _ACTION_CLAIM = re.compile(
     r"oluştur(?:dum|uldu)|kur(?:dum|uldu)|ayarla(?:dım|ndı)|taşı(?:dım|ndı)|"
     r"çalıştır(?:dım|ıldı|ıyorum)|ettir(?:dim|ildi|iyorum)|duraklat(?:tım|ıldı|ıyorum)|"
     r"durdur(?:dum|uldu|uyorum)|"
+    r"öne getir(?:dim|ildi|iyorum)|küçült(?:tüm|üldü|üyorum)|büyüt(?:tüm|üldü|üyorum)|"
     # B1 fiilleri yalnız birinci tekil kipte; yalın "oluştu" ve edilgenler kasten yok (#112 F1).
     r"kopyala(?:dım|yorum)|güncelle(?:dim|yorum)|ekle(?:dim|yorum)|"
     r"kaldır(?:dım|ıyorum)|indir(?:dim|iyorum)|yükle(?:dim|yorum)|"

@@ -767,6 +767,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             stale = await self._stale_reason(
                 layout,
                 check_window=approved is not True or target_kind not in _POINTER_ACTIONS,
+                point=point if target_kind in _POINTER_ACTIONS else None,
             )
             if stale:
                 return stale

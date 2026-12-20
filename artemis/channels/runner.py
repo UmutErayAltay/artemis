@@ -51,7 +51,8 @@ class CommandRunner:
         image_png: bytes | None = None,
         tainted: bool = False,
     ) -> RunResult:
-        window = self.conversation.render()
+        hide = self.loop.context.settings.memory.hide_history_from_model
+        window = None if hide else self.conversation.render()
         kwargs: dict[str, Any] = {}
         if stream is not None:
             kwargs["stream"] = stream
@@ -125,9 +126,10 @@ class CommandRunner:
             context = self.loop.context
             context.cancelled.clear()
             self._active_task = asyncio.current_task()
+            hide = context.settings.memory.hide_history_from_model
             state = TurnState(
                 deadline=monotonic() + context.settings.max_seconds,
-                history_external=self.conversation.render().external,
+                history_external=False if hide else self.conversation.render().external,
             )
             context.audit.emit("turn_start", turn_id=state.turn_id, channel="typed_tool")
             context.control_request = True

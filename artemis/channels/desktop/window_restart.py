@@ -235,6 +235,12 @@ def apply_settings(window: DesktopWindow, device: int | str | None) -> None:
     if written and callable(reload_dictation):
         with contextlib.suppress(OSError, ValueError, ValidationError, yaml.YAMLError):
             reload_dictation(load_settings(window._config_path).dictation)
+    reload_memory = getattr(
+        getattr(window, "bridge", None), "reload_memory_settings", None
+    )
+    if written and callable(reload_memory):
+        with contextlib.suppress(OSError, ValueError, ValidationError, yaml.YAMLError):
+            reload_memory(load_settings(window._config_path).memory)
     reload_hotkeys = getattr(window, "_reload_hotkeys", None)
     if written and not window._demo and callable(reload_hotkeys):
         reload_hotkeys()

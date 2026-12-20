@@ -231,7 +231,13 @@ class InputGuardMixin(SessionCore):
                 return None, self._result("invalid", str(error))
         return None, None
 
-    async def _stale_reason(self, layout: _Layout | None, *, check_window: bool) -> str | None:
+    async def _stale_reason(
+        self,
+        layout: _Layout | None,
+        *,
+        check_window: bool,
+        point: tuple[int, int] | None = None,
+    ) -> str | None:
         """Görüntü alındıktan beri ekran düzeni/ön plan değiştiyse engel nedeni döner.
 
         Model saniyelerce düşünür; bu sürede monitör çıkarılmış/taşınmış, DPI değişmiş, bir
@@ -260,6 +266,27 @@ class InputGuardMixin(SessionCore):
         if monitors != layout.monitors:
             return _Stale("Ekran düzeni değişti")
         if check_window and window != layout.window:
+            # Yalnız işaretçi eyleminde, odağı Artemis'in kendi kaplama/durum penceresi
+            # aldıysa ve hedef pencere yerinden oynamadan tıklama noktasında duruyorsa
+            # gereksiz stale engeli verme. Üçüncü parti pencereler ve klavye eylemleri
+            # yine sıkı denetlenir.
+            if window is not None and window[0] != layout.window[0] and point is not None:
+                try:
+                    _, fg_pid = await asyncio.to_thread(self._backend.foreground_process)
+                    target_rect = await asyncio.to_thread(
+                        self._backend.window_rect, layout.window[0]
+                    )
+                    target_at_point = await asyncio.to_thread(
+                        self._backend.window_at, point[0], point[1]
+                    )
+                except (OSError, RuntimeError):
+                    fg_pid, target_rect, target_at_point = -1, None, None
+                if (
+                    fg_pid == self._own_pid
+                    and target_rect == layout.window[1]
+                    and target_at_point == layout.window[0]
+                ):
+                    return None
             return _Stale("Ön plandaki pencere değişti veya taşındı")
         if not check_window and current_rect != layout.window[1]:
             return _Stale("Hedef pencere onay sırasında taşındı veya boyutu değişti")

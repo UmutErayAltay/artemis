@@ -664,3 +664,25 @@ def test_shorten_history_outputs_keeps_frame_and_shortens_body() -> None:
     body = short.content[len(HISTORY_PREFIX) : -len(HISTORY_SUFFIX)]
     assert len(body) == SHORT_OUTPUT_CHARS and short.tool_call_id == "c1"
     assert kept_user == user  # araç dışı mesaj değişmez
+
+
+async def test_hide_history_from_model_sends_empty_context_but_records_turns(
+    tmp_path: Path,
+) -> None:
+    provider = ScriptedProvider([say("İlk yanıt."), say("İkinci yanıt."), say("Üçüncü yanıt.")])
+    h = build(tmp_path, provider, answer=False, context_turns=4)
+    settings = h.runner.loop.context.settings
+    hidden_mem = settings.memory.model_copy(update={"hide_history_from_model": True})
+    h.runner.loop.context.settings = settings.model_copy(update={"memory": hidden_mem})
+
+    await h.runner.run("birinci mesaj")
+    await h.runner.run("ikinci mesaj")
+    starts = h.events_named("turn_start")
+    assert starts[0]["context_turns"] == 0
+    assert starts[1]["context_turns"] == 0
+    assert len(h.runner.conversation.render().messages) == 4  # sohbet kaydı korunur
+
+    shown_mem = hidden_mem.model_copy(update={"hide_history_from_model": False})
+    h.runner.loop.context.settings = settings.model_copy(update={"memory": shown_mem})
+    await h.runner.run("üçüncü mesaj")
+    assert h.events_named("turn_start")[2]["context_turns"] == 2

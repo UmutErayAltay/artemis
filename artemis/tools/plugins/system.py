@@ -135,6 +135,34 @@ class WindowControl(BaseTool):
         data: dict[str, object] = {"window_id": args.window_id, "action": args.action}
         if args.screen is not None:
             data["screen"] = args.screen
+        if outcome.status == "error" and "bulunamadı" in outcome.message.casefold():
+            # Küçük model bazen window_list çağırmadan ID tahmin eder (ör. 1); açık listeyi
+            # hemen iliştir ki ek bir tur harcamadan doğru ID ile tekrar çağırabilsin.
+            try:
+                listed = await run_blocking(_service(context).list_windows)
+            except (AttributeError, OSError, RuntimeError, ValueError):
+                listed = None
+            if listed is not None and listed.status == "ok" and listed.windows:
+                windows = [
+                    {
+                        "id": item.id,
+                        "title": item.title,
+                        "process": item.process,
+                        "active": item.active,
+                    }
+                    for item in listed.windows
+                ]
+                return ToolResult(
+                    success=False,
+                    status="error",
+                    message=(
+                        f"{outcome.message} Açık pencereler data.windows içindedir; "
+                        "doğru window_id ile tekrar çağır."
+                    ),
+                    data={**data, "windows": windows, "truncated": listed.truncated},
+                    external=True,
+                    content_kind="screen",
+                )
         return _result(outcome, data)
 
 

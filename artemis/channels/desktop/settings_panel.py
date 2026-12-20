@@ -341,6 +341,7 @@ class SettingsPanel(QWidget):
     allow_cloud_file_content: QCheckBox
     allow_cloud_clipboard: QCheckBox
     memory_encrypt_at_rest: QCheckBox
+    memory_hide_history: QCheckBox
     advanced_box: QWidget
     update_section: UpdateSection
     about_section: QWidget

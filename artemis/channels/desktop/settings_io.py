@@ -310,6 +310,7 @@ PANEL_BINDINGS: tuple[PanelBinding, ...] = (
     _checkbox(("allow_cloud_file_content",), "allow_cloud_file_content"),
     _checkbox(("allow_cloud_clipboard",), "allow_cloud_clipboard"),
     _checkbox(("memory", "encrypt_at_rest"), "memory_encrypt_at_rest"),
+    _checkbox(("memory", "hide_history_from_model"), "memory_hide_history"),
     PanelBinding(
         ("computer_use", "mode"),
         "computer_auto",

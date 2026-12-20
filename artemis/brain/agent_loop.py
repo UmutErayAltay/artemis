@@ -543,6 +543,9 @@ class _Turn:
     # Komutu gönderilmiş ama etkisi doğrulanamamış çağrılar (status="sent", kural 5): başarı
     # sayılmaz, ama "bu turda hiçbir işlem çalıştırılmadı" notu da yalan olur.
     sent_tools: list[str] = field(default_factory=list)
+    # Salt okunur olmayan ve gerçekten çalışan (veya gönderilen) araçlar: eylem iddiasını
+    # yalnız bunlar destekler; window_list/list_files gibi okumalar "öne getirildi"yi kapatmaz.
+    action_tools: list[str] = field(default_factory=list)
     incomplete_file_op: bool = False
     action_claim_checked: bool = False
     light: LightState | None = None
@@ -1114,9 +1117,7 @@ class AgentLoop:
             answer = (
                 completion.content if completion.content.strip() else "Model boş yanıt döndürdü."
             )
-            if unbacked_action_claim(
-                answer, turn.succeeded_tools + turn.sent_tools, turn.text
-            ):
+            if unbacked_action_claim(answer, turn.action_tools, turn.text):
                 if not turn.action_claim_checked and not streamed and has_steps_left:
                     # Bir kez düzeltme şansı: ya aracı çağırır ya da yapılmadığını söyler.
                     turn.action_claim_checked = True
@@ -1250,6 +1251,19 @@ class AgentLoop:
                 turn.incomplete_file_op = False
         elif result.status != "denied" and call.name in FILE_MUTATING_TOOLS:
             turn.incomplete_file_op = True
+        blocked_zero_computer = (
+            call.name == "computer_use"
+            and result.status == "sent"
+            and result.data.get("reason") == "blocked"
+            and result.data.get("steps") == 0
+        )
+        if (
+            (result.success or result.status == "sent")
+            and not blocked_zero_computer
+            and tool is not None
+            and tool.risk is not Risk.READ_ONLY
+        ):
+            turn.action_tools.append(call.name)
         if call.name in MEMORY_WRITE_TOOLS and result.success:
             turn.memory_saved = True
         private = self._result_private(result)

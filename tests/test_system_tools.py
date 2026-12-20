@@ -271,3 +271,36 @@ def test_power_description_forbids_double_confirmation_in_text() -> None:
     assert tool is not None
     assert "metinle tekrar onay sorma" in tool.description
     assert "aracı doğrudan çağır" in tool.description
+
+
+async def test_window_control_not_found_returns_window_list(tmp_path: Path) -> None:
+    service = FakeService(SystemOutcome("error", "Pencere bulunamadı."))
+    gate, context = env(tmp_path, service)
+    result = await gate.dispatch(
+        call("window_control", window_id=1, action="focus"), context, TurnState(), never
+    )
+    assert result.success is False
+    assert result.status == "error"
+    assert result.external is True
+    assert result.content_kind == "screen"
+    assert "data.windows" in result.message
+    windows = result.data["windows"]
+    assert [w["id"] for w in windows] == [11, 22]
+    assert service.calls == [("window", 1, "focus"), ("list",)]
+
+
+async def test_window_control_not_found_without_list_windows_degrades(tmp_path: Path) -> None:
+    class NoListService:
+        def control_window(
+            self, window_id: int, action: str, screen: int | None = None
+        ) -> SystemOutcome:
+            return SystemOutcome("error", "Pencere bulunamadı.")
+
+    gate, context = env(tmp_path, NoListService())  # type: ignore[arg-type]
+    result = await gate.dispatch(
+        call("window_control", window_id=1, action="focus"), context, TurnState(), never
+    )
+    assert result.success is False
+    assert result.status == "error"
+    assert result.message == "Pencere bulunamadı."
+    assert "windows" not in result.data

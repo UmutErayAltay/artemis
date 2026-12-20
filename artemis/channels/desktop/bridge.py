@@ -92,7 +92,7 @@ from artemis.channels.voice.factory import (
     build_dictation_recognizer as build_dictation_recognizer,
 )
 from artemis.channels.voice.metrics import EventCollector, collector_report, write_report
-from artemis.config.settings import DictationConfig
+from artemis.config.settings import DictationConfig, MemoryConfig
 from artemis.i18n import t
 from artemis.proactive.delivery import Deliverer
 from artemis.proactive.scheduler import ProactiveScheduler
@@ -255,6 +255,7 @@ class DesktopBridge:
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._ready = threading.Event()
         self._stopped = threading.Event()
+        self._computer_minimize_event = threading.Event()
         self._thread = threading.Thread(
             target=self._thread_main, name="artemis-desktop", daemon=True
         )
@@ -352,6 +353,41 @@ class DesktopBridge:
         except RuntimeError:
             return False
         return True
+
+    def ack_computer_session(self) -> None:
+        """GUI ana pencereyi simge durumuna küçültünce işçi beklemeyi bitirir."""
+        self._computer_minimize_event.set()
+
+    def _on_computer_session_start(self) -> None:
+        self._computer_minimize_event.clear()
+        self._events.put(State("computer_session", "start"))
+        self._computer_minimize_event.wait(0.35)
+
+    def _on_computer_session_end(self) -> None:
+        self._events.put(State("computer_session", "end"))
+
+    def reload_memory_settings(self, memory: MemoryConfig) -> bool:
+        """Ayarlar kaydedilince modele geçmiş gizleme tercihini canlıya alır.
+
+        `encrypt_at_rest` yeniden başlatma ister; yalnız `hide_history_from_model` güncellenir.
+        """
+        loop = self._loop
+        if loop is None or not self._ready.is_set() or self._shutdown:
+            return False
+        try:
+            loop.call_soon_threadsafe(self._reload_memory_settings_on_worker, memory)
+        except RuntimeError:
+            return False
+        return True
+
+    def _reload_memory_settings_on_worker(self, memory: MemoryConfig) -> None:
+        runtime = self._runtime
+        if runtime is None or self._shutdown:
+            return
+        updated = runtime.context.settings.memory.model_copy(
+            update={"hide_history_from_model": memory.hide_history_from_model}
+        )
+        runtime.context.settings = runtime.context.settings.model_copy(update={"memory": updated})
 
     def reload_dictation_settings(self, dictation: DictationConfig) -> bool:
         """Ayarlar kaydedilince dikte ayarlarını sekme açıkken de canlıya alır."""
@@ -676,6 +712,8 @@ class DesktopBridge:
                 self._approve,
                 lambda text: self._events.put(State("computer", text)),
                 on_escape=self.cancel_active,
+                on_session_start=self._on_computer_session_start,
+                on_session_end=self._on_computer_session_end,
             )
         except Exception as error:  # noqa: BLE001 - İşçi sınırında traceback/sır sızdırmadan arızayı GUI'ye taşır.
             self._events.put(
