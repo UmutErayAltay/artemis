@@ -8,18 +8,22 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import bench.run as bench_run
 from artemis.config.settings import EndpointConfig, ModelConfig
-from bench.run import load_scenarios, run_scenario
+from bench.run import Scenario, load_scenarios, run_scenario
 
 
 def _keep_state(state: list[object]) -> None:
     """Kalan senaryoda masaüstünün son halini rapora koyar."""
     original = bench_run.evaluate
 
-    def evaluate(scenario, desktop, *args, **kwargs):
+    def evaluate(
+        scenario: Scenario, desktop: Path, *args: Any, **kwargs: Any
+    ) -> tuple[list[str], list[str], int]:
         state[:] = bench_run.snapshot(desktop)
         return original(scenario, desktop, *args, **kwargs)
 
@@ -33,8 +37,13 @@ async def main() -> None:
     parser.add_argument("--baglam", type=int, default=10240)
     parser.add_argument("--rapor", type=Path, default=Path("adim_rapor.json"))
     args = parser.parse_args()
-    model = ModelConfig(provider="ollama", model=args.model, context_window=args.baglam,
-                        input_per_million=0, output_per_million=0)
+    model = ModelConfig(
+        provider="ollama",
+        model=args.model,
+        context_window=args.baglam,
+        input_per_million=Decimal("0"),
+        output_per_million=Decimal("0"),
+    )
     endpoints = {"ollama": EndpointConfig(base_url="http://127.0.0.1:11434")}
     rows = []
     state: list[object] = []
