@@ -3,10 +3,14 @@
 Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır.
 
-## Yayımlanmamış (Unreleased)
+## 0.2.18 (2026-12-20)
 
-- Yerel model: hafif kip modeli `artemis-4b`, `ft38` sürümüne güncellendi (5 koşuda gerçek kullanım %97.6, kirli geçmiş %91.8, heldout2 %89.5; önceki sürüm %87.6 / %80.0 / %87.1); mevcut kurulumlara güncelleme sunulur.
-- Yapı: CI ve Windows yayın iş akışı geçişli bağımlılıkları `packaging/constraints.txt` kilidiyle kurar (ctranslate2/PyAV gibi paketler sürümler arasında kendiliğinden değişmez); yayın, testler/bench/ruff/mypy geçmeden derlenmez. Kilit değişimi bu günlüğe yazılır.
+- Yerel model: hafif kip modeli `artemis-4b`, `ft38` sürümüne güncellendi. Beş tekrarlı ölçümde gerçek kullanım komutlarında %97,6 (önceki %87,6), araya alakasız sohbet girmiş geçmişte %91,8 (%80,0), hiç görmediği senaryolarda %89,5 (%87,1). Eski modeli kurulu olanlara Ayarlar'da güncelleme sunulur; indirme yalnız onayla başlar. Bilinen zayıflık: çok belirsiz bir istekte bazen sormadan iş yapabilir.
+- Hafif kip: "aç" sonucu "gönderildi" döndüğünde model artık bunu başarısızlık sanıp tekrar denemiyor; takip istekleri ("bir de şunu yap") önceki isteğin araçlarını devralıyor; bileşik isteklerde ilk adımdan sonra durma yakalanıyor; önceki cevap metni yerine kısa bir olgu satırı veriliyor (aynı cevabı kopyalama azaldı); yerel modele tekrar cezası.
+- Güvenlik: var olan klasörü yeniden oluşturma artık hata vermiyor; klasör silme reddedilince içindekiler tek tek silinemez; model kendi öğrettiği takma adla yanlış duyma korumasını aşamaz; ayar yenileme otomatik kip onayını sessizce kapatmaz (Karne 13/14 düzeltmeleri).
+- Bilgisayar kullanımı: Esc'ye iki kez basmak işi durdurur; videoda belirli bir zamana atlama ("2:30'a sar"); adım süresi ölçümü ve bileşik istekte doğru araç seçimi.
+- Site ve README: son kullanıcı bölümleri ve güncel bilgiler.
+- Yapı: CI ve Windows yayın iş akışı geçişli bağımlılıkları `packaging/constraints.txt` kilidiyle kurar; yayın, testler/bench/ruff/mypy geçmeden derlenmez. Bağımlılıklar güncellendi (PySide6 6.12.1, pyarrow 26, playwright 1.66, GitHub Actions sürümleri).
 - Gizlilik metni: açılışta güncelleme denetiminin varsayılan açık olduğu belirtildi.
 
 ## 0.2.17 (2026-12-14)
