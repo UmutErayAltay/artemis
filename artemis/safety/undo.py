@@ -11,7 +11,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 
 from artemis.safety.audit import redact
 
@@ -253,6 +253,6 @@ def _record(row: tuple[object, ...]) -> UndoRecord:
         relative_path=str(row[3]),
         size=row[4],
         created_at=str(row[5]),
-        status=cast(UndoStatus, status),
+        status=status,
         workspace_key=str(row[7]),
     )

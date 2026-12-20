@@ -580,7 +580,7 @@ class TelegramChannel:
     async def handle_update(self, update: Mapping[str, Any]) -> None:
         if update.get("update_id") in self._stop_seen:
             # Tur sürerken zaten işlenen /dur; ikinci kez "oturum yok" denmesin.
-            self._stop_seen.discard(update.get("update_id"))  # type: ignore[arg-type]
+            self._stop_seen.discard(update.get("update_id"))
             return
         callback = update.get("callback_query")
         if isinstance(callback, Mapping):

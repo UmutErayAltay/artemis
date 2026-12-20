@@ -443,7 +443,7 @@ class MCPSection(QWidget):
         if isinstance(sender, MCPHealthTestThread) and sender in self._retiring_threads:
             self._retiring_threads.remove(sender)
             sender.deleteLater()
-        elif sender is self._test_thread:
+        elif sender is not None and sender is self._test_thread:
             self._test_thread = None
             sender.deleteLater()
             self._sync_buttons()
