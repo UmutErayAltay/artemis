@@ -8,11 +8,13 @@ argüman doğrulaması, risk sınıfı ve dürüst sonuç eşlemesini yapar. Ser
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult, run_blocking
+from artemis.tools.media_time import format_position, parse_time_range
 from artemis.tools.registry import register_tool
 from artemis.tools.system_control import SystemControl, SystemOutcome
 
@@ -245,7 +247,7 @@ _VIDEO_WORDS = re.compile(r"video|youtube|dizi|film|yay[ıi]n|movie|episode", re
 
 
 MediaAction = Literal[
-    "play_pause", "play", "pause", "next", "previous", "stop", "spotify_search"
+    "play_pause", "play", "pause", "next", "previous", "stop", "spotify_search", "seek"
 ]
 
 # Eylem de aynı nedenle kullanıcının cümlesinden onay ÖNCESİ argümana dönüştürülür: model
@@ -277,6 +279,29 @@ class MediaArguments(BaseModel):
     action: MediaAction
     query: str | None = Field(default=None, max_length=200)
     target: Literal["auto", "music", "video"] = "auto"
+    position: str | None = Field(
+        default=None,
+        max_length=80,
+        description=(
+            "Yalnız seek: kullanıcının zaman ifadesi, hesap yapmadan olduğu gibi "
+            "(\"3.30\", \"3. dakika\", \"1 saat 2 dakika\", \"3.30'dan 5.10'a\")."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _position_matches_action(self) -> MediaArguments:
+        if self.action != "seek":
+            if self.position is not None:
+                raise ValueError("position yalnız seek işleminde kullanılabilir")
+            return self
+        parsed = parse_time_range(self.position or "")
+        if parsed is None:
+            raise ValueError(
+                "seek için position anlaşılır bir an olmalı (ör. 3:30); göreli sarma desteklenmez"
+            )
+        # Onay penceresi ve denetim kodun anladığı biçimi gösterir.
+        self.position = "-".join(format_position(p) for p in parsed if p is not None)
+        return self
 
     @model_validator(mode="after")
     def _query_matches_action(self) -> MediaArguments:
@@ -301,7 +326,8 @@ class MediaControl(BaseTool):
         "çalan kaynak; birden çok çalıyorsa hangisi olduğunu sor). spotify_search, verilen "
         "query ile Spotify'da arama açar; parçanın çalacağını garanti etmez. Kullanıcı bir "
         "sanatçı/şarkı adı verip çalmasını isterse (\"spotify'dan tarkan çal\") "
-        "spotify_search kullan, play_pause değil."
+        "spotify_search kullan, play_pause değil. Videoyu/şarkıyı belli bir ana sarmak için "
+        "(\"3. dakikaya sar\") computer_use DEĞİL, seek ve position kullan."
     )
     args_model = MediaArguments
     risk = Risk.SIDE_EFFECT
@@ -311,13 +337,15 @@ class MediaControl(BaseTool):
     def normalize_arguments(self, arguments: BaseModel, context: ToolContext) -> BaseModel:
         args = cast(MediaArguments, arguments)
         if (
-            args.action == "spotify_search"
+            args.action in ("spotify_search", "seek")
             or context.in_routine
             or context.control_request
             or not context.user_text
         ):
             return args
-        target = args.target if args.target != "auto" else _media_target_from(context.user_text)
+        # Hedefi modelin tahmini değil kullanıcının sözü belirler: "duraklat" deyip iki kaynak
+        # çalarken model music seçerse yanlış kaynak durur; auto ise servis hangisi diye sorar.
+        target = _media_target_from(context.user_text)
         action = _media_action_from(context.user_text, args.action)
         if action == args.action and target == args.target:
             return args
@@ -330,5 +358,20 @@ class MediaControl(BaseTool):
             query = args.query or ""
             outcome = await run_blocking(service.spotify_search, query)
             return _result(outcome, {"action": args.action, "query": query})
+        if args.action == "seek":
+            parsed = parse_time_range(args.position or "")
+            assert parsed is not None  # doğrulayıcı garanti eder
+            start, end = parsed
+            outcome = await run_blocking(service.media_session, "seek", args.target, start)
+            if end is not None:
+                note = (
+                    f" Bitiş anında ({format_position(end)}) otomatik duraklatma "
+                    "desteklenmiyor; kullanıcıya söyle."
+                )
+                outcome = replace(outcome, message=outcome.message + note)
+            return _result(
+                outcome,
+                {"action": args.action, "target": args.target, "position": args.position},
+            )
         outcome = await run_blocking(service.media_session, args.action, args.target)
         return _result(outcome, {"action": args.action, "target": args.target})

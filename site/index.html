@@ -11,6 +11,8 @@
   <meta property="og:url" content="https://umuterayaltay.github.io/artemis/">
   <meta property="og:image" content="https://umuterayaltay.github.io/artemis/assets/panel.png">
   <meta property="og:image:alt" content="Artemis desktop panel showing a demo conversation and completed tool steps">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="tr_TR">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111518'/%3E%3Cline x1='16' y1='5' x2='16' y2='9' stroke='%235fd0c5' stroke-width='1.8' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='4.5' r='1.8' fill='%235fd0c5'/%3E%3Ccircle cx='16' cy='18' r='9' fill='none' stroke='%235fd0c5' stroke-width='1.8'/%3E%3Ccircle cx='12.8' cy='16.8' r='1.5' fill='%235fd0c5'/%3E%3Ccircle cx='19.2' cy='16.8' r='1.5' fill='%235fd0c5'/%3E%3Cpath d='M12.5 21.2 Q16 23.2 19.5 21.2' fill='none' stroke='%235fd0c5' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
@@ -40,7 +42,7 @@
     </a>
 
     <div class="chrome-controls">
-      <button type="button" class="chrome-btn chrome-esc" id="motion-toggle" aria-pressed="false" data-i18n-aria="esc_aria" aria-label="Stop or resume page motion with Escape">
+      <button type="button" class="chrome-btn chrome-esc" id="motion-toggle" aria-pressed="false" data-i18n-aria="esc_aria" aria-label="Stop or resume page motion">
         <kbd>Esc</kbd>
         <span data-i18n="esc_label">Stop</span>
       </button>
@@ -142,10 +144,10 @@
         <div class="uia-card" aria-labelledby="uia-label">
           <p id="uia-label" class="uia-label" data-i18n="s2_illus">Illustration (example UIA controls, not a live capture)</p>
           <ul class="uia-list">
-            <li class="uia-item" data-uia-step="0"><span class="uia-kind">Window</span> <span class="uia-name">"Quarterly Notes"</span></li>
-            <li class="uia-item" data-uia-step="1"><span class="uia-kind">Edit</span> <span class="uia-name">"Document body"</span></li>
-            <li class="uia-item is-current" data-uia-step="2"><span class="uia-kind">Button</span> <span class="uia-name">"Save"</span></li>
-            <li class="uia-item" data-uia-step="3"><span class="uia-kind">Button</span> <span class="uia-name">"Close"</span></li>
+            <li class="uia-item" data-uia-step="0"><span class="uia-kind">Window</span> <span class="uia-name" data-i18n="s2_uia_0">"Quarterly Notes"</span></li>
+            <li class="uia-item" data-uia-step="1"><span class="uia-kind">Edit</span> <span class="uia-name" data-i18n="s2_uia_1">"Document body"</span></li>
+            <li class="uia-item is-current" data-uia-step="2"><span class="uia-kind">Button</span> <span class="uia-name" data-i18n="s2_uia_2">"Save"</span></li>
+            <li class="uia-item" data-uia-step="3"><span class="uia-kind">Button</span> <span class="uia-name" data-i18n="s2_uia_3">"Close"</span></li>
           </ul>
         </div>
       </div>
@@ -164,7 +166,7 @@
                 <line x1="5" y1="8.5" x2="11" y2="8.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
                 <line x1="5" y1="11.5" x2="8.5" y2="11.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
               </svg>
-              <span class="mock-title">Quarterly Notes</span>
+              <span class="mock-title" data-i18n="s2_win_title">Quarterly Notes</span>
               <span class="mock-saved is-visible" id="mock-saved" data-i18n="s2_saved">Saved</span>
             </div>
             <div class="mock-caption-btns">
@@ -175,10 +177,10 @@
           </div>
 
           <div class="mock-menubar" aria-hidden="true">
-            <span>File</span>
-            <span>Edit</span>
-            <span>Format</span>
-            <span>View</span>
+            <span data-i18n="s2_menu_file">File</span>
+            <span data-i18n="s2_menu_edit">Edit</span>
+            <span data-i18n="s2_menu_format">Format</span>
+            <span data-i18n="s2_menu_view">View</span>
           </div>
 
           <div class="mock-body" aria-hidden="true">
@@ -189,8 +191,8 @@
           </div>
 
           <div class="mock-footer" aria-hidden="true">
-            <span class="mock-btn mock-btn--save" id="mock-btn-save">Save</span>
-            <span class="mock-btn mock-btn--close" id="mock-btn-close">Close</span>
+            <span class="mock-btn mock-btn--save" id="mock-btn-save" data-i18n="s2_btn_save">Save</span>
+            <span class="mock-btn mock-btn--close" id="mock-btn-close" data-i18n="s2_btn_close">Close</span>
           </div>
 
           <div class="uia-focus-box" id="uia-focus-box" aria-hidden="true"></div>
@@ -241,8 +243,8 @@
             <p class="dlg-arg"><code>path: C:\Users\demo\Documents\report.zip</code></p>
             <p class="dlg-danger" data-i18n="dlg_danger">Requested after reading external content. Default: No.</p>
             <div class="dlg-actions">
-              <button type="button" class="btn btn--default-no" id="btn-deny" data-i18n="dlg_deny">Deny</button>
-              <button type="button" class="btn btn--danger-opt" id="btn-approve" data-i18n="dlg_approve">Approve</button>
+              <button type="button" class="btn btn--default-no" id="btn-deny" data-i18n="dlg_deny">No</button>
+              <button type="button" class="btn btn--danger-opt" id="btn-approve" data-i18n="dlg_approve">Yes, approve</button>
             </div>
             <p class="dlg-status" id="dlg-status" role="status" aria-live="polite" data-i18n="dlg_pending">Default answer is No.</p>
           </div>
@@ -258,11 +260,11 @@
       </figure>
 
       <figure class="pane pane--auto-warn" data-pane="auto-warning">
-        <img src="assets/auto-warning.png" width="480" height="280" decoding="async" alt="Artemis warning dialog stating Esc stops execution at any time and Terminal, Artemis, and password managers stay blocked" data-i18n-alt="alt_auto">
+        <img src="assets/auto-warning.png" decoding="async" alt="Artemis warning dialog stating Esc stops execution at any time and Terminal, Artemis, and password managers stay blocked" data-i18n-alt="alt_auto">
       </figure>
 
       <figure class="pane pane--approval" data-pane="approval">
-        <img src="assets/approval.png" width="540" height="360" decoding="async" alt="Real Artemis Qt approval dialog showing validated arguments, an external content warning, and default-focused No button" data-i18n-alt="alt_approval">
+        <img src="assets/approval.png" decoding="async" alt="Real Artemis Qt approval dialog showing validated arguments, an external content warning, and default-focused No button" data-i18n-alt="alt_approval">
       </figure>
     </section>
 
@@ -305,7 +307,7 @@
 
         <dl class="proof-stats">
           <div class="stat-item">
-            <dt class="stat-label" data-i18n="stat_bench_l">Fake benchmark scenarios</dt>
+            <dt class="stat-label" data-i18n="stat_bench_l">Simulated scenarios</dt>
             <dd class="stat-val" id="stat-bench" data-count-to="60" data-count-suffix="/60">60/60</dd>
           </div>
           <div class="stat-item">
@@ -351,7 +353,7 @@
         <p class="close-promise" data-i18n="s6_promise">The default answer is No.</p>
 
         <div class="close-verify">
-          <p class="honest-note close-verify-note" data-i18n="s6_verify">Windows 11 installer is unsigned and needs no admin rights. Match this SHA-256 output against SHA256SUMS.txt, or run Python 3.12 from source:</p>
+          <p class="honest-note close-verify-note" data-i18n="s6_verify">Windows 11 installer is unsigned and needs no admin rights (or run Python 3.12 from source). Match this SHA-256 output against SHA256SUMS.txt:</p>
           <div class="verify-box">
             <pre class="verify-pre"><code id="verify-cmd">Get-FileHash .\Artemis-Setup.exe -Algorithm SHA256</code></pre>
             <button type="button" class="copy-btn" id="copy-hash-btn" data-i18n="copy_cmd" data-i18n-aria="copy_aria" aria-label="Copy PowerShell SHA-256 verification command">Copy</button>

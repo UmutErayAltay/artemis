@@ -9,6 +9,7 @@ host'unu kurar (ADR 0053); ekran kilidi (`SCREEN_LOCK`) iki host arasında ortak
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -23,6 +24,9 @@ SessionHandles = tuple[
 ]
 
 _ESC_UNAVAILABLE = "Esc kısayolu kullanılamıyor; durdurmak için İptal düğmesini kullanın"
+_ESC_AGAIN = "Durdurmak için Esc'e bir kez daha basın"
+# Esc'e art arda iki basış arası en çok bu kadar: tek (örn. modelin kendi) Esc'i oturumu bitirmesin.
+ESC_DOUBLE_WINDOW = 1.5
 
 
 class ComputerHost:
@@ -31,11 +35,15 @@ class ComputerHost:
         approve: Callable[[str, dict[str, Any]], bool],
         emit_status: Callable[[str], None],
         on_escape: Callable[[], object] | None = None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._approve = approve
         self._emit_status = emit_status
         self._on_escape = on_escape
         self._stop: threading.Event | None = None
+        self._clock = clock
+        self._last_escape: float | None = None
 
     @property
     def active(self) -> bool:
@@ -56,7 +64,16 @@ class ComputerHost:
         return True
 
     def _escape(self) -> None:
-        self.stop_active()
+        """Esc kısayolu: ilk basış uyarır, ESC_DOUBLE_WINDOW içindeki ikincisi durdurur."""
+        if self._stop is None:
+            return
+        now = self._clock()
+        last, self._last_escape = self._last_escape, now
+        if last is not None and now - last <= ESC_DOUBLE_WINDOW:
+            self._last_escape = None
+            self.stop_active()
+            return
+        self._emit_status(t(_ESC_AGAIN))
 
     @contextmanager
     def session(self) -> Iterator[SessionHandles]:
@@ -65,6 +82,7 @@ class ComputerHost:
             raise ScreenBusyError(t("Zaten bir bilgisayar kullanımı oturumu sürüyor."))
         stop = threading.Event()
         self._stop = stop
+        self._last_escape = None
         hotkey = GlobalHotkey("escape", self._escape)
         try:
             # Kayıt başarısızsa oturum yine çalışır ama kullanıcı bunu bilmelidir.

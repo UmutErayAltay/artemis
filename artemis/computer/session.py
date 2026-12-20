@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from time import monotonic
 from typing import TYPE_CHECKING, Any
@@ -108,6 +109,8 @@ if TYPE_CHECKING:
 
 _render_elements = render_elements
 
+_STAT_KEYS = ("observe_ms", "model_ms", "act_ms", "settle_ms", "prompt_tokens", "output_tokens")
+
 
 class ComputerSession(VerifyMixin, InputGuardMixin):
     def __init__(
@@ -152,6 +155,10 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._clock = clock
         self._sleep = sleep
         self._steps = 0
+        self._step_stats = Counter()
+        self._totals = Counter()
+        # Uygulanan adımın denetim kaydı: oturma süresi belli olunca yazılır.
+        self._pending_step: dict[str, Any] | None = None
         # Son taze kare (yalnız RAM); sahibi karar verir, burada diske/denetime yazılmaz.
         self._on_frame = on_frame
         self._layout: _Layout | None = None
@@ -202,7 +209,20 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         return result
 
     def _end(self, turn_id: str, reason: str) -> None:
-        self._audit.emit("computer_session_end", turn_id=turn_id, reason=reason, steps=self._steps)
+        self._audit.emit(
+            "computer_session_end",
+            turn_id=turn_id,
+            reason=reason,
+            steps=self._steps,
+            **{key: self._totals[key] for key in _STAT_KEYS},
+        )
+
+    def _emit_step(self) -> None:
+        """Bekleyen adım kaydını süre/token sayaçlarıyla bir kez yazar."""
+        record, self._pending_step = self._pending_step, None
+        if record is not None:
+            stats = {key: self._step_stats[key] for key in _STAT_KEYS}
+            self._audit.emit("computer_step", **record, **stats)
 
     def _system_prompt_for(self, observation: str, step_images: bool) -> str:
         if observation == "both" or (observation == "hybrid" and step_images):
@@ -258,6 +278,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             if limit - self._clock() <= 0:
                 return self._result("timeout", "Oturum süresi doldu.")
 
+            self._step_stats = Counter()
+            started = self._clock()
             view = await self._observe_step(limit)
             if isinstance(view, SessionResult):
                 return view
@@ -266,6 +288,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             messages, curr_snapshot = await self._build_step_messages(
                 goal, view, prev_snapshot, last_applied_action
             )
+            self._count_ms("observe_ms", started)
             action = await self._next_action(messages, limit)
             if isinstance(action, SessionResult):
                 return action
@@ -294,9 +317,11 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             )
             repeat = signature is not None and self._memory.is_repeat(signature)
             # Tekrar, mevcut engel sayacından geçer; hiçbir güvenlik denetimi atlanmaz/gevşetilmez.
+            started = self._clock()
             outcome = self._repeat_hint(action) if repeat else await self._act(
                 action, turn_id, view.screens, layout, limit
             )
+            self._count_ms("act_ms", started)
             if isinstance(outcome, SessionResult):
                 return outcome
             if outcome is not None:
@@ -307,9 +332,12 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
 
             prev_snapshot = curr_snapshot
             last_applied_action = action
-            ended = await self._on_applied(
-                action, goal, turn_id, limit, view, self._fg_title
-            )
+            try:
+                ended = await self._on_applied(
+                    action, goal, turn_id, limit, view, self._fg_title
+                )
+            finally:
+                self._emit_step()  # iptal/hata olsa da uygulanan girdi denetimde kalır
             if ended is not None:
                 return ended
 
@@ -520,6 +548,21 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         pre_title: str | None,
     ) -> SessionResult | None:
         """Uygulanan adım sonrası: duraksamada stratejist, ardından gecikme ve sayfa oturması."""
+        resolved: tuple[int, int] | None = None
+        if action.type in ("click", "click_element", "hover"):
+            candidate, error = self._resolve_action_point(action, view.screens)
+            if error is None:
+                resolved = candidate
+        started = self._clock()
+        await self._settle_after_action(
+            action=action,
+            clicked_element=clicked_element(action, resolved, self._elements),
+            pre_title=pre_title,
+            with_uia=self._config.observation in ("uia", "both", "hybrid"),
+            limit=limit,
+        )
+        self._count_ms("settle_ms", started)
+        self._emit_step()
         if self._stalled_steps >= 2:
             verdict = await self._consult_strategist(
                 goal=goal, turn_id=turn_id, trigger="stalled",
@@ -529,18 +572,6 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             ended = self._strategist_outcome(verdict)
             if ended is not None:
                 return ended
-        resolved: tuple[int, int] | None = None
-        if action.type in ("click", "click_element", "hover"):
-            candidate, error = self._resolve_action_point(action, view.screens)
-            if error is None:
-                resolved = candidate
-        await self._settle_after_action(
-            action=action,
-            clicked_element=clicked_element(action, resolved, self._elements),
-            pre_title=pre_title,
-            with_uia=self._config.observation in ("uia", "both", "hybrid"),
-            limit=limit,
-        )
         return None
 
     async def _settle_after_action(
@@ -713,7 +744,9 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
                 stale_before = await self._stale_reason(layout, check_window=True)
                 if stale_before:
                     return stale_before
+            asked = self._clock()
             approved = await self._ask_approval(action, point, window, target_id)
+            self._count("act_ms", -round((self._clock() - asked) * 1000))  # insan bekleme değil
             if not approved:
                 return self._result("rejected", "Hassas adım kullanıcı tarafından reddedildi.")
             # Onay, kullanıcının gördüğü pencereye verildi. Onay penceresi kapanınca odak bir süre
@@ -901,8 +934,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             )
         )
         self._on_step(f"Adım {self._steps}: {action.reason}")
-        self._audit.emit(
-            "computer_step",
+        self._pending_step = dict(
             turn_id=turn_id,
             step=self._steps,
             action=action.type,

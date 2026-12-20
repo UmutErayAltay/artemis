@@ -186,7 +186,7 @@ def handle_state(window: DesktopWindow, event: State) -> None:
         # hep görünür; boş metin oturum bitti demektir, normal duruma dönülür.
         if event.message:
             line = t(
-                "Bilgisayarı kullanıyorum · {message} · durdurmak için Esc"
+                "Bilgisayarı kullanıyorum · {message} · durdurmak için Esc'e iki kez bas"
             ).format(message=event.message)
             window._set_status(line, "running")
             window.overlay.set_busy(True, line)

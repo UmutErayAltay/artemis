@@ -12,7 +12,7 @@
   "Aç": "Open",
   "Başarısız": "Failed",
   "Başlatılamadı · {error_type}": "Failed to start · {error_type}",
-  "Bilgisayarı kullanıyorum · {message} · durdurmak için Esc": "Using the computer · {message} · press Esc to stop",
+  "Bilgisayarı kullanıyorum · {message} · durdurmak için Esc'e iki kez bas": "Using the computer · {message} · press Esc twice to stop",
   "Bir rutin çalıştır": "Run a routine",
   "Bugün ne var?": "What's on today?",
   "Canlı yazı açılamadı: {reason}. {fix} Ses canlı yazısız sürüyor.": "Could not start live captions: {reason}. {fix} Voice continues without live captions.",

@@ -1,5 +1,6 @@
 """Görünür masaüstü eylemlerinde doğrulanmış başarı ile isteği ayırır."""
 
+import re
 import subprocess
 import webbrowser
 from typing import cast
@@ -14,6 +15,7 @@ from artemis.tools.app_resolver import (
     AliasStoreError,
     AppMatch,
     alias_store,
+    normalize,
     resolve_application,
 )
 from artemis.tools.base import BaseTool, ContentKind, Risk, ToolContext, ToolResult, run_blocking
@@ -42,8 +44,15 @@ def application_aliases(context: ToolContext) -> dict[str, str]:
         return {}
 
 
+_BROWSER_WORDS = frozenset({"browser", "web browser", "internet browser"})
+
+
 def application_match(context: ToolContext, name: str, *, fuzzy: bool) -> AppMatch:
     # Kurulu adlar boşluk/büyük harf farklarıyla söylenebilir; yol olarak yorumlanmaz.
+    # Yerel model "tarayıcı" yerine İngilizce "browser" diyebiliyor (2026-12-15 ölçüm).
+    if name.strip().casefold().replace("_", " ") in _BROWSER_WORDS:
+        known = context.settings.applications
+        name = next((n for n in ("tarayıcı", "browser") if n in known), name)
     return resolve_application(
         context.settings.applications, application_aliases(context), name, fuzzy=fuzzy
     )
@@ -52,6 +61,33 @@ def application_match(context: ToolContext, name: str, *, fuzzy: bool) -> AppMat
 def application_executable(context: ToolContext, name: str) -> str | None:
     """Yalnız kesin eşleşme (ad ya da öğretilmiş takma ad); yakın eşleşme dahil değil."""
     return application_match(context, name, fuzzy=False).executable
+
+
+def _misheard(context: ToolContext, match: AppMatch) -> tuple[str, AppMatch] | None:
+    """Model, kullanıcının söylemediği adı kendisi mi tamamladı ("Breyv" -> "Brave")?
+
+    Öyleyse kesin eşleşme modelindir, kullanıcının değil: söylenen sözcük ve onun yakın
+    eşleşmesi döner. Ad metinde geçiyorsa ya da hiçbir sözcük benzemiyorsa ("evet") None."""
+    if match.kind != "exact" or match.name is None or not context.user_text:
+        return None
+    said = normalize(context.user_text)
+    parts = [match.name, *(word for word in match.name.split() if len(normalize(word)) >= 3)]
+    # Öğretilmiş takma ad ayrı yazılabilir ("VS kod" -> "vskod"); sözcük sözcük aranmaz.
+    parts += [
+        alias
+        for alias, target in application_aliases(context).items()
+        if target == match.name and len(alias) >= 3
+    ]
+    if any(normalize(part) in said for part in parts):
+        return None
+    suspect: tuple[str, AppMatch] | None = None
+    for word in re.findall(r"[^\W_]{3,}", context.user_text):
+        heard = application_match(context, word, fuzzy=True)
+        if (heard.kind == "fuzzy" and heard.name == match.name) or (
+            heard.kind == "ambiguous" and match.name in heard.candidates
+        ):
+            suspect = suspect or (word, heard)
+    return suspect
 
 
 def _unresolved(name: str, match: AppMatch, *, action: str) -> ToolResult:
@@ -154,6 +190,9 @@ class OpenApplication(BaseTool):
     async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
         args = cast(OpenApplicationArguments, arguments)
         match = application_match(context, args.name, fuzzy=True)
+        misheard = _misheard(context, match)
+        if misheard is not None and misheard[1].kind == "ambiguous":
+            return _unresolved(*misheard, action=t("açma"))
         # Yakın eşleşme yalnız temiz turda ve kaldırıcı olmayan uygulamada açılır. Lekeli
         # turda kullanıcı onayda söylenen adı gördü, yakın eşleşmenin seçtiği uygulamayı değil;
         # kaldırıcıya yakın eşleşmede de onay sorulmadığı için tam adla yeniden istenir.
@@ -268,6 +307,9 @@ class CloseApplication(BaseTool):
             return _unresolved(
                 args.name, application_match(context, args.name, fuzzy=True), action=t("kapatma")
             )
+        misheard = _misheard(context, application_match(context, args.name, fuzzy=False))
+        if misheard is not None:
+            return _unresolved(*misheard, action=t("kapatma"))
         try:
             if "desktop" in context.services:
                 closed = await run_blocking(

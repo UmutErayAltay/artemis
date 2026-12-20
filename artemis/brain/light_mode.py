@@ -114,17 +114,23 @@ _KEYWORDS: dict[str, str] = {
     "files": rf"dosya|klasör|dizin|belge|masaüstü|indirilenler|yeniden adlandır|file|folder|"
     rf"director|document|desktop|downloads|rename|{_EXT}",
     "web": r"web|internet|google|http|www\.|(?:url|site)(?!\w)|siteye|siteyi|tarayıcı|browser|"
-    r"youtube|ara(?:ştırma)? yap",
+    r"youtube|ara(?:ştırma)? yap|"
+    # Günlük bilgi soruları web'den gelir; araç sunulmazsa küçük model uydurur (gercek kümesi).
+    r"internetten|araştır\w*|kaç lira|fiyat\w*|döviz|dolar(?!\w)|euro(?!\w)|"
+    r"hava durum\w*|yağmur\w*|yağış\w*|maç(?:ı|lar\w*)?(?!\w)|haber\w*",
     # "açar mısın", "açabilir misin", "açın": istek kipleri; "açıkla"/"açık" eşleşmez.
     "apps_windows": r"(?:aç|açsana|kapat\w*|başlat\w*|open|close|launch|quit)(?!\w)|"
     r"aç(?:ar|abil|ın|ıver|alım|ayım|mak|man|tır)\w*|pencere|"
-    r"uygulama|program|window|app(?:lication)?s?(?!\w)|küçült|büyüt|öne getir|minimi|maximi",
+    r"uygulama|program|window|app(?:lication)?s?(?!\w)|küçült|büyüt|öne getir|minimi|maximi|"
+    # Uygulama adını düzelten kullanıcı: app_alias_remember sunulmalı.
+    r"kastet\w*|kasted\w*|kastım",
     "reminders_calendar_mail": r"hatırlat|alarm|takvim|randevu|toplantı|etkinlik|e-?posta|"
     r"mail|posta|gelen kutusu|remind|calendar|meeting|event|appointment|inbox|email",
     # "notlar.txt" dosya, "Not Defteri" uygulamadır: not grubunu açmaz.
     "notes_memory": r"(?:not|note)(?:lar\w*|um\w*|ım\w*|s)?(?!\w)(?!\.\w)(?! defteri)|vault|"
     r"hafıza|hatırla(?!t)|unut|konuştuk|konuşmuştuk|geçen sefer|daha önce|"
-    r"nerede kalmıştık|obsidian|remember|memory|forget|ikinci beyin",
+    r"nerede kalmıştık|obsidian|remember|memory|forget|ikinci beyin|"
+    r"açık iş(?:ler\w*|im\w*|in\w*)?(?!\w)|yarım kalan",
     "memory_admin": (
         r"bundan sonra|bundan böyle|her zaman|asla|kural|rule|makbuz|receipt|"
         + _UNDO_INTENT
@@ -132,13 +138,16 @@ _KEYWORDS: dict[str, str] = {
     "system_media": r"(?:ses|sesi)(?!\w)|volume|parlaklık|parlak\w*|brightness|"
     r"yeniden başlat|uyut|kilitle|"
     r"bilgisayar\w* kapat|shutdown|restart|sleep|lock|pil(?!\w)|battery|cpu|ram(?!\w)|disk|"
+    r"işlemci\w*|bellek|ekran kart\w*|donanım\w*|"
     r"sistem|system|saat|zaman|tarih|time|date|pano|clipboard|mute|sessiz|"
     r"müzi[kğ]\w*|şarkı\w*|parça\w*|video\w*|oynat\w*|spotify|duraklat\w*|durdur\w*|"
-    r"sonraki|önceki|devam ettir\w*|"
+    r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|"
     r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
     r"görüntü",
-    "code_agent": r"kod(?!\w)|kodu|kodla|code|codex|proje|project|ajan|agent|commit|repo|"
+    # "VS Code" uygulama adıdır; kod ajanı grubunu açıp araç setini taşırıyordu.
+    "code_agent": r"kod(?!\w)|kodu|kodla|(?<!vs )(?<!visual studio )code|codex|"
+    r"proje|project|ajan|agent|commit|repo|"
     r"refactor|taslak|iş yaptır|implement",
     # Yalın "rapor|report" dosya adlarını (rapor.txt, report.pdf) ve dosya işlerini yanlışlıkla
     # araştırma grubuna çekip daraltmayı bozar; yalnız araştırma raporu bu grubu açar.
@@ -169,6 +178,8 @@ DESTRUCTIVE_TOOLS = frozenset({
 # Bilerek dışarıda: close_application, code_agent_cancel, research_cancel işi durdurur, veri silmez.
 _DESTRUCTIVE_INTENT = re.compile(
     r"(?<!\w)(?:sil\w*|kaldır\w*|yok et\w*|temizle\w*|temizlik|boşalt\w*|çöpe|unut\w*|"
+    # delete_file zaten geri dönüşüm kutusuna gönderir; araç sunulmazsa model yeniden adlandırıyor.
+    r"geri d[öo]n[üu][şs][üu]m\w*|[çc][öo]p kutu\w*|recycle\w*|"
     r"delet\w*|remov\w*|eras\w*|wip\w*|clear\w*|trash|discard\w*|forget\w*|purg\w*|"
     rf"iptal\w*|vazgeç\w*|cancel\w*|revert\w*|{_UNDO_INTENT})",
     re.IGNORECASE,
@@ -211,9 +222,19 @@ def _texts(text: str) -> tuple[str, str]:
     )
 
 
+# "gundem.txt içindeki toplantı bilgisini özetle": dosyanın İÇERİĞİNİ anlatan ad başka grubu
+# açmaz. Açınca birleşim sınırı aşıyor, küçük modele tüm araçlar gidiyor ve read_file yerine
+# vault_read_note seçiyordu. Yalnız o ad silinir; "toplantıyı takvime ekle"de takvim kalır.
+_FILE_CONTENT_NOUN = re.compile(
+    rf"({_EXT}['’]?\s*(?:(?:dosyası\w*\s+)?içindeki|dosyasındaki|[dt][ea]ki))\s+\w+"
+    r"(?:\s+(?:saat|tarih|bilgi|zaman)\w*)?",
+    re.IGNORECASE,
+)
+
+
 def route_groups(text: str) -> list[str]:
     """Kullanıcı metnine uyan araç grupları (kural, ek model çağrısı yok)."""
-    variants = _texts(text)
+    variants = tuple(_FILE_CONTENT_NOUN.sub(r"\1", v) for v in _texts(text))
     folded = variants[0].translate(_FOLD)
     groups = [
         name
@@ -222,6 +243,20 @@ def route_groups(text: str) -> list[str]:
     ]
     if not groups and _wants_destructive(text):
         return list(_DESTRUCTIVE_FALLBACK_GROUPS)
+    # Tıklama işinde web_search kaçış yolu oluyordu (2026-12-15 ölçüm); names_for_groups
+    # web_search/web_fetch'i çıkarır, open_url kalır (adres çubuğu otomatik tamamlaması).
+    if "screen_computer" in groups and any(_SCREEN_ACTION_INTENT.search(v) for v in variants):
+        groups = [g for g in groups if g != "system_media"]
+    # Belli bir ana sarma media_control'ün işidir; küçük model zaman çubuğuna tıklayamıyor
+    # (issue #120). Göreli sarma ("10 saniye ileri") araçta yok, ekran yolu açık kalır.
+    elif (
+        "system_media" in groups
+        and any(_SEEK_INTENT.search(v) for v in variants)
+        and not any(_RELATIVE_SEEK.search(v) for v in variants)
+        # Bileşik iş ("ara, aç, sonra sar") ekran olmadan yapılamaz.
+        and not any(_SEEK_NEEDS_SCREEN.search(v) for v in variants)
+    ):
+        groups = [g for g in groups if g != "screen_computer"]
     return groups
 
 
@@ -246,6 +281,8 @@ def names_for_groups(groups: list[str], text: str) -> set[str] | None:
     names |= ALWAYS_TOOLS
     if not _wants_destructive(text):
         names -= DESTRUCTIVE_TOOLS
+    if "screen_computer" in groups and any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(text)):
+        names -= {"web_search", "web_fetch"}
     return None if len(names) > MAX_NARROWED_TOOLS else names
 
 
@@ -260,6 +297,8 @@ class LightState:
     hints: int = 0
     nudged: bool = False
     completion_checked: bool = False
+    # Bitirme denetiminin türü: "files" (dosya işi) ya da "screen" (tıklama, ekran işi).
+    check_kind: str = "files"
     # Hedefsiz silme isteği; geçmişte hedef geçiyorsa agent_loop kapatır.
     ambiguous_target: bool = False
 
@@ -302,6 +341,13 @@ def narrowed_definitions(
     return [*kept, need_more_tools_definition()]
 
 
+SCREEN_ONLY_MESSAGE = (
+    "Bu iş ekranda yapılır: computer_use çağır ve hedefin tamamını tek çağrıda ver "
+    "(örn. \"youtube.com'a git ve rastgele bir videoya tıkla\"). Web araması gerekmez; "
+    "siteyi açmak için open_url kullan, adres çubuğuna yazma."
+)
+
+
 def intercept(light: LightState | None, call: ToolCall) -> tuple[ToolResult, str | None] | None:
     """Kapıya gitmemesi gereken çağrı için (sonuç, denetim olayı); normal çağrı için None.
 
@@ -309,6 +355,14 @@ def intercept(light: LightState | None, call: ToolCall) -> tuple[ToolResult, str
     gösterilmeyen aracın çağrısı ve yerleşik `need_more_tools` ele alınır."""
     if light is None:
         return None
+    click_task = (
+        "screen_computer" in light.groups
+        and light.names is not None
+        and "computer_use" in light.names
+        and "web_search" not in light.names
+    )
+    if call.name == NEED_MORE_TOOLS and click_task:
+        return ToolResult(message=SCREEN_ONLY_MESSAGE), "light_mode_screen_only"
     if call.name == NEED_MORE_TOOLS:
         if light.names is None or light.expanded:
             return ToolResult(success=True, status="ok", message="Tüm araçlar zaten açık."), None
@@ -319,6 +373,8 @@ def intercept(light: LightState | None, call: ToolCall) -> tuple[ToolResult, str
         )
     if light.ambiguous_target and call.name in DESTRUCTIVE_TOOLS:
         return ToolResult(message=AMBIGUOUS_TARGET_MESSAGE), "light_mode_ambiguous_target"
+    if click_task and light.names is not None and call.name not in light.names:
+        return ToolResult(message=SCREEN_ONLY_MESSAGE), "light_mode_reject"
     if light.names is not None and call.name not in light.names:
         return (
             ToolResult(
@@ -371,7 +427,8 @@ _GROUP_NOTES = {
     ),
     "screen_computer": (
         "\nEkranı görüp tıklamayı gerektiren işte computer_use çağır; hedefin tamamını tek "
-        "çağrıda ver."
+        "çağrıda ver. Siteyi önce open_url ile aç (adres çubuğuna yazmak eski geçmişe "
+        "otomatik tamamlanır)."
     ),
     "notes_memory": (
         "\nKullanıcı kendisi hakkında kalıcı bilgi söylerse memory_remember ile kısaca kaydet."
@@ -746,10 +803,50 @@ def nudge_message() -> str:
     return prompts_en.NUDGE_MESSAGE if prompts_en.is_english() else NUDGE_MESSAGE
 
 
-def completion_check_message() -> str:
-    """Dosya işi bitirme denetimi mesajı; dil kipine göre seçilir."""
-    return (
-        prompts_en.COMPLETION_CHECK_MESSAGE
+SCREEN_CHECK_MESSAGE = (
+    "Kullanıcı ekranda tıklama/gezinme istedi ama computer_use çağrılmadı; pencereyi açmak ya da "
+    "odaklamak yetmez. Hedefin tamamını (ör. \"youtube.com'a git ve rastgele bir videoya "
+    "tıkla\") tek bir computer_use çağrısıyla ver. Yapamıyorsan işin yapılmadığını açıkça söyle; "
+    "yapılmış gibi anlatma."
+)
+# Ekranda tıklamayı gerektiren iş: yalnız "tıkla" fiili ya da rastgele bir videoya girme.
+_SCREEN_ACTION_INTENT = re.compile(
+    r"(?<!\w)(?:tıkla\w*|click\w*|rastgele (?:bir )?video\w*)", re.IGNORECASE
+)
+
+
+_SEEK_INTENT = re.compile(
+    r"(?<!\w)(?:sar(?:ar|sana|ın)?(?!\w)|seek|skip to|jump to|"
+    r"(?:dakika|saniye)(?:ya|ye|dan|den)\b|\d[:.]\d\d['’](?:y?[ae]|d[ae]n)(?!\w))",
+    re.IGNORECASE,
+)
+_SEEK_NEEDS_SCREEN = re.compile(
+    r"(?<!\w)(?:ara|arat|aç|bul|tıkla|search|open|find|click)(?!\w)", re.IGNORECASE
+)
+_RELATIVE_SEEK = re.compile(r"(?<!\w)(?:ileri|geri|forward|back\w*|rewind)(?!\w)", re.IGNORECASE)
+
+
+MEDIA_CHECK_MESSAGE = (
+    "Kullanıcı müzik/şarkı çalmanı istedi ama media_control çağrılmadı; uygulamayı açmak "
+    "çalmak demek değildir. media_control ile çal (şarkı adı verildiyse sorgu olarak ver). "
+    "Yapamıyorsan çalmadığını açıkça söyle."
+)
+_MEDIA_INTENT = re.compile(
+    r"(?<!\w)(?:çal(?:ar|sana|ıver|)(?!\w)|oynat\w*|play(?!\w))", re.IGNORECASE
+)
+
+
+def completion_check_message(light: LightState | None = None) -> str:
+    """Bitirme denetimi mesajı (dosya ya da ekran işi); dil kipine göre seçilir."""
+    if light is not None and light.check_kind == "media":
+        return MEDIA_CHECK_MESSAGE
+    if light is not None and light.check_kind == "screen":
+        return (
+            prompts_en.SCREEN_CHECK_MESSAGE
+            if prompts_en.is_english()
+            else SCREEN_CHECK_MESSAGE
+        )
+    return (        prompts_en.COMPLETION_CHECK_MESSAGE
         if prompts_en.is_english()
         else COMPLETION_CHECK_MESSAGE
     )
@@ -785,6 +882,22 @@ def _looks_like_raw_json(answer: str) -> bool:
     return text.startswith("{") and text.endswith("}")
 
 
+_CLAUSE_SPLIT = re.compile(
+    r"\s*(?:[,;]|(?<!\w)(?:sonra|ardından|bir de|ayrıca|ve|then|and)(?!\w))\s*", re.IGNORECASE
+)
+_CLAUSE_VERB = re.compile(
+    # "yaz" yok: "oluştur, içine X yaz" tek create_file çağrısıdır.
+    r"(?<!\w)(?:aç|kapat|oku|taşı|sil|oluştur|söyle|listele|ara|arat|durdur|duraklat|"
+    r"başlat|kopyala|bak|göster|open|close|read|move|write|create|tell|list|search)\w*(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def _request_clauses(text: str) -> int:
+    """Bağlaçla ayrılmış, kendi fiili olan istek parçası sayısı ("aç sonra aç" = 2)."""
+    return sum(1 for part in _CLAUSE_SPLIT.split(text) if part and _CLAUSE_VERB.search(part))
+
+
 def needs_completion_check(
     light: LightState | None,
     user_text: str,
@@ -797,7 +910,7 @@ def needs_completion_check(
     streamed: bool,
     has_steps_left: bool,
 ) -> bool:
-    """Dosya değiştirme işi yarıda kaldıysa bir kez bitirme denetimi ister."""
+    """Dosya ya da ekran işi yarıda kaldıysa bir kez bitirme denetimi ister."""
     if (
         light is None
         or light.completion_checked
@@ -805,9 +918,33 @@ def needs_completion_check(
         or calls <= 0
         or denied
         or not has_steps_left
-        or _CONSENT.search(answer)
-        or "files" not in light.groups
-        or not any(_FILE_MUTATION_INTENT.search(v) for v in _texts(user_text))
+    ):
+        return False
+    # "X'i aç sonra Y'yi aç": küçük model ilk işten sonra "ona da ekleyeyim mi?" diye durur
+    # (gercek kümesi 2026-12-19). Yıkıcı olmayan bileşik istekte izin sorusu da bitirilmez.
+    if calls < _request_clauses(user_text) and not _wants_destructive(user_text):
+        return True
+    if _CONSENT.search(answer):
+        return False
+    # Yerel model pencereyi açıp tıklamayı hiç yapmadan "yaptım" diyebiliyor (2026-12-14).
+    if (
+        "screen_computer" in light.groups
+        and "computer_use" not in succeeded_tools
+        and not _is_clarification(answer)
+        and any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(user_text))
+    ):
+        light.check_kind = "screen"
+        return True
+    if (
+        "system_media" in light.groups
+        and "media_control" not in succeeded_tools
+        and not _is_clarification(answer)
+        and any(_MEDIA_INTENT.search(v) for v in _texts(user_text))
+    ):
+        light.check_kind = "media"
+        return True
+    if "files" not in light.groups or not any(
+        _FILE_MUTATION_INTENT.search(v) for v in _texts(user_text)
     ):
         return False
     if (

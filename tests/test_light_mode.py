@@ -107,3 +107,14 @@ def test_bare_report_file_does_not_route_to_research() -> None:
     from artemis.brain.light_mode import route_groups
 
     assert "routines_research" not in route_groups("rapor.txt dosyasını taşı")
+
+
+def test_compound_seek_request_keeps_computer_use() -> None:
+    """Arama/açma içeren istekte sarma var diye ekran aracı düşmez."""
+    from artemis.brain.light_mode import route_tools
+
+    text = "YouTube'da lofi müzik ara, ilk videoyu aç, 5. dakikaya sar, duraklat"
+    names = route_tools(text)
+    assert names is None or "computer_use" in names
+    pure = route_tools("videoyu 3. dakikaya sar")
+    assert pure is not None and "computer_use" not in pure

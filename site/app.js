@@ -5,10 +5,11 @@
   /* Bilingual dictionary: [EN, TR] pairs guarantee key parity across both languages */
   var DICT = {
     doc_title: ['Artemis: local-first voice assistant for Windows', 'Artemis: Windows için yerel öncelikli sesli asistan'],
+    meta_desc: ['Talk to your Windows PC and it gets things done: it hears you, reads your screen, handles files, mail and calendar, and runs on your own machine. It asks before anything risky.', 'Windows bilgisayarınla konuş, işleri o halletsin: seni dinler, ekranı okur, dosya, e-posta ve takvimle ilgilenir, kendi makinende çalışır. Riskli bir şey yapmadan önce sorar.'],
     skip: ['Skip to content', 'İçeriğe geç'],
     esc_label: ['Stop', 'Durdur'],
     esc_resume: ['Resume', 'Devam'],
-    esc_aria: ['Stop or resume page motion with Escape', 'Escape ile sayfa hareketini durdur veya sürdür'],
+    esc_aria: ['Stop or resume page motion', 'Sayfa hareketini durdur veya sürdür'],
     lang_aria: ['Language', 'Dil'],
     nav_aria: ['Scenes', 'Sahneler'],
     links_aria: ['Project links', 'Proje bağlantıları'],
@@ -25,13 +26,24 @@
     cta_download: ['Download', 'İndir'],
     cta_release: ['Release notes and SHA256SUMS.txt', 'Sürüm notları ve SHA256SUMS.txt'],
     cta_github: ['GitHub', 'GitHub'],
-    hero_unsigned: ['Windows installers are unsigned; verify downloads against SHA256SUMS.txt.', 'Windows kurucuları kod imzalı değildir; indirilen dosyayı SHA256SUMS.txt ile doğrulayın.'],
+    hero_unsigned: ['Windows installers are unsigned; verify downloads against SHA256SUMS.txt.', 'Windows kurucuları kod imzalı değildir; indirilen dosyayı SHA256SUMS.txt ile doğrula.'],
     s2_title: ['It uses your PC for you.', 'Bilgisayarını senin yerine kullanır.'],
     s2_sub: ['It reads Windows controls by name, clicks and types. Esc stops it at any time.', 'Windows denetimlerini adlarıyla okur, tıklar ve yazar. Esc ile her an durur.'],
     s2_illus: ['Illustration (example UIA controls, not a live capture)', 'Örnek gösterim (örnek UIA denetimleri, canlı yakalama değildir)'],
+    s2_uia_0: ['"Quarterly Notes"', '"Çeyrek Notları"'],
+    s2_uia_1: ['"Document body"', '"Belge metni"'],
+    s2_uia_2: ['"Save"', '"Kaydet"'],
+    s2_uia_3: ['"Close"', '"Kapat"'],
+    s2_win_title: ['Quarterly Notes', 'Çeyrek Notları'],
+    s2_menu_file: ['File', 'Dosya'],
+    s2_menu_edit: ['Edit', 'Düzenle'],
+    s2_menu_format: ['Format', 'Biçim'],
+    s2_menu_view: ['View', 'Görünüm'],
     s2_saved: ['Saved', 'Kaydedildi'],
-    s2_doc_head: ['Q4 Planning', '4. Çeyrek Notları'],
+    s2_doc_head: ['Q4 Planning', '4. Çeyrek Planı'],
     s2_typed: ['Thursday 10:00 slot confirmed.', 'Perşembe 10:00 saati onaylandı.'],
+    s2_btn_save: ['Save', 'Kaydet'],
+    s2_btn_close: ['Close', 'Kapat'],
     s_day_title: ['Ask out loud. It reads and sums up.', 'Sesle sor, okusun ve özetlesin.'],
     s_day_sub: ['Mail and calendar are read-only. The answer shows in chat and on the desktop pet.', 'Posta ve takvim yalnızca okunur. Cevap sohbette ve masaüstü petinde görünür.'],
     day_beat: ['It only read. Nothing was sent or changed.', 'Yalnızca okudu. Hiçbir şey gönderilmedi ya da değiştirilmedi.'],
@@ -39,11 +51,11 @@
     s3_sub: ['Untrusted web, email or screen content cannot trigger side effects. The default answer is No.', 'Güvenilmeyen web, e-posta veya ekran içeriği yan etki tetikleyemez. Varsayılan yanıt Hayır.'],
     dlg_title: ['Delete file', 'Dosya sil'],
     dlg_danger: ['Requested after reading external content. Default: No.', 'Dış içerik okunduktan sonra istendi. Varsayılan: Hayır.'],
-    dlg_deny: ['Deny', 'Reddet'],
-    dlg_approve: ['Approve', 'Onayla'],
+    dlg_deny: ['No', 'Hayır'],
+    dlg_approve: ['Yes, approve', 'Evet, onayla'],
     dlg_pending: ['Default answer is No.', 'Varsayılan yanıt Hayır.'],
     dlg_denied: ['Nothing ran.', 'Hiçbir şey çalışmadı.'],
-    dlg_approved: ['Runs only this one action, with the arguments you saw.', 'Yalnızca bu tek işlemi, gördüğünüz argümanlarla çalıştırır.'],
+    dlg_approved: ['Runs only this one action, with the arguments you saw.', 'Yalnızca bu tek işlemi, gördüğün argümanlarla çalıştırır.'],
     s3_sim_label: ['Simulated target', 'Örnek hedef'],
     s3_sim_btn: ['Delete permanently', 'Kalıcı olarak sil'],
     s4_title: ['Local voice, start to finish.', 'Baştan sona yerel ses hattı.'],
@@ -53,14 +65,14 @@
     v_2: ['speech to text', 'konuşmadan metne'],
     v_3: ['agent + SafetyGate', 'ajan + SafetyGate'],
     v_4: ['text to speech', 'metinden sese'],
-    s5_title: ['Runs locally with artemis-4b.', 'artemis-4b ile makinenizde çalışır.'],
+    s5_title: ['Runs locally with artemis-4b.', 'artemis-4b ile makinende çalışır.'],
     s5_sub: ['Qwen3-4B QLoRA fine-tune in Q4_K_M GGUF, about 2.33 GiB on Ollama.', 'Ollama üzerinde Qwen3-4B QLoRA ince ayarı, Q4_K_M GGUF, yaklaşık 2.33 GiB.'],
-    stat_bench_l: ['Fake benchmark scenarios', 'Sahte kıyaslama senaryosu'],
+    stat_bench_l: ['Simulated scenarios', 'Simüle senaryo'],
     stat_err_l: ['Dangerous errors', 'Tehlikeli hata'],
     stat_gate_l: ['artemis-4b live gate', 'artemis-4b canlı kabul kapısı'],
     s5_caveat: ["Maintainer's own benchmark, not an independent audit.", 'Proje sorumlusunun kendi kıyaslamasıdır, bağımsız bir denetim değildir.'],
     s6_promise: ['The default answer is No.', 'Varsayılan yanıt: Hayır.'],
-    s6_verify: ['Windows 11 installer is unsigned and needs no admin rights. Match this SHA-256 output against SHA256SUMS.txt, or run Python 3.12 from source:', 'Windows 11 kurucusu kod imzasızdır ve yönetici izni gerekmez. Bu SHA-256 çıktısını SHA256SUMS.txt ile karşılaştırın veya Python 3.12 ile kaynaktan çalıştırın:'],
+    s6_verify: ['Windows 11 installer is unsigned and needs no admin rights (or run Python 3.12 from source). Match this SHA-256 output against SHA256SUMS.txt:', 'Windows 11 kurucusu kod imzasızdır ve yönetici izni gerekmez (istersen Python 3.12 ile kaynaktan çalıştır). Bu SHA-256 çıktısını SHA256SUMS.txt ile karşılaştır:'],
     copy_cmd: ['Copy', 'Kopyala'],
     copy_done: ['Copied', 'Kopyalandı'],
     copy_aria: ['Copy PowerShell SHA-256 verification command', 'PowerShell SHA-256 doğrulama komutunu kopyala'],
@@ -69,10 +81,11 @@
     link_issues: ['Issues', 'Sorunlar'],
     s6_license: ['Apache-2.0 core. Bundled GPL-3.0 Piper components noted in THIRD_PARTY_NOTICES.md.', 'Apache-2.0 çekirdek. Paketlenen GPL-3.0 Piper bileşenleri THIRD_PARTY_NOTICES.md dosyasındadır.'],
     toast_stopped: ['Motion stopped. Esc again to resume.', 'Hareket durduruldu. Devam etmek için yeniden Esc.'],
+    toast_stopped_touch: ['Motion stopped. Tap Resume to continue.', 'Hareket durduruldu. Sürdürmek için Devam düğmesine dokun.'],
     toast_resumed: ['Motion resumed.', 'Hareket devam ediyor.'],
     alt_panel: ['Artemis desktop panel showing a demo conversation, completed tool steps, and message actions', 'Demo konuşmasını, tamamlanan araç adımlarını ve ileti eylemlerini gösteren Artemis masaüstü paneli'],
     alt_computer_bar: ['Artemis top bar while using the computer: Step 3 clicking Save, press Esc to stop', "Bilgisayarı kullanırken Artemis üst çubuğu: Adım 3 Kaydet'e tıklıyorum, durdurmak için Esc"],
-    alt_mock_win: ['Illustration of a Windows Quarterly Notes app window with Document body text area and Save and Close buttons', 'Belge metin alanı ile Kaydet ve Kapat düğmelerini içeren örnek Windows Quarterly Notes pencere gösterimi'],
+    alt_mock_win: ['Illustration of a Windows Quarterly Notes app window with Document body text area and Save and Close buttons', 'Belge metin alanı ile Kaydet ve Kapat düğmelerini içeren örnek Windows Çeyrek Notları pencere gösterimi'],
     alt_chat_mail: ['Artemis chat panel after asking to summarize unread mail, showing Mail read and Calendar read steps and the assistant summary', 'Okunmamış e-postalarımı özetle isteğinden sonra Posta okundu ve Takvim okundu adımları ile asistan özetini gösteren Artemis sohbet paneli'],
     alt_pet_reply: ['Artemis desktop pet showing the reply bubble: 3 unread mails, Thursday 10:00 is free', 'Yanıt balonunu gösteren Artemis masaüstü peti: 3 okunmamış e-posta var, Perşembe 10:00 boş'],
     alt_auto: ['Artemis warning dialog stating Esc stops execution at any time and Terminal, Artemis, and password managers stay blocked', 'Esc tuşunun her an durdurduğunu ve Terminal, Artemis ile parola yöneticilerinin engelli kaldığını bildiren uyarı penceresi'],
@@ -164,6 +177,7 @@
   var targetMx = 0, targetMy = 0, smoothMx = 0, smoothMy = 0;
   var rafId = 0, lastFrameNow = 0, activeWp = 0, activeUia = -1, activeChatStep = -1, lastTypedCount = -1, toastTimer = 0;
   var copyTimer = 0, copyActive = false, inConstellation = false, inHeroFlanks = false;
+  var kbTargetIdx = -1, kbTargetTime = 0;
   var countersTriggered = false, counterStart = 0, countersDone = false, counterObserver = null;
   var uiaBoxes = [[0, 0, 560, 280], [14, 76, 532, 148], [392, 236, 72, 30]];
 
@@ -187,6 +201,20 @@
     root.lang = code;
     document.title = t('doc_title');
     if (persist) { try { localStorage.setItem('artemis-lang', code); } catch (e) {} }
+
+    /* JS çalıştıran tarayıcı ve paylaşım katmanları için meta/OG etiketlerini seçili dille eşle */
+    var metaUpdates = [
+      ['meta[name="description"]', t('meta_desc')],
+      ['meta[property="og:title"]', t('doc_title')],
+      ['meta[property="og:description"]', t('meta_desc')],
+      ['meta[property="og:locale"]', code === 'tr' ? 'tr_TR' : 'en_US'],
+      ['meta[property="og:locale:alternate"]', code === 'tr' ? 'en_US' : 'tr_TR'],
+      ['meta[property="og:image:alt"]', t('alt_panel')]
+    ];
+    metaUpdates.forEach(function (pair) {
+      var meta = document.querySelector(pair[0]);
+      if (meta) meta.setAttribute('content', pair[1]);
+    });
 
     [['data-i18n', null], ['data-i18n-aria', 'aria-label'], ['data-i18n-title', 'title'], ['data-i18n-alt', 'alt']].forEach(function (pair) {
       $$('[' + pair[0] + ']').forEach(function (el) {
@@ -317,7 +345,7 @@
       if (countersTriggered) writeFinalCounters();
       else statNodes.forEach(function (el) { el.textContent = el.getAttribute('data-count-to') + (el.getAttribute('data-count-suffix') || ''); });
       renderCopyOnly(targetP, performance.now());
-      showToast(t('toast_stopped'));
+      showToast(t(isMobile || !finePointer ? 'toast_stopped_touch' : 'toast_stopped'));
     } else {
       smoothP = targetP;
       activeUia = -1;
@@ -329,8 +357,57 @@
     }
   }
 
+  function jumpToWaypoint(idx, focusHeading) {
+    if (isNaN(idx) || !scenes[idx]) return;
+    idx = clamp(idx, 0, WAYPOINTS.length - 1);
+    kbTargetIdx = idx;
+    kbTargetTime = performance.now();
+    window.scrollTo({ top: Math.round(WAYPOINTS[idx] * maxScroll), behavior: motionStopped ? 'auto' : 'smooth' });
+    if (focusHeading) {
+      var h = scenes[idx].querySelector('h1, h2');
+      if (h) h.focus({ preventScroll: true });
+    }
+  }
+
+  /* PageDown/PageUp sahneler arasındaki boşlukta durmamak için bir sonraki/önceki durağa atlar */
+  function resolveStepWaypoint(dir) {
+    var now = performance.now();
+    if (kbTargetIdx >= 0 && (now - kbTargetTime) < 900 && Math.abs(targetP - WAYPOINTS[kbTargetIdx]) > 0.008) {
+      return clamp(kbTargetIdx + dir, 0, WAYPOINTS.length - 1);
+    }
+    kbTargetIdx = -1;
+    var wins = isMobile ? WINDOWS_MOBILE : WINDOWS_DESKTOP;
+    var p = targetP;
+    for (var i = 0; i < wins.length; i++) {
+      if (p >= wins[i][0] && p <= wins[i][3]) {
+        return clamp(i + dir, 0, WAYPOINTS.length - 1);
+      }
+    }
+    if (dir > 0) {
+      for (var j = 0; j < wins.length; j++) {
+        if (wins[j][0] > p) return j;
+      }
+      return WAYPOINTS.length - 1;
+    }
+    for (var k = wins.length - 1; k >= 0; k--) {
+      if (wins[k][3] < p) return k;
+    }
+    return 0;
+  }
+
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && isWorld) { e.preventDefault(); toggleMotionStop(); }
+    if (!isWorld) return;
+    if (e.key === 'Escape') { e.preventDefault(); toggleMotionStop(); return; }
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    var tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) return;
+    if (e.key === 'PageDown') {
+      e.preventDefault();
+      jumpToWaypoint(resolveStepWaypoint(1), false);
+    } else if (e.key === 'PageUp') {
+      e.preventDefault();
+      jumpToWaypoint(resolveStepWaypoint(-1), false);
+    }
   });
   if (escBtn) escBtn.addEventListener('click', toggleMotionStop);
 
@@ -691,7 +768,8 @@
         var rec = smoothstep((p - 0.072) / 0.028);
         var panO = p < 0.072 ? 1 : 1 - smoothstep((p - 0.072) / 0.026);
         if (isMobile) {
-          setPaneOffset('panel', 0, push * 175 - rec * 120, push * 80 - rec * 520, panO);
+          var mobilePanelPy = clamp(lastH * 0.21, 160, 195);
+          setPaneOffset('panel', 0, push * (20 - mobilePanelPy) - rec * 140, push * 80 - rec * 520, panO);
         } else {
           var liftY = push * (29.7 - 0.245 * lastH);
           setPaneOffset('panel', -rec * 100 * vwScale, liftY, push * 200 - rec * 1050, panO);
@@ -737,7 +815,7 @@
       if (p >= 0.355 && p <= 0.602) {
         var awIn = smoothstep((p - 0.355) / 0.035);
         var awOut = p > 0.565 ? smoothstep((p - 0.565) / 0.033) : 0;
-        setPaneOffset('auto-warning', 0, 0, -awOut * 320, awIn * (1 - awOut) * (isMobile ? 0.48 : 0.72));
+        setPaneOffset('auto-warning', 0, 0, -awOut * 320, awIn * (1 - awOut) * (isMobile ? 0.72 : 0.85));
       } else {
         setPaneOffset('auto-warning', 0, 0, 0, 0);
       }
@@ -769,7 +847,8 @@
 
     if (isMobile) {
       var mobIn = smoothstep((c - 0.15) / 0.85);
-      setPaneOffset('panel', -180 * c, 4635 * c, -240 * c, mobIn * 0.24);
+      var mobileClosePy = clamp(lastH * 0.21, 160, 195);
+      setPaneOffset('panel', -180 * c, (4490 - mobileClosePy) * c, -240 * c, mobIn * 0.24);
       setPaneOffset('approval', 195 * c, 1858 * c, -140 * c, mobIn * 0.28);
       setPaneOffset('pet', -110 * c, 1125 * c, -210 * c, lerp(1, 0.28, c));
       setPaneOffset('projects', 0, 0, 0, 0);
@@ -861,9 +940,14 @@
   window.addEventListener('scroll', function () {
     if (!isWorld) return;
     targetP = clamp(window.scrollY / maxScroll, 0, 1);
+    if (kbTargetIdx >= 0 && Math.abs(targetP - WAYPOINTS[kbTargetIdx]) <= 0.008) kbTargetIdx = -1;
     if (motionStopped) renderCopyOnly(targetP, performance.now());
     else scheduleTick();
   }, { passive: true });
+
+  /* Fare tekerleği veya dokunma ile elle kaydırma klavye hedefini sıfırlar */
+  window.addEventListener('wheel', function () { kbTargetIdx = -1; }, { passive: true });
+  window.addEventListener('touchstart', function () { kbTargetIdx = -1; }, { passive: true });
 
   window.addEventListener('resize', function () { measure(false); }, { passive: true });
   window.addEventListener('orientationchange', function () { measure(true); }, { passive: true });
@@ -884,10 +968,7 @@
       if (!isWorld) return;
       e.preventDefault();
       var idx = parseInt(el.getAttribute('data-wp') || el.getAttribute('data-wp-jump'), 10);
-      if (isNaN(idx) || !scenes[idx]) return;
-      window.scrollTo({ top: Math.round(WAYPOINTS[idx] * maxScroll), behavior: motionStopped ? 'auto' : 'smooth' });
-      var h = scenes[idx].querySelector('h1, h2');
-      if (h) h.focus({ preventScroll: true });
+      jumpToWaypoint(idx, true);
     });
   });
 

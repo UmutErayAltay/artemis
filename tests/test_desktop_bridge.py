@@ -841,6 +841,7 @@ def test_esc_hotkey_cancels_running_turn_immediately(tmp_path, monkeypatch):
         host = bridge._runtime.context.services["computer_host"]
         with host.session() as (stop, _, _):
             pressed[0]()
+            pressed[0]()  # Esc'e iki kez basmak durdurur (ADR 0039 ek karar)
             assert stop.is_set()
             # Model çağrısı hâlâ askıda: iptal onu beklemeden turu bitirmeli.
             events = _collect_until(

@@ -127,6 +127,7 @@ _ARGS: dict[str, str] = {
     "note_id": "Not kimliği",
     "path": "Yol",
     "pattern": "Ad kalıbı",
+    "position": "Konum",
     "project": "Proje",
     "query": "Arama metni",
     "question_id": "Soru kimliği",

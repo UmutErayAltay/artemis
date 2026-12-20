@@ -22,8 +22,9 @@ import unicodedata
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal, get_args
+from typing import Literal, cast, get_args
 
+from artemis.tools.media_time import format_position
 from artemis.tools.platform import child_environment
 
 WindowAction = Literal[
@@ -81,7 +82,8 @@ _MEDIA_STATUS_LABELS: dict[str, str] = {
 # Medya tuşu Windows'un o an seçtiği oturuma gider; tarayıcıda video oynarken "müziği
 # duraklat" videoyu durdurur (2026-12-11 canlı test). Hedef: music (Spotify vb.), video
 # (tarayıcı ve diğerleri), auto (tek çalan oturum; birden çok çalıyorsa çıkış 9, hiçbir şey
-# yapılmaz). Parça/video başlığı dış içeriktir: yalnız değişti mi diye betik içinde
+# yapılmaz). seek: konum yalnız oturum destekliyorsa istenir ve geri okunur (7 desteklenmiyor,
+# 8 süre dışı). Parça/video başlığı dış içeriktir: yalnız değişti mi diye betik içinde
 # karşılaştırılır, çıktıya girmez. Çıkış kodları: 2 geçersiz girdi, 5 uygun oturum yok,
 # 9 belirsiz hedef, 4 beklenmeyen hata.
 MEDIA_SESSION_SCRIPT = r'''$ErrorActionPreference = 'Stop'
@@ -89,7 +91,9 @@ try {
   [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
   $action = $env:ARTEMIS_MEDIA_ACTION
   $target = $env:ARTEMIS_MEDIA_TARGET
-  if ($action -notin @('play_pause','play','pause','next','previous','stop')) { exit 2 }
+  if ($action -notin @('play_pause','play','pause','next','previous','stop','seek')) { exit 2 }
+  $seek = 0
+  if ($action -eq 'seek' -and -not [int]::TryParse($env:ARTEMIS_MEDIA_SEEK, [ref]$seek)) { exit 2 }
   if ($target -notin @('auto','music','video')) { exit 2 }
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
   $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
@@ -124,6 +128,29 @@ try {
     $chosen = @($pool | Where-Object { Is-Playing $_ }) + $pool | Select-Object -First 1
   }
   if ($null -eq $chosen) { exit 5 }
+  if ($action -eq 'seek') {
+    if (-not $chosen.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled) { exit 7 }
+    $timeline = $chosen.GetTimelineProperties()
+    $goal = $timeline.StartTime.Ticks + [long]$seek * 10000000
+    if ($timeline.EndTime.Ticks -gt 0 -and $goal -gt $timeline.EndTime.Ticks) { exit 8 }
+    $stamp = $timeline.LastUpdatedTime
+    $accepted = [bool](Wait-Op ($chosen.TryChangePlaybackPositionAsync($goal)) ([bool]))
+    $changed = $false
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    # Yalnız komuttan SONRA güncellenen zaman çizelgesi kanıt sayılır (bayat konum değil).
+    while ($accepted -and -not $changed -and $clock.ElapsedMilliseconds -lt 3000) {
+      Start-Sleep -Milliseconds 150
+      $now = $chosen.GetTimelineProperties()
+      $drift = ($now.Position.Ticks - $goal) / 10000000
+      $changed = ($now.LastUpdatedTime -ne $stamp -and $drift -ge -2 -and
+        $drift -le 2 + $clock.Elapsed.TotalSeconds)
+    }
+    $payload = [ordered]@{
+      app = $chosen.SourceAppUserModelId; accepted = $accepted; changed = $changed
+    }
+    Write-Output ($payload | ConvertTo-Json -Compress)
+    exit 0
+  }
   function Get-Title($s) {
     try { (Wait-Op ($s.TryGetMediaPropertiesAsync()) $propsType).Title } catch { '' }
   }
@@ -1003,21 +1030,29 @@ class SystemControl:
             f"{label} için komut gönderildi; çalarda etkisi doğrulanamadı.",
         )
 
-    def media_session(self, action: str, target: str = "auto") -> SystemOutcome:
+    def media_session(
+        self, action: str, target: str = "auto", seek_seconds: int | None = None
+    ) -> SystemOutcome:
         """Medya komutunu hedef oturuma verir; etkisi geri okunarak doğrulanır."""
-        if action not in _SESSION_ACTIONS:
+        seeking = action == "seek"
+        if not seeking and action not in _SESSION_ACTIONS:
             raise ValueError(f"Geçersiz medya işlemi: {action!r}")
+        if seeking and (not _is_int(seek_seconds) or cast(int, seek_seconds) < 0):
+            raise ValueError(f"Geçersiz konum: {seek_seconds!r}")
         if target not in _MEDIA_TARGETS:
             raise ValueError(f"Geçersiz medya hedefi: {target!r}")
         if not self._available():
             return self._unavailable()
         env = {"ARTEMIS_MEDIA_ACTION": action, "ARTEMIS_MEDIA_TARGET": target}
+        if seeking:
+            env["ARTEMIS_MEDIA_SEEK"] = str(seek_seconds)
         completed = self._run_script(MEDIA_SESSION_SCRIPT, env, "Medya komutu")
         if isinstance(completed, SystemOutcome) or completed.returncode == 4:
             # Oturum API'si çalışmadıysa hedefsiz komutta eski yol: medya tuşu.
-            return self.media_key(_SESSION_ACTIONS[action]) if target == "auto" else SystemOutcome(
-                "error", "Medya oturumlarına erişilemedi."
-            )
+            # Sarmanın tuş karşılığı yok.
+            if target == "auto" and not seeking:
+                return self.media_key(_SESSION_ACTIONS[action])
+            return SystemOutcome("error", "Medya oturumlarına erişilemedi.")
         payload = _parse_payload(completed.stdout or "")
         if completed.returncode == 9:
             apps = payload.get("apps") if payload else None
@@ -1031,11 +1066,27 @@ class SystemControl:
         if completed.returncode == 5:
             kind = {"music": "müzik", "video": "video"}.get(target, "medya")
             return SystemOutcome("error", f"Açık bir {kind} oturumu bulunamadı.")
+        if completed.returncode == 7:
+            return SystemOutcome(
+                "unavailable",
+                "Bu oynatıcı konuma atlamayı desteklemiyor (ör. canlı yayın); sarılmadı.",
+            )
+        if completed.returncode == 8:
+            return SystemOutcome("error", "İstenen an videonun süresini aşıyor; sarılmadı.")
         if completed.returncode != 0 or payload is None:
             return SystemOutcome(
                 "error", f"Medya komutu başarısız (çıkış kodu {completed.returncode})."
             )
         app = _media_app_name(payload.get("app"))
+        if seeking:
+            position = format_position(cast(int, seek_seconds))
+            if payload.get("accepted") is not True:
+                return SystemOutcome("error", f"{app} sarma komutunu kabul etmedi.")
+            if payload.get("changed") is True:
+                return SystemOutcome("ok", f"{app} {position} konumuna sarıldı.")
+            return SystemOutcome(
+                "sent", f"{app}: {position} için sarma komutu gönderildi; konum doğrulanamadı."
+            )
         label = _MEDIA_LABELS_SESSION.get(action) or _MEDIA_LABELS[action]
         if payload.get("accepted") is not True:
             return SystemOutcome("error", f"{app} {label.lower()} komutunu kabul etmedi.")
