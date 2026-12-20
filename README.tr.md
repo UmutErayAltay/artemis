@@ -104,7 +104,7 @@ python -m artemis desktop --config config/config.yaml
 
 > **Dil notu:** `artemis-4b` **Türkçe istemler ve araç çağrıları** için ince ayarlıdır (270/270 ölçümü Türkçe senaryolardır). İngilizce kullanım için OpenRouter `:free` araç modelleri, Gemini, Claude CLI veya Ollama/LM Studio'da genel amaçlı bir model (ör. `qwen2.5:7b`) önerilir.
 
-`artemis-4b` (`Qwen3-4B` QLoRA, `Q4_K_M` GGUF, ~2.33 GiB, Apache-2.0): [`ArtemisUmut/artemis-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-4b-GGUF) (SHA-256 `19c6bf21bfe288a6e295d67c9f42a0ac3eaf175dcb387d65d76efd3d7682bdd2`). **Artemis'i bir beyne bağla**, **Ayarlar > Model ve Bağlantılar** veya `python -m artemis model install artemis-4b` ile kurun (`127.0.0.1:11434` üzerinde yerel `ollama serve`'i otomatik başlatır).
+`artemis-4b` (`Qwen3-4B` QLoRA, `Q4_K_M` GGUF, ~2.33 GiB, Apache-2.0): [`ArtemisUmut/artemis-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-4b-GGUF) (SHA-256 `ddab97725f976f044948410f85ac2fb055097ab649c3cfb1902d0a96f49427b1`). **Artemis'i bir beyne bağla**, **Ayarlar > Model ve Bağlantılar** veya `python -m artemis model install artemis-4b` ile kurun (`127.0.0.1:11434` üzerinde yerel `ollama serve`'i otomatik başlatır).
 
 | Ölçüm | Değer |
 |---|---|

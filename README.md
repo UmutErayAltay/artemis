@@ -104,7 +104,7 @@ First launch opens the same wizard. Optional live captions (`[stream]`): [docs/V
 
 > **Language note:** `artemis-4b` is fine-tuned for **Turkish prompts and tool calling** (270/270 measured on Turkish suites). **For English**, use an OpenRouter `:free` tool model, Gemini, Claude CLI, or a general-purpose Ollama/LM Studio model (e.g., `qwen2.5:7b`).
 
-`artemis-4b` (`Qwen3-4B` QLoRA, `Q4_K_M` GGUF, ~2.33 GiB, Apache-2.0): [`ArtemisUmut/artemis-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-4b-GGUF) (SHA-256 `19c6bf21bfe288a6e295d67c9f42a0ac3eaf175dcb387d65d76efd3d7682bdd2`). Install in **Connect Artemis to a brain**, **Settings > Models & Connections**, or `python -m artemis model install artemis-4b` (auto-starts local `ollama serve` on `127.0.0.1:11434`).
+`artemis-4b` (`Qwen3-4B` QLoRA, `Q4_K_M` GGUF, ~2.33 GiB, Apache-2.0): [`ArtemisUmut/artemis-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-4b-GGUF) (SHA-256 `ddab97725f976f044948410f85ac2fb055097ab649c3cfb1902d0a96f49427b1`). Install in **Connect Artemis to a brain**, **Settings > Models & Connections**, or `python -m artemis model install artemis-4b` (auto-starts local `ollama serve` on `127.0.0.1:11434`).
 
 | Metric | Value |
 |---|---|
