@@ -129,7 +129,7 @@ protobuf==7.37.0
     # via
     #   livekit
     #   onnxruntime
-pyarrow==25.0.1
+pyarrow==26.0.1
     # via artemis-tr (pyproject.toml)
 pycparser==3.12 ; implementation_name != 'PyPy'
     # via cffi
@@ -143,7 +143,7 @@ pyinstaller==6.11.1
     # via artemis-tr (pyproject.toml)
 pyinstaller-hooks-contrib==2026.11
     # via pyinstaller
-pyside6-essentials==6.12.0
+pyside6-essentials==6.12.1
     # via artemis-tr (pyproject.toml)
 pytest==8.4.2
     # via
@@ -164,7 +164,7 @@ send2trash==1.8.3
     # via artemis-tr (pyproject.toml)
 setuptools==84.2.1
     # via pyinstaller
-shiboken6==6.12.0
+shiboken6==6.12.1
     # via pyside6-essentials
 sounddevice==0.5.6
     # via artemis-tr (pyproject.toml)
