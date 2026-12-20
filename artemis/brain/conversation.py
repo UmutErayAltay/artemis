@@ -410,6 +410,26 @@ def render_light_turns(
     ]
 
 
+EARLIER_REQUESTS_PREFIX = "[Bu sohbette daha önce istenenler — bağlam içindir, yeniden yapma] "
+EARLIER_REQUESTS_MAX = 4
+EARLIER_REQUEST_CHARS = 120
+
+
+def _earlier_requests_note(records: Sequence[TurnRecord]) -> Message | None:
+    """Son turlardan önceki isteklerin tek satırlık listesi (yalnız kullanıcının kendi sözü).
+
+    Küçük model uzun geçmişte şaşırıyor; ama "az önceki dosya" gibi bir atıf 2 turdan
+    eskiye uzanınca bağlam tamamen kayboluyordu. Asistan yanıtı ve araç çıktısı girmez."""
+    texts = [
+        r.user_text.strip()[:EARLIER_REQUEST_CHARS]
+        for r in records[-EARLIER_REQUESTS_MAX:]
+        if r.user_text.strip()
+    ]
+    if not texts:
+        return None
+    return Message(role="user", content=EARLIER_REQUESTS_PREFIX + " | ".join(texts))
+
+
 def render_light_history(
     history: ContextWindow | None,
     user_text: str = "",
@@ -420,7 +440,9 @@ def render_light_history(
     if history is None or max_turns <= 0:
         return []
     if history.records:
-        return render_light_turns(history.records[-max_turns:], user_text, shortened=True)
+        recent = render_light_turns(history.records[-max_turns:], user_text, shortened=True)
+        note = _earlier_requests_note(history.records[:-max_turns])
+        return [note, *recent] if note else recent
     return shorten_history_outputs(_last_turns_messages(history.messages, max_turns))
 
 

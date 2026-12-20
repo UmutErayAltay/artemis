@@ -80,5 +80,6 @@
   "Panoya yazma doğrulanamadı.": "Could not verify writing to the clipboard.",
   "Pano metni yazıldı.": "Clipboard text written.",
   "Tarayıcı açma isteğini kabul etmedi.": "Browser did not accept the open request.",
-  "URL tarayıcıya gönderildi; sayfanın açıldığı doğrulanmadı.": "URL sent to browser; page opening was not verified."
+  "URL tarayıcıya gönderildi; sayfanın açıldığı doğrulanmadı.": "URL sent to browser; page opening was not verified.",
+  "Kullanıcı doğru uygulama adını söylemeden takma ad öğrenilmez; önce hangi uygulamayı kastettiğini sor.": "An alias is not learned before the user says the correct application name; first ask which application they meant."
 }

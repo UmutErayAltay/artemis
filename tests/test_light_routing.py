@@ -224,3 +224,48 @@ def test_report_pdf_does_not_trigger_routines_research() -> None:
 )
 def test_routines_research_still_routes_for_research_and_routines(text: str) -> None:
     assert "routines_research" in route_groups(text)
+
+
+@pytest.mark.parametrize("text", [
+    "eski.txt dosyasını geri dönüşüm kutusuna gönder", "plan.txt'yi çöp kutusuna at",
+    "eski.txt dosyasini geri donusum kutusuna tasi", "move plan.txt to the recycle bin",
+])
+def test_recycle_bin_request_offers_delete_file(text: str) -> None:
+    names = route_tools(text)
+    assert names is not None and "delete_file" in names
+
+
+@pytest.mark.parametrize("text", [
+    "gundem.txt içindeki toplantı bilgisini özetle", "notlar.txt'deki toplantı saatini söyle",
+])
+def test_file_content_noun_does_not_open_other_groups(text: str) -> None:
+    assert route_groups(text) == ["files"]
+
+
+def test_file_content_noun_keeps_the_real_second_target() -> None:
+    groups = route_groups("notlar.txt'deki toplantıyı takvime ekle")
+    assert {"files", "reminders_calendar_mail"} <= set(groups)
+
+
+def test_open_work_and_name_correction_get_their_tools() -> None:
+    assert "memory_open_work" in (route_tools("Açık işimiz var mı?") or set())
+    names = route_tools("Brave'i kastettim, bunu hatırla.")
+    assert names is None or "app_alias_remember" in names
+    assert route_groups("bunu açık ve kısa anlat") == []
+
+
+@pytest.mark.parametrize(
+    ("text", "tool"),
+    [
+        ("bilgisayarın işlemcisi ne, bi bak", "system_info"),
+        ("bugün euro kaç lira bir bak", "web_search"),
+        ("ankarada yarın yağmur var mı araştır", "web_search"),
+        ("galatasaray maçı saat kaçta", "web_search"),
+        ("vs codeu aç sonra spotifyı da aç", "open_application"),
+    ],
+)
+def test_everyday_requests_get_their_tool(text: str, tool: str) -> None:
+    # Gerçek kullanım kümesinde (2026-12-19) bu istekler yalnız saat aracıyla ya da tam setle
+    # gidiyordu; küçük model işi yapamıyor ya da uyduruyordu.
+    names = route_tools(text)
+    assert names is not None and tool in names

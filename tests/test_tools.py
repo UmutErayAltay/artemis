@@ -41,6 +41,8 @@ async def invoke(context: ToolContext, tool_name: str, **arguments: Any) -> Tool
 async def test_filesystem_lifecycle_uses_real_files(tool_context: ToolContext) -> None:
     root = tool_context.workspace
     assert (await invoke(tool_context, "create_directory", path="arşiv")).success
+    again = await invoke(tool_context, "create_directory", path="arşiv")
+    assert again.success and "zaten var" in again.message
     text = "İlk satır\r\nİkinci satır\r\n"
     assert (await invoke(tool_context, "create_file", path="not.txt", content=text)).success
     assert (root / "not.txt").read_bytes() == text.encode("utf-8")

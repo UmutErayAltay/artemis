@@ -343,7 +343,9 @@ class MediaControl(BaseTool):
             or not context.user_text
         ):
             return args
-        target = args.target if args.target != "auto" else _media_target_from(context.user_text)
+        # Hedefi modelin tahmini değil kullanıcının sözü belirler: "duraklat" deyip iki kaynak
+        # çalarken model music seçerse yanlış kaynak durur; auto ise servis hangisi diye sorar.
+        target = _media_target_from(context.user_text)
         action = _media_action_from(context.user_text, args.action)
         if action == args.action and target == args.target:
             return args

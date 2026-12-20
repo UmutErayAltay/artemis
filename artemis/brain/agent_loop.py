@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 from artemis.brain import prompts_en
 from artemis.brain.context_budget import fit_tools_to_context
 from artemis.brain.conversation import (
+    EARLIER_REQUESTS_PREFIX,
     HISTORY_PREFIX,
     NORMAL_BODY_CHARS,
     ContextWindow,
@@ -37,12 +38,14 @@ from artemis.brain.light_mode import (
     completion_check_message,
     intercept,
     light_head,
+    names_for_groups,
     narrowed_definitions,
     needs_completion_check,
     needs_nudge,
     nudge_message,
     repair_tool_calls,
     repeat_hint,
+    route_groups,
     start_light,
     validation_hint,
     wants_apps,
@@ -841,11 +844,19 @@ class AgentLoop:
         history_texts = tuple(
             message.content
             for message in past
-            if message.role == "user" and not message.content.startswith(HISTORY_PREFIX)
+            if message.role == "user"
+            and not message.content.startswith((HISTORY_PREFIX, EARLIER_REQUESTS_PREFIX))
         )
         if light is not None and history_texts:
             # "Onu sil" önceki turda adı geçen dosyaya işaret edebilir; yalnız ilk istekte engelle.
             light.ambiguous_target = False
+            # "Onu oku" hiçbir gruba uymaz; yalnız saat aracı sunulunca küçük model işi yapamıyordu
+            # (heldout2 h2_cok_tur_c). Grup çıkmazsa önceki isteğin grupları devralınır.
+            if not light.groups:
+                inherited = route_groups(history_texts[-1])
+                if inherited:
+                    light.groups = inherited
+                    light.names = names_for_groups(inherited, text)
         messages, history_private, started_at = self._opening_messages(
             text,
             attachment,

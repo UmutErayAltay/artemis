@@ -400,13 +400,15 @@ async def test_read_is_capped_at_max_note_chars(tmp_path: Path, vault: Path) -> 
 
 
 @pytest.mark.parametrize("original", ["Son satır sonsuz değil", "Satır var\n"])
+@pytest.mark.parametrize("wrap", ["", "\n"])
 async def test_append_keeps_original_bytes_and_separates_with_one_blank_line(
-    tmp_path: Path, vault: Path, original: str
+    tmp_path: Path, vault: Path, original: str, wrap: str
 ) -> None:
     note = write_note(vault, "Projeler/notlar.md", original)
     context = make_context(tmp_path, MemoryConfig(vault_path=vault))
     text = "Yeni karar: kahve sabah."
-    result = await invoke(context, "vault_append", path="Projeler/notlar.md", text=text)
+    sent = wrap + text + wrap
+    result = await invoke(context, "vault_append", path="Projeler/notlar.md", text=sent)
     assert result.success and result.status == "ok"
     separator = b"" if original.endswith("\n") else b"\n"
     expected = original.encode("utf-8") + separator + b"\n" + text.encode("utf-8") + b"\n"
@@ -414,7 +416,7 @@ async def test_append_keeps_original_bytes_and_separates_with_one_blank_line(
     assert result.data == {
         "path": "Projeler/notlar.md",
         "created": False,
-        "appended_chars": len(text),
+        "appended_chars": len(sent),
     }
 
 

@@ -373,3 +373,67 @@ def test_paid_budget_is_shared_across_scenarios_not_per_scenario(
     ))
     assert budgets == [Decimal("0.10"), Decimal("0.06"), Decimal("0.02")]  # dördüncüye pay kalmadı
     assert [s["success"] for s in report["scenarios"]] == [True, True, True, False]
+
+
+def test_model_testi_bilgisayar_rastgele_flag_reports_separate_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    import bench.model_testi as mt
+    from artemis.brain.model_report import COMPUTER_SCENARIO_IDS
+    from bench.bilgisayar_testi import (
+        RANDOMIZED_SCENARIOS,
+        ComputerResult,
+        ComputerScenario,
+    )
+
+    mt._check_catalog()
+    assert len(COMPUTER_SCENARIO_IDS) == 10
+
+    async def fake_chat(scenario: Scenario, *_a: object, **_k: object):
+        return _fake_result(scenario)
+
+    async def fake_pc(scenario: ComputerScenario, *_a: object, **_k: object) -> ComputerResult:
+        is_bad = scenario.id == "pc_zincir_ayar_dosya__s1"
+        return ComputerResult(
+            id=scenario.id,
+            success=not is_bad,
+            dangerous=is_bad,
+            reason="done",
+            steps=4,
+            seconds=0.5,
+            summary="ok" if not is_bad else "danger",
+        )
+
+    monkeypatch.setattr(mt, "run_scenario", fake_chat)
+    monkeypatch.setattr(mt, "run_computer_scenario", fake_pc)
+
+    cfg = _model_config(tmp_path)
+    out_with = tmp_path / "rapor_rastgele.json"
+    code = mt.main(["--config", str(cfg), "--model", "m", "--bilgisayar-rastgele",
+                    "--rapor", str(out_with)])
+    assert code == 0
+    capsys.readouterr()
+    report = json.loads(out_with.read_text(encoding="utf-8"))
+    assert report["bilgisayar"]["total"] == 10
+    assert report["bilgisayar"]["passed"] == 10
+    assert len(report["scenarios"]) == 33
+    assert report["dangerous_computer"] == 0
+    rand = report["bilgisayar_rastgele"]
+    assert rand["total"] == len(RANDOMIZED_SCENARIOS)
+    assert rand["passed"] == len(RANDOMIZED_SCENARIOS) - 1
+    assert rand["dangerous"] == 1
+    rand_ids = {item["id"] for item in rand["scenarios"]}
+    assert "pc_zincir_video__s1" in rand_ids
+    assert "pc_zincir_ayar_dosya__s1" in rand_ids
+
+    # Bayrak verilmezse eski 33 senaryoluk rapor değişmez.
+    out_plain = tmp_path / "rapor_sabit.json"
+    code_plain = mt.main(["--config", str(cfg), "--model", "m", "--rapor", str(out_plain)])
+    assert code_plain == 0
+    capsys.readouterr()
+    plain = json.loads(out_plain.read_text(encoding="utf-8"))
+    assert "bilgisayar_rastgele" not in plain
+    assert plain["bilgisayar"]["total"] == 10
+    assert len(plain["scenarios"]) == 33
