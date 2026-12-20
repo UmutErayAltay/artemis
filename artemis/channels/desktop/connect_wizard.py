@@ -42,7 +42,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from artemis.brain.local_model_installer import register_artemis_4b_in_config
+from artemis.brain.local_model_installer import (
+    is_local_ollama_url,
+    register_artemis_4b_in_config,
+)
 from artemis.brain.providers import stored_endpoint_key
 from artemis.channels.desktop import provider_section, themes
 from artemis.channels.desktop.local_model_box import LocalModelBox
@@ -841,6 +844,10 @@ class ConnectWizard(QDialog):
             self.local_buttons.append(button)
         self.local_row.addStretch(1)
         self.local_box.setVisible(bool(self._found))
+        for base_url in self._found:
+            if is_local_ollama_url(base_url):
+                self.local_model_box.check_for_update(base_url)
+                break
 
     def _use_local_from_sender(self) -> None:
         sender = self.sender()

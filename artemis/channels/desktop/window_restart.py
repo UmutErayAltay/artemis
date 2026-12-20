@@ -310,6 +310,38 @@ def announce_update(window: DesktopWindow, result: object) -> None:
     box.open()
 
 
+def announce_local_model_update(window: DesktopWindow) -> None:
+    """Açılışta eski `artemis-4b` yapısı bulunursa sorar; indirme yalnız "Güncelle" ile.
+
+    Kipsizdir, açılışı bekletmez; varsayılan düğme "Sonra"dır (2.5 GB indirme sessizce başlamaz).
+    """
+    if window._exiting or window._demo:
+        return
+    box = QMessageBox(window)
+    box.setIcon(QMessageBox.Icon.Information)
+    box.setWindowTitle(t("Yerel model güncellemesi"))
+    box.setText(t("Yeni artemis-4b sürümü yayımlandı (~2.5 GB)."))
+    box.setInformativeText(t("Şimdi indirip güncellemek ister misin?"))
+    update_button = box.addButton(t("Güncelle"), QMessageBox.ButtonRole.AcceptRole)
+    later_button = box.addButton(t("Sonra"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(later_button)
+
+    def on_clicked(button: object) -> None:
+        if button is update_button:
+            window._open_settings_section("Model")
+            QTimer.singleShot(
+                0,
+                lambda: window.settings_panel.sections.scroll_area.ensureWidgetVisible(
+                    window.settings_panel.providers.local_model_box
+                ),
+            )
+            window.settings_panel.providers.local_model_box.start_install()
+
+    box.buttonClicked.connect(on_clicked)
+    box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    box.open()
+
+
 def restart_runtime(window: DesktopWindow) -> None:
     """Config değişince çalışma zamanını yeniden kurar (Uygula ve sağlayıcı kaydı)."""
     if window.settings_panel.pet.creator is not None:

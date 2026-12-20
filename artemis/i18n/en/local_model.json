@@ -12,11 +12,16 @@
   "Ollama modeli kaydedemedi (çıkış kodu {code}).": "Ollama failed to register the model (exit code {code}).",
   "Ollama'ya kaydediliyor...": "Registering with Ollama...",
   "Qwen3-4B (QLoRA, Apache-2.0, ~2.5 GB) — Ollama ile tamamen yerel ve ücretsiz çalışır.": "Qwen3-4B (QLoRA, Apache-2.0, ~2.5 GB) — runs completely locally and free with Ollama.",
+  "Yerel model güncellemesi": "Local model update",
   "Yerel model: artemis-4b": "Local model: artemis-4b",
   "Yapılandırma doğrulanamadı ({error_type}). Ayar dosyasını kontrol edin.": "Could not validate configuration ({error_type}). Check the settings file.",
+  "Yeni artemis-4b sürümü var (~2.5 GB).": "A new artemis-4b version is available (~2.5 GB).",
+  "Yeni artemis-4b sürümü yayımlandı (~2.5 GB).": "A new artemis-4b release is available (~2.5 GB).",
+  "artemis-4b güncelle": "Update artemis-4b",
   "artemis-4b indir ve kur": "Download and install artemis-4b",
   "artemis-4b kuruldu ve eklendi.": "artemis-4b installed and added.",
   "artemis-4b kuruldu ve yapılandırmaya eklendi.": "artemis-4b installed and added to configuration.",
   "artemis-4b kuruldu.": "artemis-4b installed.",
-  "İptal ediliyor…": "Cancelling…"
+  "İptal ediliyor…": "Cancelling…",
+  "Şimdi indirip güncellemek ister misin?": "Would you like to download and update now?"
 }
