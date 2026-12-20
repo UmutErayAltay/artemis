@@ -26,7 +26,7 @@ jobs:
       # Yankı engelleme (ADR 0038): gerçek WebRTC AEC testi livekit ister; sunucuya bağlanılmaz.
       - run: python -m pip install -c packaging/constraints.txt livekit==1.1.20
       # Değerlendirme corpus'u (ADR 0045): parquet okuma testi; ağa çıkılmaz.
-      - run: python -m pip install -c packaging/constraints.txt pyarrow==25.0.1
+      - run: python -m pip install -c packaging/constraints.txt pyarrow==26.0.1
       # Ses yolu (ADR 0067 VAD yedeği, ADR 0068 Smart Turn, av/hf_hub): bunlar kurulmadan
       # tests/test_vad_noise.py tümüyle atlanıyordu. `[voice]` eklisinin ağır kalanı (piper,
       # sounddevice) gerekmez; sürümler pyproject.toml ile aynı.
@@ -55,7 +55,7 @@ jobs:
           cache: pip
       - run: python -m pip install -c packaging/constraints.txt -e ".[dev,desktop]"
       # Tam pytest burada da koşar: `checks` ile aynı isteğe bağlı test bağımlılıkları.
-      - run: python -m pip install -c packaging/constraints.txt numpy==2.5.3 onnxruntime==1.31.0 livekit==1.1.20 pyarrow==25.0.1
+      - run: python -m pip install -c packaging/constraints.txt numpy==2.5.3 onnxruntime==1.31.0 livekit==1.1.20 pyarrow==26.0.1
       - name: Install Qt runtime libraries
         if: runner.os == 'Linux'
         run: |
