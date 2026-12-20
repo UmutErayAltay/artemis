@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import sys
 import tempfile
-import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -114,6 +113,7 @@ from artemis.channels.desktop.window_layout import (
     page_frame,
 )
 from artemis.channels.desktop.window_restart import (
+    announce_local_model_update,
     announce_update,
     apply_settings,
     check_provider,
@@ -541,6 +541,9 @@ class DesktopWindow(QMainWindow):
         self.settings_panel.pet.model_settings_requested.connect(self._open_model_settings)
         self.settings_panel.update_section.install_ready.connect(self._install_update)
         self.settings_panel.update_section.update_available.connect(self._announce_update)
+        self.settings_panel.providers.local_model_box.update_available.connect(
+            self._announce_local_model_update
+        )
         self.settings_scroll = self.settings_panel
         # Ctrl+, her yerden Ayarlar'ı açar (pencere kapsamlı).
         self._settings_shortcut = QShortcut(QKeySequence("Ctrl+,"), self)
@@ -642,6 +645,9 @@ class DesktopWindow(QMainWindow):
 
     def _announce_update(self, result: object) -> None:
         announce_update(self, result)
+
+    def _announce_local_model_update(self) -> None:
+        announce_local_model_update(self)
 
     @property
     def _settings_restart_pending(self) -> bool:
@@ -1148,20 +1154,18 @@ def build_window(
     if isinstance(current, QApplication):
         gui_gc.install(current)  # betikler/testler run_desktop'suz de buradan geçer
         thread_shutdown.install_exit_hooks(current)
+    window = DesktopWindow(config_path, demo=demo, voice=voice, app=app)
     if not demo:
         # Geç içe aktarma: PySide6 yüklendikten sonra modül düzeyinde pydantic'i çekmek
         # shiboken içe aktarma kancasıyla döngüsel içe aktarma hatası verir (Windows/CI).
-        from artemis.brain.local_model_installer import (
-            ensure_ollama_running,
-            local_ollama_startup_url,
-        )
+        from artemis.brain.local_model_installer import local_ollama_startup_url
 
         ollama_url = local_ollama_startup_url(config_path)
         if ollama_url is not None:
-            threading.Thread(
-                target=ensure_ollama_running, args=(ollama_url,), daemon=True
-            ).start()
-    return DesktopWindow(config_path, demo=demo, voice=voice, app=app)
+            window.settings_panel.providers.local_model_box.check_for_update(
+                ollama_url, ensure_running=True
+            )
+    return window
 
 
 TRAY_RETRY_MS = 2000
