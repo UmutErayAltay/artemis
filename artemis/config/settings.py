@@ -731,6 +731,9 @@ class ComputerUseConfig(BaseModel):
     max_steps: int = Field(default=25, ge=1, le=100)
     max_minutes: float = Field(default=5.0, ge=0.5, le=30)
     screenshot_width: int = Field(default=1280, ge=640, le=2560)
+    # Çoklu monitörde yalnızca ön plan penceresinin bulunduğu monitörü yakalar (VLM tokenini
+    # yarıya indirir); varsayılan kapalı (tüm monitörler ayrı PNG gider).
+    active_monitor_only: bool = False
     step_delay_seconds: float = Field(default=0.3, ge=0, le=3)
     # ADR 0039 ek karar: "auto" oturum içi hassas adımları ve başlangıcı sormaz
     # (`computer_use`, `window_control`, `screen_read`, ADR 0077 ile `open_url`, 2026-11-18 ek

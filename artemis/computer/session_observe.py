@@ -8,12 +8,27 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-from artemis.computer.planner import describe_screens_context
+from artemis.computer.planner import describe_screens_context, monitor_index_for_rect
 from artemis.computer.session_core import SessionCore
 from artemis.computer.session_types import _MIN_INTERACTIVE_UIA, SessionResult, _Layout, _Screen
 
 if TYPE_CHECKING:
     from artemis.computer.windows import UiElement
+
+
+def _select_monitor_rects(
+    monitor_rects: list[tuple[int, int, int, int]],
+    window: tuple[int, tuple[int, int, int, int]] | None,
+    fg_pid: int | None,
+    own_pid: int,
+) -> list[tuple[int, int, int, int]]:
+    """Çoklu monitörde ön plan penceresinin bulunduğu monitörü döndürür."""
+    if not monitor_rects:
+        return []
+    if len(monitor_rects) == 1 or window is None or fg_pid == own_pid:
+        return [monitor_rects[0]]
+    index = monitor_index_for_rect(window[1], monitor_rects)
+    return [monitor_rects[index - 1]]
 
 
 class ObservationMixin(SessionCore):
@@ -128,7 +143,23 @@ class ObservationMixin(SessionCore):
                 # keşfi bu modülü içe aktardığı için üstte yüklense temel kurulum çökerdi.
                 from artemis.computer.png import screenshot_png
 
-                for left, top, width, height in monitor_rects:
+                fg_pid: int | None = None
+                if self._config.active_monitor_only and len(monitor_rects) > 1:
+                    try:
+                        _, fg_pid = await asyncio.to_thread(self._backend.foreground_process)
+                    except (OSError, RuntimeError):
+                        fg_pid = None
+                capture_rects = (
+                    _select_monitor_rects(
+                        monitor_rects,
+                        self._layout.window if self._layout else None,
+                        fg_pid,
+                        self._own_pid,
+                    )
+                    if self._config.active_monitor_only and len(monitor_rects) > 1
+                    else monitor_rects
+                )
+                for left, top, width, height in capture_rects:
                     if self._clock() >= limit:
                         return self._result("timeout", "Oturum süresi doldu.")
                     if self._stop.is_set():

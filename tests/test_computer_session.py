@@ -1933,3 +1933,45 @@ async def test_invalid_action_retry_drops_short_output_cap() -> None:
     await env.run()
     assert "num_predict" in seen[0]
     assert "num_predict" not in seen[1] and "format" in seen[1]
+
+
+async def test_active_monitor_only_captures_only_foreground_monitor() -> None:
+    monitors = [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]
+    env = Env(click(100, 50, screen=1), DONE, YES)
+    env.backend = FakeBackend(monitor_rects=monitors)
+    env.backend.window = (9, (2000, 100, 3200, 900))
+    env.backend.point_window = 9
+    env.config = ComputerUseConfig(
+        enabled=True,
+        observation="screen",
+        step_delay_seconds=0,
+        active_monitor_only=True,
+        screenshot_width=1920,
+    )
+    env.approve_result = True
+    result = await env.run()
+    assert result.reason == "done"
+    assert env.backend.captured_rects
+    assert all(rect == (1920, 0, 1920, 1080) for rect in env.backend.captured_rects)
+    clicks = [call for call in env.backend.calls if call[0] == "click"]
+    assert clicks and clicks[0][1] >= 1920
+
+
+async def test_active_monitor_only_false_captures_both_monitors() -> None:
+    monitors = [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]
+    env = Env(DONE, YES)
+    env.backend = FakeBackend(monitor_rects=monitors)
+    env.backend.window = (9, (2000, 100, 3200, 900))
+    env.config = ComputerUseConfig(
+        enabled=True,
+        observation="screen",
+        step_delay_seconds=0,
+        active_monitor_only=False,
+        screenshot_width=1280,
+    )
+    env.approve_result = True
+    result = await env.run()
+    assert result.reason == "done"
+    assert (0, 0, 1920, 1080) in env.backend.captured_rects
+    assert (1920, 0, 1920, 1080) in env.backend.captured_rects
+
