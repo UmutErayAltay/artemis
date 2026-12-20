@@ -182,7 +182,7 @@ def _string(value: Any) -> str:
 def _tokens(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ProviderError("Sağlayıcı güvenilir token kullanımı döndürmedi.")
-    return cast(int, value)
+    return value
 
 
 def _usage(model: ModelConfig, input_tokens: Any, output_tokens: Any) -> Usage:

@@ -198,7 +198,7 @@ class EchoReference:
 
         mono = samples.reshape((-1, channels)).mean(axis=1)
         mono = np.clip(mono, -32768, 32767)
-        return mono.astype("<i2").tobytes()
+        return bytes(mono.astype("<i2").tobytes())
 
     def pull(self, samples: int, at: float | None = None) -> bytes:
         """İstenen örnekleri tüketir; eksik kısmı sessizlikle doldurur.
