@@ -510,3 +510,61 @@ async def test_taught_alias_spoken_as_two_words_is_not_misheard(tmp_path: Path) 
     context.user_text = "VS kod aç."
     await _dispatch(context, "open_application", {"name": "Visual Studio Code"})
     assert desktop.opened == [APPS["Visual Studio Code"]]
+
+
+async def test_shared_prefix_does_not_bypass_ambiguity_guard(tmp_path: Path) -> None:
+    apps = {
+        **APPS,
+        "Microsoft Word": "startapp:Microsoft Word|winword.exe",
+        "Microsoft Excel": "startapp:Microsoft Excel|excel.exe",
+        "Microsoft Teams": "startapp:Microsoft Teams|teams.exe",
+    }
+    context, desktop = _context(tmp_path, applications=apps)
+    context.user_text = "Microsoft'u aç."
+    result, _ = await _dispatch(context, "open_application", {"name": "Microsoft Word"})
+    assert desktop.opened == []
+    assert result.status == "error"
+    assert len(result.data["candidates"]) == 3
+    assert all(name.startswith("Microsoft ") for name in result.data["candidates"])
+
+    # Üç adaylı katalogda tüm adaylar birlikte döner.
+    three_dir = tmp_path / "three"
+    three_dir.mkdir()
+    three_apps = {k: v for k, v in apps.items() if k != "Microsoft Edge"}
+    context3, desktop3 = _context(three_dir, applications=three_apps)
+    context3.user_text = "Microsoft'u aç."
+    result3, _ = await _dispatch(context3, "open_application", {"name": "Microsoft Word"})
+    assert desktop3.opened == []
+    assert {"Microsoft Word", "Microsoft Excel", "Microsoft Teams"} <= set(
+        result3.data["candidates"]
+    )
+
+    context.user_text = "Code'u aç."
+    result, _ = await _dispatch(context, "open_application", {"name": "Visual Studio Code"})
+    assert desktop.opened == []
+    assert result.status == "error"
+    assert {"Claude Code", "Visual Studio Code"} <= set(result.data["candidates"])
+
+
+@pytest.mark.parametrize(
+    ("said", "target"),
+    [
+        ("Word'ü aç.", "Microsoft Word"),
+        ("Microsoft Word'ü aç.", "Microsoft Word"),
+        ("Brave'i aç.", "Brave"),
+    ],
+)
+async def test_distinct_or_full_name_still_opens_with_shared_words_and_uninstaller(
+    tmp_path: Path, said: str, target: str
+) -> None:
+    apps = {
+        **APPS,
+        "Microsoft Word": "startapp:Microsoft Word|winword.exe",
+        "Microsoft Excel": "startapp:Microsoft Excel|excel.exe",
+        "Microsoft Teams": "startapp:Microsoft Teams|teams.exe",
+    }
+    context, desktop = _context(tmp_path, applications=apps)
+    context.user_text = said
+    result, _ = await _dispatch(context, "open_application", {"name": target})
+    assert result.status == "sent"
+    assert desktop.opened == [apps[target]]

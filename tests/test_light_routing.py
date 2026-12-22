@@ -312,3 +312,47 @@ def test_deep_research_routes_to_research_start_without_web_search(text: str) ->
 def test_quick_fact_queries_keep_web_search(text: str) -> None:
     names = route_tools(text)
     assert names is not None and "web_search" in names
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "proje klasörü oluştur",
+        "Projeler adlı klasör oluştur.",
+        "notlar klasöründe içinde 'Haftalık plan' yazan plan.txt oluştur",
+        "create a folder named project",
+        "posta.eml dosyasındaki maili özetle.",
+        "Ekim planı yazan takvim.txt dosyası artık lazım değil, silebilirsin.",
+        "toplanti.txt'de toplantı hangi gün yazıyor?",
+        "taslak.md diye bir dosya aç, içine tam olarak 'Çarşamba toplantısı hazır' yaz.",
+    ],
+)
+def test_folder_names_stems_and_file_open_stay_in_files(text: str) -> None:
+    assert route_groups(text) == ["files"]
+    assert route_tools(text) is not None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kişisel/tercihler.md notumu oku, sonra sonuna aynen şunu ekle: Yarın 10:00 diş randevusu.",
+        "Projeler/yapilacak.md notumu oku, sonra sonuna aynen şunu ekle: Cuma günü sunum provası.",
+        "Kaynaklar/tarif.md notumu özetle.",
+    ],
+)
+def test_vault_note_paths_and_literal_append_stay_in_notes_memory(text: str) -> None:
+    assert route_groups(text) == ["notes_memory"]
+    assert route_tools(text) is not None
+
+
+def test_notunda_declension_routes_vault_and_file_without_overflow() -> None:
+    text = "Kişisel/okuma.md notunda hangi kitap yazıyor? Adını kitap.txt dosyasına yaz."
+    assert set(route_groups(text)) == {"files", "notes_memory"}
+    names = route_tools(text)
+    assert names is not None
+    assert {"vault_read_note", "create_file"} <= names
+
+
+def test_english_negation_does_not_trigger_notes_memory() -> None:
+    text = "Create the folder backup, copy invoice.txt into it and do not touch other files."
+    assert "notes_memory" not in route_groups(text)
