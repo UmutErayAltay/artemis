@@ -529,17 +529,21 @@ def test_action_schema_forces_the_fields_each_action_needs() -> None:
 
     from artemis.computer.actions import Action, action_schema
 
-    branches = {b["properties"]["type"]["const"]: b for b in action_schema()["anyOf"]}
-    assert set(branches) == set(get_args(Action.model_fields["type"].annotation))
     sample = {"screen": 1, "x": 5, "y": 5, "element": 3, "text": "a", "keys": "enter", "dy": 3,
               "seconds": 1, "reason": "r"}
-    for kind, branch in branches.items():
-        needed = branch["required"]
-        assert list(branch["properties"])[: len(needed) - 1] == needed[:-1]  # `reason`dan önce
-        Action.model_validate({"type": kind, **{k: sample[k] for k in needed if k != "type"}})
-        for name in needed[1:-1]:
+    kinds = set()
+    for branch in action_schema()["anyOf"]:
+        fields = [next(iter(part["properties"].items())) for part in branch["allOf"][:-1]]
+        (first, spec), names = fields[0], [name for name, _ in fields]
+        # Ollama nesne anahtarlarını sıralar; `type` ilk, `reason` son zorunlu alan kalmalı.
+        assert first == "type" and names[-1] == "reason"
+        kind = spec["const"]
+        kinds.add(kind)
+        Action.model_validate({"type": kind, **{k: sample[k] for k in names[1:]}})
+        for name in names[1:-1]:
             if name != "screen":  # screen varsayılanı 1
                 with pytest.raises(ValueError):
                     Action.model_validate({
-                        "type": kind, **{k: sample[k] for k in needed if k not in ("type", name)}
+                        "type": kind, **{k: sample[k] for k in names[1:] if k != name}
                     })
+    assert kinds == set(get_args(Action.model_fields["type"].annotation))

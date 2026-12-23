@@ -179,7 +179,7 @@ class Action(BaseModel):
 # Eylem türü -> (`reason`dan önceki zorunlu alanlar, sonraki isteğe bağlı alanlar). Sıra yerel
 # modellerin eğitim verisiyle aynıdır: dilbilgisi alanları yalnız bu sırada yazdırır.
 _FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "click_element": (("element",), ("double", "button")),
+    "click_element": (("element",), ("ratio", "double", "button")),
     "click": (("screen", "x", "y"), ("double", "button")),
     "hover": (("screen", "x", "y"), ()),
     "type": (("text",), ("clear",)),
@@ -195,24 +195,31 @@ def action_schema() -> dict[str, Any]:
     """Yerel modelin çıktı dilbilgisi: her eylem türü kendi zorunlu alanlarını yazmak zorundadır.
 
     Düz `Action` şemasında yalnız `type` ve `reason` zorunluydu; model numarasız `click_element`
-    yazıyordu (`artemis-vlm-4b` kalabalık ölçümünde 207 adımın 140'ı, 2026-12-23)."""
+    yazıyordu (`artemis-vlm-4b` kalabalık ölçümünde 207 adımın 140'ı, 2026-12-23).
+
+    Alanlar tek `properties` yerine `allOf` dizisindedir: Ollama (0.40) nesne anahtarlarını
+    alfabeye göre sıralıyor, model `type`dan önce `element` yazmak zorunda kalıyordu. Dizinin
+    sırası korunur; `allOf` içindeki `anyOf` llama.cpp'de isteğe bağlı alan demektir."""
     declared = Action.model_json_schema()["properties"]
     # `int | None` alanlarında null dalı atılır: zorunlu alan boş yazılamaz.
     plain = {name: spec["anyOf"][0] if "anyOf" in spec else spec for name, spec in declared.items()}
     plain["text"] = {"type": "string", "minLength": 1}
     plain["x"] = plain["y"] = {"type": "integer", "minimum": 0}
-    branches = []
-    for kind, (needed, optional) in _FIELDS.items():
-        ratio = ("ratio",) if kind == "click_element" else ()
-        tail = (*optional, "thought", "sensitive", "observed", "progress")
-        order = (*needed, *ratio, "reason", *tail)
-        branches.append({
-            "type": "object",
-            "properties": {"type": {"const": kind}, **{name: plain[name] for name in order}},
-            "required": ["type", *needed, "reason"],
-            "additionalProperties": False,
-        })
-    return {"anyOf": branches}
+
+    def field(name: str, spec: Any) -> dict[str, Any]:
+        return {"type": "object", "properties": {name: spec}}
+
+    return {"anyOf": [
+        {"allOf": [
+            field("type", {"const": kind}),
+            *(field(name, plain[name]) for name in (*needed, "reason")),
+            {"anyOf": [
+                field(name, plain[name])
+                for name in (*optional, "thought", "sensitive", "observed", "progress")
+            ]},
+        ]}
+        for kind, (needed, optional) in _FIELDS.items()
+    ]}
 
 
 def _is_key(part: str) -> bool:
