@@ -167,7 +167,9 @@ class VerifyMixin(ObservationMixin):
                 done_text=done_text,
                 screens=captured,
                 elements_block=(
-                    "\n" + render_elements(shown) if observation in ("both", "hybrid") else ""
+                    "\n" + render_elements(shown, self._marks)
+                    if observation in ("both", "hybrid")
+                    else ""
                 ),
                 with_images=True,
                 elements=[],
@@ -178,7 +180,7 @@ class VerifyMixin(ObservationMixin):
                 goal=goal,
                 done_text=done_text,
                 screens=(),
-                elements_block="",
+                elements_block=render_elements(shown, self._marks),
                 with_images=False,
                 elements=shown,
                 context_block=context_block,

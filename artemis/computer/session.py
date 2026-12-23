@@ -441,7 +441,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
                 layout = self._layout
             shown = self._fit(elements, len(screens) if step_images else 0)
             self._elements = {item.id: item for item in shown}
-            elements_block = "\n" + _render_elements(shown)
+            elements_block = "\n" + _render_elements(shown, self._marks)
         self._step_has_image = step_images
         return _StepView(screens, layout, elements, elements_block, step_images)
 

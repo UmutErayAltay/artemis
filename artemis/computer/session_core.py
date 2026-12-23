@@ -25,6 +25,7 @@ class SessionCore:
     _own_pid: int
     _context_window: int | None = None
     _goal: str = ""
+    _marks: dict[int, str] = {}  # noqa: RUF012 - `_fit` örnekte yeniden atar
     _stop: threading.Event
     _clock: Callable[[], float]
     _sleep: Callable[[float], Awaitable[None]]

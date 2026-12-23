@@ -13,6 +13,7 @@ from artemis.computer.planner import (
     elements_char_budget,
     fit_elements,
     monitor_index_for_rect,
+    ordinal_marks,
 )
 from artemis.computer.session_core import SessionCore
 from artemis.computer.session_types import _MIN_INTERACTIVE_UIA, SessionResult, _Layout, _Screen
@@ -43,6 +44,7 @@ class ObservationMixin(SessionCore):
         """Listeyi modelin bağlam penceresine sığdırır; kırpma denetime yazılır."""
         budget = elements_char_budget(self._context_window, images)
         shown = fit_elements(elements, self._goal, budget)
+        self._marks = ordinal_marks(elements, f"{self._goal} {self._user_text or ''}")
         if len(shown) < len(elements):
             self._audit.emit("computer_elements_trimmed", total=len(elements), shown=len(shown))
         return shown

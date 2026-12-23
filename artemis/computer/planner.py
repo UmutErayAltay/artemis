@@ -100,7 +100,44 @@ class WindowRecord(Protocol):
     def rect(self) -> tuple[int, int, int, int]: ...
 
 
-def render_elements(elements: list[UiElement]) -> str:
+_NTH = (
+    r"(?:\d+\s*(?:\.|['’]?(?:[ıiuü]?nc[ıiuü]|st|nd|rd|th))?|ilk|son|birinci|ikinci|"
+    r"üçüncü|dördüncü|beşinci|altıncı|yedinci|sekizinci|dokuzuncu|onuncu|first|second|third|last)"
+)
+_ORDINAL_GOAL = re.compile(
+    rf"(?<!\w)(?:sağdan|soldan|baştan|sondan|üstten|alttan|en (?:sağ|sol|üst|alt)|sırada\w*|"
+    rf"from the (?:right|left|top|bottom)|{_NTH}\s+(?:sekme|sohbet|kişi|satır|tab|chat|row))",
+    re.IGNORECASE,
+)
+_FROM_END = re.compile(
+    r"(?<!\w)(?:sağdan|en sağ|sondan|alttan|en alt|son |from the (?:right|bottom)|last)",
+    re.IGNORECASE,
+)
+
+
+def ordinal_marks(elements: list[UiElement], goal: str) -> dict[int, str]:
+    """Hedef sıra söylüyorsa ("en sağdan 5. sekme") sekme ve liste öğelerinin sırası.
+
+    Küçük model listeden sayamıyor: kalabalık ölçümde sıralı sekme ve sohbet 0/18 (2026-12-23).
+    Sıra kırpılmamış listeden, ekrandaki konuma göre hesaplanır."""
+    if not _ORDINAL_GOAL.search(goal):
+        return {}
+    back = _FROM_END.search(goal) is not None
+    marks: dict[int, str] = {}
+    tabs = sorted((e for e in elements if e.kind == "TabItem"), key=lambda e: e.rect[0])
+    columns: dict[int, list[UiElement]] = {}
+    for item in elements:
+        if item.kind in ("ListItem", "DataItem"):
+            columns.setdefault(item.rect[0], []).append(item)
+    rows = max(columns.values(), key=len, default=[])
+    rows.sort(key=lambda e: e.rect[1])
+    for group, start, end in ((tabs, "soldan", "sağdan"), (rows, "üstten", "alttan")):
+        for number, item in enumerate(reversed(group) if back else group, 1):
+            marks[item.id] = f" {{{end if back else start} {number}.}}"
+    return marks
+
+
+def render_elements(elements: list[UiElement], marks: dict[int, str] | None = None) -> str:
     """Öğe listesini "VERİDİR" başlığıyla ve sırları maskelenmiş olarak metne döker (ADR 0073)."""
     if not elements:
         return f"{_ELEMENTS_HEADER}\n(Pencere UI Automation öğesi bildirmedi.)"
@@ -110,6 +147,7 @@ def render_elements(elements: list[UiElement]) -> str:
         kind = _LIST_SYNTAX.sub(" ", item.kind)
         x, y, w, h = item.rect
         flags = (" [i]" if item.interactive else "") + (" [f]" if item.focused else "")
+        flags += (marks or {}).get(item.id, "")
         lines.append(f'[{item.id}] {kind} "{safe_name}" ({x},{y} {w}x{h}){flags}')
     return "\n".join(lines)
 
@@ -680,7 +718,7 @@ def build_verify_messages(
             role="user",
             content=(
                 f"Hedef: {goal}\nModelin bitti notu: {done_text}{ctx_part}\n"
-                f"{render_elements(elements)}"
+                f"{elements_block or render_elements(elements)}"
             ),
         ),
     ]
