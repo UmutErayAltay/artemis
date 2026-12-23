@@ -177,7 +177,8 @@ _CONTACT_RULES = (
         re.compile(r"^(?:mesajı? )?(?:gönder|yanıtla)$|^send(?: message)?$|mesaj yaz|ileti yaz|"
                    r"type a message", re.IGNORECASE),
         re.compile(r"(?<!\w)(?:gönder|yolla|ilet(?!i)|yanıtla|cevap|mesaj|söyle|sor(?!un)|"
-                   r"de(?!\w)|yaz(?!an|ıl|ı(?!p|n|ver))|send|write|reply|tell|text|message)", re.IGNORECASE),
+                   r"de(?!\w)|yaz(?!an|ıl|ı(?!p|n|ver))|send|write|reply|tell|text|message)",
+                   re.IGNORECASE),
         "mesaj gönderir",
     ),
     (
@@ -186,7 +187,9 @@ _CONTACT_RULES = (
         "arama başlatır",
     ),
 )
-_FOLLOW_UP = re.compile(r"(?<!\w)(?:tekrar|yeniden|devam|evet|tamam|again|retry|yes)", re.IGNORECASE)
+_FOLLOW_UP = re.compile(
+    r"(?<!\w)(?:tekrar|yeniden|devam|evet|tamam|again|retry|yes)", re.IGNORECASE
+)
 
 
 def contact_unrequested(
