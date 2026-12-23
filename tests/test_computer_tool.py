@@ -246,7 +246,8 @@ async def test_happy_path_is_verified_on_screen(tmp_path: Path) -> None:
     assert result.external is True and result.content_kind == "screen"
     assert result.data == {"reason": "done", "steps": 1, "verified": True}
     assert "Bitti." in result.message and "Ekranda doğrulandı" in result.message
-    assert backend.calls == [("click", 2, 1, "left", False)]
+    # Yerel model 0-1000 ölçeğinde nokta verir: (2, 1) küçük ekranda köşeye düşer.
+    assert backend.calls == [("click", 0, 0, "left", False)]
     assert host.sessions == 1 and host.steps == ["Adım 1: deneme"]
     assert state.tainted is True
 

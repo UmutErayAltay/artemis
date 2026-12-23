@@ -133,6 +133,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         strict: bool = False,
         planner: Provider | None = None,
         context_window: int | None = None,
+        relative_coords: bool = False,
     ) -> None:
         # Verilen bellek aynı mesajdaki önceki çağrıdan gelir: kayıtları "önceki çağrı" olur.
         self._memory = memory if memory is not None else SessionMemory()
@@ -166,6 +167,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._strict = strict
         # Yürütücü modelin bağlam penceresi: kalabalık öğe listesi buna göre kısaltılır.
         self._context_window = context_window
+        self._relative_coords = relative_coords  # yerel görsel model: 0-1000 ölçeği
         self._goal = ""
         # Kullanıcının kendi mesajı (ADR 0078); None: eski davranış, aile izni hedeften.
         self._user_text: str | None = None

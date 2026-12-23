@@ -191,7 +191,9 @@ class Env:
         deadline: float | None = None,
         esc_after_step: bool = False,
         mode: Callable[[], str] | None = None,
+        relative_coords: bool = False,
     ) -> None:
+        self.relative_coords = relative_coords
         self.esc_after_step = esc_after_step
         self.on_approve: Callable[[], None] | None = None
         self.mode = mode
@@ -224,6 +226,7 @@ class Env:
     ) -> SessionResult:
         session = ComputerSession(
             memory=memory,
+            relative_coords=self.relative_coords,
             provider=self.provider,
             backend=self.backend,
             approve=self._approve,
@@ -668,6 +671,15 @@ async def test_coordinates_are_scaled_to_screen() -> None:
     assert backend.calls == [("click", 640, 4, "left", False), ("scroll", 640, 4, 3)]
     assert "640x4 piksel" in env.provider.seen[0][-1].content
     assert env.audit.named("computer_step")[0]["x"] == 640
+
+
+async def test_local_vision_model_uses_the_0_1000_scale() -> None:
+    config = ComputerUseConfig(observation="screen", enabled=True, model="m", step_delay_seconds=0)
+    env = Env(click(500, 250), DONE, backend=FakeBackend(size=(1600, 800)), config=config,
+              relative_coords=True)
+    await env.run()
+    assert env.backend.calls == [("click", 800, 200, "left", False)]
+    assert "1000x1000 piksel" in env.provider.seen[0][-1].content
 
 
 async def test_out_of_bounds_coordinate_is_invalid() -> None:

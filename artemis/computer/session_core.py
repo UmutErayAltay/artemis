@@ -34,6 +34,7 @@ class SessionCore:
     _user_text: str | None
     _elements: dict[int, UiElement]
     _step_has_image: bool
+    _relative_coords: bool
     _last_used_vision: bool
     _steps: int
     _mode: Callable[[], str]

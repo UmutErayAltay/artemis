@@ -186,6 +186,10 @@ class ObservationMixin(SessionCore):
                     png, shot_size = await asyncio.to_thread(
                         screenshot_png, buffer, width, height, self._config.screenshot_width
                     )
+                    if self._relative_coords:
+                        # Qwen3-VL noktayı, piksel istense de 0-1000 ölçeğinde verir (ölçüm
+                        # 2026-12-23: eğitilmemiş model piksel ölçeğinde 4/69, bu ölçekte 19/69).
+                        shot_size = (1000, 1000)
                     screens.append(_Screen((left, top), (width, height), shot_size, png))
             else:
                 for left, top, width, height in monitor_rects:

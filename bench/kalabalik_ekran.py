@@ -710,13 +710,7 @@ class OracleProvider:
         return {**body, **extra, "sensitive": False}
 
     def _shot(self) -> tuple[int, int]:
-        from artemis.computer.png import screenshot_png
-
-        config = ComputerUseConfig()
-        _png, size = screenshot_png(
-            self.app.render()[0], self.app.width, self.app.height, config.screenshot_width
-        )
-        return size
+        return 1000, 1000  # yerel modelin koordinat ölçeği (session_observe)
 
 
 async def play(
@@ -749,6 +743,7 @@ async def play(
             on_step=lambda _l: None,
             provider_timeout=60,
             strict=True,
+            relative_coords=True,
             context_window=context_window,
         )
         provider.session = session

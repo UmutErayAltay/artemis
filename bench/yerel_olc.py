@@ -174,6 +174,7 @@ async def steps(
             on_step=lambda _l: None,
             provider_timeout=600,
             strict=True,
+            relative_coords=True,
             context_window=ctx,
         )
         provider.session = session
