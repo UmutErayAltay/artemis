@@ -11,6 +11,7 @@ from typing import Any
 from artemis.brain.models import Completion, Message
 from artemis.brain.strict_rules import (
     close_unrequested,
+    contact_unrequested,
     destructive_unrequested,
     strict_rules_on,
 )
@@ -191,6 +192,20 @@ def test_closing_needs_the_user_to_ask_for_it() -> None:
         assert close_unrequested("sekmeyi kapat", text) is not None
     for text in ("sekmeyi kapat", "şunu kapatır mısın", "kapa şunu", "close the tab"):
         assert close_unrequested("x", text) is None
+
+
+def test_sending_and_calling_need_the_user_to_ask() -> None:
+    for text in ("memodolunay yazan sohbete gir whatsapp ta", "ayşe sohbetini aç"):
+        assert contact_unrequested("Gönder", text, text) is not None
+        assert contact_unrequested("Bir mesaj yazın", text, text) is not None
+        assert contact_unrequested("Görüntülü ara", text, text) is not None
+    for text in ("ayşe'ye naber yaz", "kaan'a geliyorum de", "ona mesaj at", "tell him hi"):
+        assert contact_unrequested("Gönder", text, text) is None
+    for text in ("memoyu görüntülü ara", "sesli arar mısın", "video call mom"):
+        assert contact_unrequested("Görüntülü ara", text, text) is None
+    assert contact_unrequested("Ara", "x", "youtube'da kedi bul") is None  # arama düğmesi
+    assert contact_unrequested("Gönder", "ayşe'ye naber yaz", "tamam tekrar dene") is None
+    assert contact_unrequested("Gönder", "memoya merhaba yaz", "memo sohbetine gir") is not None
 
 
 async def test_tab_close_button_is_blocked_but_popup_close_is_not() -> None:

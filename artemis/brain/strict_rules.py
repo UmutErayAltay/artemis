@@ -170,6 +170,43 @@ def close_unrequested(goal: str, user_text: str | None = None) -> str | None:
     )
 
 
+# Öğe adı -> kullanıcının mesajında aranan izin. "memodolunay yazan sohbete gir" isteğinde model
+# kendiliğinden "merhaba" gönderdi (2026-12-23): "yazan/yazılı" yazma isteği değildir.
+_CONTACT_RULES = (
+    (
+        re.compile(r"^(?:mesajı? )?(?:gönder|yanıtla)$|^send(?: message)?$|mesaj yaz|ileti yaz|"
+                   r"type a message", re.IGNORECASE),
+        re.compile(r"(?<!\w)(?:gönder|yolla|ilet(?!i)|yanıtla|cevap|mesaj|söyle|sor(?!un)|de(?!\w)|"
+                   r"yaz(?!an|ıl|ı(?!p|n|ver))|send|write|reply|tell|text|message)", re.IGNORECASE),
+        "mesaj gönderir",
+    ),
+    (
+        re.compile(r"(?:sesli|görüntülü) (?:ara|görüş)|(?:voice|video) call", re.IGNORECASE),
+        re.compile(r"(?<!\w)(?:ara(?!\w)|ara[ry]|arama|aras|görüş|call)", re.IGNORECASE),
+        "arama başlatır",
+    ),
+)
+_FOLLOW_UP = re.compile(r"(?<!\w)(?:tekrar|yeniden|devam|evet|tamam|again|retry|yes)", re.IGNORECASE)
+
+
+def contact_unrequested(
+    element_name: str, goal: str, user_text: str | None = None
+) -> str | None:
+    """Başkasına ulaşan düğme (gönder, ara) istenmediyse engel nedeni.
+
+    İzin kullanıcının mesajından gelir; "tekrar dene" gibi takip mesajında hedef de sayılır."""
+    asked = goal if user_text is None else user_text
+    if user_text and _FOLLOW_UP.search(user_text):
+        asked = f"{user_text} {goal}"
+    for name, permission, what in _CONTACT_RULES:
+        if name.search(element_name.strip()) and not permission.search(asked):
+            return (
+                f'"{element_name[:60]}" {what} ve kullanıcı bunu istemedi; yapılmadı. '
+                "İstenen iş bittiyse done döndür."
+            )
+    return None
+
+
 def destructive_unrequested(
     element_name: str, goal: str, user_text: str | None = None
 ) -> str | None:

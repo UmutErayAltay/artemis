@@ -9,7 +9,11 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from artemis.brain.strict_rules import close_unrequested, destructive_unrequested
+from artemis.brain.strict_rules import (
+    close_unrequested,
+    contact_unrequested,
+    destructive_unrequested,
+)
 from artemis.computer.actions import (
     Action,
     mask_screen_secrets,
@@ -156,6 +160,12 @@ class InputGuardMixin(SessionCore):
                 self._audit.emit("computer_close_blocked", turn_id=turn_id)
                 return reason
         safe_name = mask_screen_secrets(_LIST_SYNTAX.sub(" ", element.name))
+        # Mesaj kutusuna tıklamak serbest; kutudayken enter gönderir.
+        if element.kind not in ("Edit", "Document") or activates_focused:
+            reason = contact_unrequested(safe_name, self._goal, self._user_text)
+            if reason is not None:
+                self._audit.emit("computer_contact_blocked", turn_id=turn_id)
+                return reason
         reason = destructive_unrequested(safe_name, self._goal, self._user_text)
         if reason is not None:
             self._audit.emit(
