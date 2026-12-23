@@ -211,9 +211,12 @@ def pick_window(goal: str, windows: Sequence[WindowInfo]) -> WindowInfo | None:
     def app(window: WindowInfo) -> str:
         return re.split(r"[.\s]", window.process.casefold(), maxsplit=1)[0]
 
-    named = {app(w) for w in windows if len(app(w)) > 3 and app(w) in words}
-    if not named:  # süreç adı ApplicationFrameHost olabilir: başlığı uygulama adı olan pencere
-        named = {app(w) for w in windows if len(w.title) > 3 and w.title.casefold() in words}
+    def said(name: str) -> bool:  # ekli yazım da sayılır: "painti", "whatsappta"
+        return len(name) > 3 and any(word.startswith(name) for word in words)
+
+    named = {app(w) for w in windows if said(app(w))}
+    if not named:  # süreç adı mspaint/ApplicationFrameHost olabilir: "Adsız - Paint" sonu
+        named = {app(w) for w in windows if said(w.title.casefold().rsplit(" - ", 1)[-1])}
     if not named and _BROWSER_WORDS.search(goal):
         named = {app(w) for w in windows} & _BROWSERS
     found = [w for w in windows if app(w) in named]

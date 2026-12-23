@@ -143,6 +143,15 @@ class WindowControl(BaseTool):
             except (AttributeError, OSError, RuntimeError, ValueError):
                 listed = None
             if listed is not None and listed.status == "ok" and listed.windows:
+                # Kullanıcı pencereyi adıyla söylediyse kod bulur; model listeyi görüp soruyordu.
+                from artemis.tools.plugins.computer import pick_window
+
+                named = pick_window(context.user_text, listed.windows)
+                if named is not None and named.id != args.window_id:
+                    outcome = await run_blocking(
+                        _service(context).control_window, named.id, args.action, screen=args.screen
+                    )
+                    return _result(outcome, {**data, "window_id": named.id})
                 windows = [
                     {
                         "id": item.id,

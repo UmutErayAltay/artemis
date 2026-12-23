@@ -932,3 +932,31 @@ def test_named_window_is_picked_only_when_unambiguous() -> None:
     assert picked("tarayıcıda one piece sekmesini aç") == 2
     assert picked("şunu kapat") is None
     assert pick_window("brave de sekmeyi aç", [win(2, "x - Brave", "brave", True), mail]) is None
+    paint = win(5, "Adsız - Paint", "mspaint")
+    assert pick_window("bi painti öne al", [*windows, paint]) == paint
+
+
+async def test_wrong_window_id_falls_back_to_the_window_the_user_named(tmp_path: Path) -> None:
+    from artemis.tools.system_control import SystemOutcome, WindowInfo
+
+    class Fake:
+        calls: list[tuple[int, str]] = []
+
+        def list_windows(self) -> SystemOutcome:
+            paint = WindowInfo(id=13, title="Adsız - Paint", process="mspaint", active=False)
+            return SystemOutcome("ok", "1 pencere", windows=(paint,))
+
+        def control_window(self, window_id: int, action: str, *, screen: int | None = None):  # type: ignore[no-untyped-def]
+            self.calls.append((window_id, action))
+            if window_id != 13:
+                return SystemOutcome("error", "Pencere bulunamadı.")
+            return SystemOutcome("ok", "Tamam.")
+
+    gate, context, *_ = env(tmp_path, mode="auto")
+    context.services["system_control"] = fake = Fake()
+    call = ToolCall(id="w", name="window_control", arguments={"window_id": 1, "action": "focus"})
+    context.user_text = "şu pencereyi öne al"
+    assert not (await gate.dispatch(call, context, TurnState(), lambda *_: True)).success
+    context.user_text = "bi painti öne al"
+    assert (await gate.dispatch(call, context, TurnState(), lambda *_: True)).success
+    assert fake.calls == [(1, "focus"), (1, "focus"), (13, "focus")]
