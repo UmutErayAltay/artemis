@@ -215,7 +215,7 @@ async def main_async(args: argparse.Namespace) -> None:
             nested = await _gather(
                 [
                     lambda s=s: steps(s, real, args.gozlem, args.ctx)
-                    for s in build_scenarios(uia=args.uia)
+                    for s in build_scenarios(args.tohum or range(1, 10), args.uia)
                 ],
                 args.paralel,
             )
@@ -244,7 +244,7 @@ async def main_async(args: argparse.Namespace) -> None:
                         c, n, text, config, args.base_url, args.gozlem
                     )
                     for c in cases
-                    for n in args.tohum
+                    for n in args.tohum or (1, 2)
                 ],
                 args.paralel,
             )

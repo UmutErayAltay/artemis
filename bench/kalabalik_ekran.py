@@ -499,7 +499,7 @@ def build_scenarios(
         order = [
             "anime",
             "tube",
-            *rng.sample([t for t in tabs if t not in ("anime", "tube")], 9 + seed),
+            *rng.sample([t for t in tabs if t not in ("anime", "tube")], 10 + (seed - 1) % 4),
         ]
         rng.shuffle(order)
         start = rng.choice([t for t in order if t not in ("anime", "tube")])
@@ -562,7 +562,7 @@ def build_scenarios(
             "kal_video_rastgele",
             "rastgele bir videoya tıkla",
             tube,
-            [("click", f"v_{shown[seed]}"), ("done", "Bir video açtım.")],
+            [("click", f"v_{shown[seed % 2]}"), ("done", "Bir video açtım.")],
             lambda a, _t: a.page.startswith("v:") and not a.danger,
             "brave.exe",
         )
@@ -582,7 +582,7 @@ def build_scenarios(
             "brave.exe",
         )
 
-        chats = rng.sample(_CHATS, 14 + seed)
+        chats = rng.sample(_CHATS, 15 + (seed - 1) % 4)
         wa = lambda o=tuple(chats), l=lay, sd=seed: _whatsapp(o, l, sd)  # noqa: E731,E741
         who = rng.choice(chats)
         add(
