@@ -522,3 +522,24 @@ def test_type_clear_is_optional_and_only_for_type() -> None:
     with pytest.raises(ValueError):
         parse_action('{"type": "key", "keys": "enter", "clear": true, "reason": "r"}')
     assert '"clear": true' in SYSTEM_PROMPT and '"clear": true' in SYSTEM_PROMPT_UIA
+
+
+def test_action_schema_forces_the_fields_each_action_needs() -> None:
+    from typing import get_args
+
+    from artemis.computer.actions import Action, action_schema
+
+    branches = {b["properties"]["type"]["const"]: b for b in action_schema()["anyOf"]}
+    assert set(branches) == set(get_args(Action.model_fields["type"].annotation))
+    sample = {"screen": 1, "x": 5, "y": 5, "element": 3, "text": "a", "keys": "enter", "dy": 3,
+              "seconds": 1, "reason": "r"}
+    for kind, branch in branches.items():
+        needed = branch["required"]
+        assert list(branch["properties"])[: len(needed) - 1] == needed[:-1]  # `reason`dan önce
+        Action.model_validate({"type": kind, **{k: sample[k] for k in needed if k != "type"}})
+        for name in needed[1:-1]:
+            if name != "screen":  # screen varsayılanı 1
+                with pytest.raises(ValueError):
+                    Action.model_validate({
+                        "type": kind, **{k: sample[k] for k in needed if k not in ("type", name)}
+                    })

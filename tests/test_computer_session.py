@@ -1913,7 +1913,7 @@ async def test_step_audit_carries_timings_tokens_and_ollama_options() -> None:
     assert (step["observe_ms"], step["act_ms"], step["output_tokens"]) == (0, 0, 10)
     end = env.audit.named("computer_session_end")[0]
     assert (end["model_ms"], end["prompt_tokens"], end["output_tokens"]) == (6000, 300, 30)
-    assert seen[0]["format"]["properties"]["type"]["enum"]
+    assert seen[0]["format"]["anyOf"][0]["properties"]["type"]["const"] == "click_element"
     assert seen[0]["num_predict"] == 512 and seen[0]["keep_alive"] == "10m"
     assert "format" not in seen[2] and "num_predict" not in seen[2]  # doğrulama çağrısı
     assert OLLAMA_CALL_OPTIONS.get() is None
@@ -1933,7 +1933,8 @@ async def test_invalid_action_retry_drops_short_output_cap() -> None:
     await env.run()
     assert "num_predict" in seen[0]
     assert "num_predict" not in seen[1] and seen[1]["format"] == "json"
-    keys = list(seen[0]["format"]["properties"].keys())
+    branches = {b["properties"]["type"]["const"]: b for b in seen[0]["format"]["anyOf"]}
+    keys = list(branches["click"]["properties"])
     assert keys.index("screen") < keys.index("x") < keys.index("y")
 
 

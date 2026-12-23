@@ -16,7 +16,7 @@ from artemis.brain.errors import ProviderError
 from artemis.brain.models import Message
 from artemis.brain.ollama_options import OLLAMA_CALL_OPTIONS
 from artemis.brain.providers import Provider
-from artemis.computer.actions import Action, mask_screen_secrets, parse_action, parse_verdict
+from artemis.computer.actions import action_schema, mask_screen_secrets, parse_action, parse_verdict
 from artemis.computer.navigation import (
     EpisodeGoal,
     build_verify_context,
@@ -40,7 +40,7 @@ VERIFY_NOT_RUN = "Doğrulama çalışamadı"
 # #119: eylem JSON'u kısadır; model oturum boyunca bellekte sıcak kalır (yalnız Ollama okur).
 _ACTION_NUM_PREDICT = 512
 _KEEP_ALIVE = "10m"
-_ACTION_SCHEMA = Action.model_json_schema()
+_ACTION_SCHEMA = action_schema()
 
 
 class VerifyMixin(ObservationMixin):
