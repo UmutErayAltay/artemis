@@ -105,12 +105,13 @@ _NTH = (
     r"üçüncü|dördüncü|beşinci|altıncı|yedinci|sekizinci|dokuzuncu|onuncu|first|second|third|last)"
 )
 _ORDINAL_GOAL = re.compile(
-    rf"(?<!\w)(?:sağdan|soldan|baştan|sondan|üstten|alttan|en (?:sağ|sol|üst|alt)|sırada\w*|"
-    rf"from the (?:right|left|top|bottom)|{_NTH}\s+(?:sekme|sohbet|kişi|satır|tab|chat|row))",
+    rf"(?<!\w)(?:sağdan|soldan|baş(?:tan|taki)|son(?:dan|daki)|üstten|alttan|en (?:sağ|sol|üst|alt)|sırada\w*|"
+    rf"from the (?:right|left|top|bottom)|{_NTH}\s+(?:sekme|sohbet|kişi|satır|öğe|şarkı|dosya|"
+    rf"e-?posta|mail|mesaj|tab|chat|row|item|song|file))",
     re.IGNORECASE,
 )
 _FROM_END = re.compile(
-    r"(?<!\w)(?:sağdan|en sağ|sondan|alttan|en alt|son |from the (?:right|bottom)|last)",
+    r"(?<!\w)(?:sağdan|en sağ|son(?:dan|daki)|alttan|en alt|son |from the (?:right|bottom)|last)",
     re.IGNORECASE,
 )
 

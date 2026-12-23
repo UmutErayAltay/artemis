@@ -24,6 +24,8 @@ ELEMENTS = [
     ("3. sıradaki sohbeti aç", 6, " {üstten 3.}"),
     ("ikinci sekmeyi aç", 3, " {soldan 2.}"),
     ("son sekmeyi aç", 1, " {sağdan 1.}"),
+    ("en sondaki sekmeyi aç", 1, " {sağdan 1.}"),
+    ("2. şarkıyı aç", 8, " {üstten 2.}"),
     ("open the 3rd tab", 1, " {soldan 3.}"),
 ])
 def test_position_is_written_next_to_the_element(goal: str, element: int, mark: str) -> None:
