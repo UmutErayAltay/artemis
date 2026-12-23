@@ -282,7 +282,7 @@ def main() -> None:
     )
     parser.add_argument("--gozlem", choices=("uia", "both", "hybrid", "screen"), default="uia")
     parser.add_argument("--uia", choices=("tam", "bos", "adsiz"), default="tam")
-    parser.add_argument("--tohum", type=int, nargs="+", default=[1])
+    parser.add_argument("--tohum", type=int, nargs="+")  # kabul ölçümü: 101-109
     parser.add_argument("--paralel", type=int, default=2)
     parser.add_argument("--cikti", required=True)
     asyncio.run(main_async(parser.parse_args()))
