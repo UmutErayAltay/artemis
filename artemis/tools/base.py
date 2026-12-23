@@ -130,6 +130,7 @@ class ToolContext:
     turn_private: bool = False
     # Bu turdaki kullanıcının kendi yazdığı mesaj (ADR 0078); boş: hiçbir yıkıcı izin verilmedi.
     user_text: str = ""
+    earlier_text: str = ""  # bir önceki kullanıcı mesajı ("geliyorum" yanıtının sorusu)
     services: dict[str, Any] = field(default_factory=dict, repr=False)
     # Yalnız runner.dispatch_tool süresince True; paylaşılan servis sözlüğünde tutulmaz.
     control_request: bool = False

@@ -127,6 +127,8 @@ def ordinal_marks(elements: list[UiElement], goal: str) -> dict[int, str]:
     back = _FROM_END.search(goal) is not None
     marks: dict[int, str] = {}
     tabs = sorted((e for e in elements if e.kind == "TabItem"), key=lambda e: e.rect[0])
+    # Sayfanın kendi sekmeleri sayıma karışmasın: en üst sıra pencerenin sekme şerididir.
+    tabs = [e for e in tabs if e.rect[1] - min(t.rect[1] for t in tabs) < 20]
     columns: dict[int, list[UiElement]] = {}
     for item in elements:
         if item.kind in ("ListItem", "DataItem"):

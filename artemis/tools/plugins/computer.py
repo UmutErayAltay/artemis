@@ -153,9 +153,9 @@ class ComputerUse(BaseTool):
             memory = SessionMemory()
             context.services["computer_memory"] = {"turn_id": context.turn_id, "memory": memory}
 
-        await _focus_named_window(args.goal, context)
         sink = context.services.get("computer_frame_sink")
         frame_sink = cast(Callable[[tuple[bytes, ...]], None] | None, sink)
+        window = await _named_window(args.goal, context)
         stack = ExitStack()
         try:
             stop, on_step, approve = stack.enter_context(host.session())
@@ -167,6 +167,7 @@ class ComputerUse(BaseTool):
                 )
             )
         with stack:
+            await _focus_window(window, context)
             session = ComputerSession(
                 provider=cast(Provider, provider),
                 backend=backend,
@@ -191,7 +192,11 @@ class ComputerUse(BaseTool):
             watcher = asyncio.create_task(_relay_cancel(context.cancelled, stop))
             try:
                 result = await session.run(
-                    args.goal, context.turn_id, context.deadline, user_text=context.user_text
+                    args.goal,
+                    context.turn_id,
+                    context.deadline,
+                    user_text=context.user_text,
+                    earlier_text=context.earlier_text,
                 )
             finally:
                 watcher.cancel()
@@ -199,7 +204,11 @@ class ComputerUse(BaseTool):
 
 
 _BROWSERS = frozenset({"brave", "chrome", "msedge", "firefox", "opera", "vivaldi"})
-_BROWSER_WORDS = re.compile(r"(?<!\w)(?:tarayıcı|sekme|you?tub?e|browser|tab(?!\w))", re.IGNORECASE)
+_BROWSER_WORDS = re.compile(r"(?<!\w)(?:tarayıcı|you?tub?e|browser)", re.IGNORECASE)
+_TAB_WORDS = re.compile(r"(?<!\w)(?:sekme|tab(?!\w))", re.IGNORECASE)
+_OTHER_TABBED = re.compile(
+    r"(?<!\w)(?:defter|gezgin|terminal|explorer|notepad|kod|code|excel|editör)", re.IGNORECASE
+)
 
 
 def pick_window(goal: str, windows: Sequence[WindowInfo]) -> WindowInfo | None:
@@ -217,8 +226,12 @@ def pick_window(goal: str, windows: Sequence[WindowInfo]) -> WindowInfo | None:
 
     named = {app(w) for w in windows if said(app(w))}
     if not named:  # süreç adı mspaint/ApplicationFrameHost olabilir: "Adsız - Paint" sonu
+        windows = [w for w in windows if said(w.title.casefold().rsplit(" - ", 1)[-1])] or windows
         named = {app(w) for w in windows if said(w.title.casefold().rsplit(" - ", 1)[-1])}
-    if not named and _BROWSER_WORDS.search(goal):
+    # "Bu sekmeyi kapat" öndeki uygulamayı da anlatabilir; yalnız Artemis öndeyken tarayıcıdır.
+    own = any(w.active and w.title.casefold().startswith("artemis") for w in windows)
+    tab = own and _TAB_WORDS.search(goal) and not _OTHER_TABBED.search(goal)
+    if not named and (tab or _BROWSER_WORDS.search(goal)):
         named = {app(w) for w in windows} & _BROWSERS
     found = [w for w in windows if app(w) in named]
     if len(named) != 1 or any(w.active for w in found):
@@ -226,19 +239,31 @@ def pick_window(goal: str, windows: Sequence[WindowInfo]) -> WindowInfo | None:
     return max(found, key=lambda w: len(words & set(re.findall(r"\w{3,}", w.title.casefold()))))
 
 
-async def _focus_named_window(goal: str, context: ToolContext) -> None:
-    """Oturumdan önce hedefteki uygulamanın penceresini öne alır; olmazsa oturum yine başlar."""
+def _window_control(context: ToolContext) -> SystemControl | None:
     service = context.services.get("system_control")
-    if service is None:
-        if "computer_backend" in context.services:
-            return  # sahte ekranla çalışan ölçüm gerçek pencerelere dokunmaz
+    if service is None and "computer_backend" not in context.services:
         service = SystemControl(timeout=context.settings.system_control.timeout_seconds)
-    control = cast(SystemControl, service)
+    return cast(SystemControl | None, service)  # None: sahte ekranlı ölçüm gerçek pencere görmez
+
+
+async def _named_window(goal: str, context: ToolContext) -> WindowInfo | None:
+    """Hedefte adı geçen pencere; oturum Artemis'i gizlemeden önce aranır (ön plan değişir)."""
+    control = _window_control(context)
+    if control is None:
+        return None
     try:
-        target = pick_window(goal, (await run_blocking(control.list_windows)).windows)
-        if target is None:
-            return
-        outcome = await run_blocking(control.control_window, target.id, "focus")
+        return pick_window(goal, (await run_blocking(control.list_windows)).windows)
+    except (AttributeError, OSError, RuntimeError, ValueError):
+        return None
+
+
+async def _focus_window(window: WindowInfo | None, context: ToolContext) -> None:
+    """Ekran kilidi alındıktan sonra pencereyi öne alır; olmazsa oturum yine başlar."""
+    control = _window_control(context)
+    if control is None or window is None:
+        return
+    try:
+        outcome = await run_blocking(control.control_window, window.id, "focus")
     except (AttributeError, OSError, RuntimeError, ValueError):
         return
     context.audit.emit("computer_window_focus", turn_id=context.turn_id, status=outcome.status)

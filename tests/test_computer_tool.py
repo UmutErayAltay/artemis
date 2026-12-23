@@ -729,7 +729,7 @@ async def test_context_user_text_reaches_the_session(
     tool = gate.registry.get("computer_use")
     assert tool is not None
     await tool.execute(tool.args_model(goal="dosyayı sil"), context)
-    assert recorded == {"user_text": context.user_text}
+    assert recorded == {"user_text": context.user_text, "earlier_text": ""}
     assert recorded["user_text"] == "dosyayı sil"
 
 
@@ -935,6 +935,13 @@ def test_named_window_is_picked_only_when_unambiguous() -> None:
     assert pick_window("brave de sekmeyi aç", [win(2, "x - Brave", "brave", True), mail]) is None
     paint = win(5, "Adsız - Paint", "mspaint")
     assert pick_window("bi painti öne al", [*windows, paint]) == paint
+    # Öndeki uygulama başkaysa ya da adı geçiyorsa "sekme" tarayıcı sanılmaz.
+    code = win(6, "main.py - Visual Studio Code", "Code", True)
+    assert pick_window("bu sekmeyi kapat", [code, mail]) is None
+    assert picked("not defterinde ikinci sekmeye geç") is None
+    assert picked("ikinci sekmeye geç") in (2, 3)
+    settings = win(7, "Ayarlar", "ApplicationFrameHost")
+    assert pick_window("whatsappta ayşe sohbetini aç", [own, settings, chat]) == chat
 
 
 async def test_wrong_window_id_falls_back_to_the_window_the_user_named(tmp_path: Path) -> None:

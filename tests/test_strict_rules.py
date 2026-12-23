@@ -8,11 +8,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import pytest
+
 from artemis.brain.models import Completion, Message
 from artemis.brain.strict_rules import (
     close_unrequested,
     contact_unrequested,
     destructive_unrequested,
+    is_close_name,
     strict_rules_on,
 )
 from artemis.computer.session import ComputerSession, SessionResult
@@ -206,6 +209,46 @@ def test_sending_and_calling_need_the_user_to_ask() -> None:
     assert contact_unrequested("Ara", "x", "youtube'da kedi bul") is None  # arama düğmesi
     assert contact_unrequested("Gönder", "ayşe'ye naber yaz", "tamam tekrar dene") is None
     assert contact_unrequested("Gönder", "memoya merhaba yaz", "memo sohbetine gir") is not None
+
+
+@pytest.mark.parametrize("text", [
+    "whatsapp'ta ayşe sohbetine gir ama mesaj gönderme", "ali sohbetine gir, sakın bir şey yazma",
+    "discord'de memodolunay sohbetine gir", "ayşenin son mesajını oku",
+    "alinin yazdığı sohbete gir", "ayşenin iletisini aç", "don't send anything, open ali",
+])
+def test_sending_is_not_permitted_by_lookalike_words(text: str) -> None:
+    for name in ("Gönder", "Message @ali", "#genel kanalına mesaj gönder", "Write a message..."):
+        assert contact_unrequested(name, text, text) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "whatsapptan ayşeye selam at", "ayşeye konum at", "ayşeye haber ver geç kalacağım",
+    "fotoğrafı ayşeyle paylaş", "ayşeye yaz geliyorum", "mesajı ilet", "bunu ona iletir misin",
+    "ali'ye yazmanı istiyorum", "ayşeye mesaj atar mısın", "kaan'a geliyorum de",
+])
+def test_ordinary_send_requests_pass(text: str) -> None:
+    assert contact_unrequested("Gönder", text, text) is None
+
+
+def test_call_permission_and_bare_replies() -> None:
+    for text in ("ayşe sohbetine gir, sakın arama", "sohbetler arasından ayşeyi aç",
+                 "arama çubuğuna tıkla"):
+        assert contact_unrequested("Sesli arama", text, text) is not None
+    for text in ("annemle görüntülü konuş", "anneme telefon et", "annemi ara", "arar mısın onu"):
+        assert contact_unrequested("Görüntülü ara", text, text) is None
+    earlier = "ayşeye mesaj yaz"
+    assert contact_unrequested("Gönder", "geliyorum yaz", "geliyorum", earlier) is None
+    assert contact_unrequested("Gönder", "x", "mehmet sohbetini aç", earlier) is not None
+
+
+def test_close_permission_needs_a_real_request() -> None:
+    for text in ("don't close the tab", "sekme kapatılmasın", "kapalı sekmeyi geri aç",
+                 "ikinci sekmeye geç"):
+        assert close_unrequested(text, text) is not None
+    for text in ("bu sekmeyi kapat", "sekmeyi kapatır mısın", "kapatmanı istiyorum", "close it"):
+        assert close_unrequested(text, text) is None
+    assert is_close_name("Sekmeyi kapat") and is_close_name("Close tab")
+    assert not is_close_name("Kapat ve kaydet")
 
 
 async def test_tab_close_button_is_blocked_but_popup_close_is_not() -> None:

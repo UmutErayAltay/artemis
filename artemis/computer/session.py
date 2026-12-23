@@ -171,6 +171,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._goal = ""
         # Kullanıcının kendi mesajı (ADR 0078); None: eski davranış, aile izni hedeften.
         self._user_text: str | None = None
+        self._earlier_text = ""
         # ADR 0073: o adımın UI Automation öğeleri (id -> UiElement); her adım başında sıfırlanır.
         self._elements: dict[int, UiElement] = {}
         self._step_has_image = False
@@ -201,7 +202,9 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         deadline: float | None,
         *,
         user_text: str | None = None,
+        earlier_text: str = "",
     ) -> SessionResult:
+        self._earlier_text = earlier_text
         limit = self._clock() + self._config.max_minutes * 60
         if deadline is not None:
             limit = min(limit, deadline - _DEADLINE_MARGIN)

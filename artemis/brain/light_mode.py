@@ -1071,9 +1071,12 @@ _EXPLICIT_REQUEST = re.compile(
 )
 _NOT_A_REQUEST = re.compile(
     rf"(?<!\w)(?:{_VERB}m[ae]\w*|deneme|yapma|sakın|neden|niye|niçin|nasıl|nedir|ne ol\w*|"
-    r"don't|do not|why|how|what)(?!\w)",
+    r"don't|do not|why|how|what|hatırlat\w*|html|python|javascript|css|event|fonksiyon\w*|"
+    r"yazan (?:bir )?(?:buton|düğme)\w*)(?!\w)",
     re.IGNORECASE,
 )
+# Yalnız pencere hazırlayan araçlar; başka bir araç çalıştıysa iş ekran işi değildi.
+_PREPARES_SCREEN = frozenset({"open_application", "open_url", "window_list", "window_control"})
 
 
 def forced_screen_call(
@@ -1086,7 +1089,9 @@ def forced_screen_call(
     if (
         light.screen_forced
         or "computer_use" not in offered
-        or any(c.name == "computer_use" for s in steps for c in getattr(s, "tool_calls", ()))
+        or any(
+            c.name not in _PREPARES_SCREEN for s in steps for c in getattr(s, "tool_calls", ())
+        )
         or not _wants_screen_action(light, user_text)
         or not _EXPLICIT_REQUEST.search(f"{light.retried_text} {user_text}")
         or _NOT_A_REQUEST.search(f"{light.retried_text} {user_text}")

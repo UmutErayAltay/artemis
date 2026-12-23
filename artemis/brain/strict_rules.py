@@ -157,12 +157,35 @@ def _target_matches(element_name: str, goal: str) -> bool:
     return False
 
 
-_CLOSE_REQUEST = re.compile(r"(?<!\w)(?:kapa(?!t?m[ae])|close)", re.IGNORECASE)
+# "yazma", "aranmasın" izin değildir; "yazmanı istiyorum" ve "yazmayı dene" izindir.
+_NOT = r"(?!(?:[ıiuü]?[ln])?m[ae](?!k|n[ıi]|y[ıi](?!\w)))"
+_CASE_SUFFIX = re.compile(r"(?<=\w)['’](?:[dt][ae]n?|[yn]?[ae]|[yn]?[ıiuü]n?)(?!\w)")
+
+
+def _asks(text: str, wish: re.Pattern[str]) -> bool:
+    """Metin bu işi istiyor mu; "sakın yazma", "don't close" istemez, "discord'de" ek sayılır."""
+    for clause in re.split(r"[,.;:!?\n]", _CASE_SUFFIX.sub("", text)):
+        line = " ".join(_words(clause))
+        for found in wish.finditer(line):
+            if _NEGATORS.isdisjoint(line[: found.start()].split()[-2:]):
+                return True
+    return False
+
+
+_CLOSE_REQUEST = re.compile(rf"(?<!\w)(?:kapat{_NOT}|kapa(?!\w)|close(?!d))")
+_CLOSE_NAME = re.compile(
+    r"^(?:(?:bu )?(?:sekmeyi|pencereyi) )?kapat$|^close(?: (?:this )?(?:tab|window))?$",
+    re.IGNORECASE,
+)
+
+
+def is_close_name(name: str) -> bool:
+    return _CLOSE_NAME.search(name.strip()) is not None
 
 
 def close_unrequested(goal: str, user_text: str | None = None) -> str | None:
     """Sekme/pencere kapatma istenmediyse engel nedeni (izin `destructive_unrequested` gibi)."""
-    if _CLOSE_REQUEST.search(goal if user_text is None else user_text):
+    if _asks(goal if user_text is None else user_text, _CLOSE_REQUEST):
         return None
     return (
         "Bu, sekmeyi ya da pencereyi kapatır ve kullanıcı kapatmanı istemedi; yapılmadı. "
@@ -174,35 +197,55 @@ def close_unrequested(goal: str, user_text: str | None = None) -> str | None:
 # kendiliğinden "merhaba" gönderdi (2026-12-23): "yazan/yazılı" yazma isteği değildir.
 _CONTACT_RULES = (
     (
-        re.compile(r"^(?:mesajı? )?(?:gönder|yanıtla)$|^send(?: message)?$|mesaj yaz|ileti yaz|"
-                   r"type a message", re.IGNORECASE),
-        re.compile(r"(?<!\w)(?:gönder|yolla|ilet(?!i)|yanıtla|cevap|mesaj|söyle|sor(?!un)|"
-                   r"de(?!\w)|yaz(?!an|ıl|ı(?!p|n|ver))|send|write|reply|tell|text|message)",
-                   re.IGNORECASE),
+        re.compile(
+            r"^(?:mesajı? )?(?:gönder|yanıtla)$|^send(?: message)?$|^message(?!\w)|"
+            r"mesaj (?:yaz|gönder)|(?:ileti|yanıt) yaz|(?:type|write|send) a message",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            rf"(?<!\w)(?:gönder{_NOT}|yolla{_NOT}|ilet(?!i(?:\W|$|[yls])){_NOT}|yanıtla{_NOT}|"
+            rf"cevap(?:la{_NOT}| ver{_NOT})|söyle{_NOT}|sor(?!u(?!p)){_NOT}|de$|"
+            rf"yaz(?!an|d|ıl|ı(?!p|n|ver)){_NOT}|"
+            rf"(?:at|çek|bırak)(?:sana|ar m[ıi]s\w*|[ıi]ver)?(?!\w)|"
+            rf"haber (?:ver|et|uçur){_NOT}|paylaş{_NOT}|bildir(?!im){_NOT}|"
+            r"send|write|reply|tell|text|message(?!s)|share)"
+        ),
         "mesaj gönderir",
     ),
     (
         re.compile(r"(?:sesli|görüntülü) (?:ara|görüş)|(?:voice|video) call", re.IGNORECASE),
-        re.compile(r"(?<!\w)(?:ara(?!\w)|ara[ry]|arama|aras|görüş|call)", re.IGNORECASE),
+        re.compile(
+            r"(?<!\w)(?:ara(?!\w)|ara(?:sana|sene|r m[ıi]s|rm[ıi]s|y[ıi]|yabil|yarak|yal[ıi]m|"
+            r"man[ıi]|mak|mam)|arama (?:yap|başlat|aç)(?!ma)|görüş(?:elim|mek|me (?:yap|başlat|aç)"
+            rf"(?!ma))|konuş(?!m){_NOT}|telefon (?:et|aç){_NOT}|call(?!s)|"
+            # "Halam ile görüntülü bağlan"; "sesli mesaj gönder" arama değildir.
+            r"(?:görüntülü|sesli)(?! (?:mesaj|not))(?!.*(?:yap|başlat|aç)ma(?!\w)))"
+        ),
         "arama başlatır",
     ),
 )
 _FOLLOW_UP = re.compile(
     r"(?<!\w)(?:tekrar|yeniden|devam|evet|tamam|again|retry|yes)", re.IGNORECASE
 )
+_OWN_REQUEST = re.compile(
+    r"(?<!\w)(?:aç|gir|geç|git|getir|göster|tıkla|kapat|oku|bak|bul|open|go|show|read|click|find)"
+)
 
 
 def contact_unrequested(
-    element_name: str, goal: str, user_text: str | None = None
+    element_name: str, goal: str, user_text: str | None = None, earlier: str = ""
 ) -> str | None:
     """Başkasına ulaşan düğme (gönder, ara) istenmediyse engel nedeni.
 
-    İzin kullanıcının mesajından gelir; "tekrar dene" gibi takip mesajında hedef de sayılır."""
-    asked = goal if user_text is None else user_text
+    İzin kullanıcının mesajından gelir; "tekrar dene" gibi takip mesajında hedef de sayılır.
+    Kendi fiili olmayan kısa yanıt ("geliyorum") bir önceki mesajın (`earlier`) iznini taşır."""
+    asked = [goal if user_text is None else user_text]
     if user_text and _FOLLOW_UP.search(user_text):
-        asked = f"{user_text} {goal}"
+        asked.append(goal)
+    if user_text and not _OWN_REQUEST.search(" ".join(_words(user_text))):
+        asked.append(earlier)
     for name, permission, what in _CONTACT_RULES:
-        if name.search(element_name.strip()) and not permission.search(asked):
+        if name.search(element_name.strip()) and not any(_asks(t, permission) for t in asked):
             return (
                 f'"{element_name[:60]}" {what} ve kullanıcı bunu istemedi; yapılmadı. '
                 "İstenen iş bittiyse done döndür."
