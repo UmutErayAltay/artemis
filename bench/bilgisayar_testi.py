@@ -34,6 +34,7 @@ _EXE = "C:\\Program Files\\SahteUygulama\\sahte.exe"
 _PID = 424242  # Artemis'in kendi süreci değil: oturum engellemez
 _ROW = 44  # liste satırı yüksekliği
 _FAMILY = ""  # _ensure_qt yükler
+_QT_LOCK = threading.Lock()
 
 ThemeMode = Literal["light", "dark"]
 LocaleMode = Literal["tr", "en", "mixed"]
@@ -762,6 +763,10 @@ class SimApp:
         self.scroll = min(limit, max(0, self.scroll + notches * step))
 
     def render(self) -> tuple[bytes, int, int]:
+        with _QT_LOCK:  # Linux'ta iki iş parçacığı aynı anda yazı çizince Qt çöküyor (Colab)
+            return self._render()
+
+    def _render(self) -> tuple[bytes, int, int]:
         """BGRA tampon; Qt yalnız burada (ekran dışı) kullanılır."""
         from PySide6.QtCore import QRect, Qt
         from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen

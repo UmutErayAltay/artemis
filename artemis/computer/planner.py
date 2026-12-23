@@ -105,7 +105,8 @@ _NTH = (
     r"üçüncü|dördüncü|beşinci|altıncı|yedinci|sekizinci|dokuzuncu|onuncu|first|second|third|last)"
 )
 _ORDINAL_GOAL = re.compile(
-    rf"(?<!\w)(?:sağdan|soldan|baş(?:tan|taki)|son(?:dan|daki)|üstten|alttan|en (?:sağ|sol|üst|alt)|sırada\w*|"
+    r"(?<!\w)(?:sağdan|soldan|baş(?:tan|taki)|son(?:dan|daki)|üstten|alttan|sırada\w*|"
+    r"en (?:sağ|sol|üst|alt)|"
     rf"from the (?:right|left|top|bottom)|{_NTH}\s+(?:sekme|sohbet|kişi|satır|öğe|şarkı|dosya|"
     rf"e-?posta|mail|mesaj|tab|chat|row|item|song|file))",
     re.IGNORECASE,
