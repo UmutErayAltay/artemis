@@ -463,7 +463,7 @@ def _layout(seed: int) -> LayoutProfile:
     return LayoutProfile(seed=seed, theme=("light", "dark")[seed % 2], scale=(1.0, 1.25)[seed % 2])
 
 
-def build_scenarios(seeds: Sequence[int] = (1, 2, 3, 4), uia: str = "tam") -> list[CrowdScenario]:
+def build_scenarios(seeds: Sequence[int] = (1, 2, 3, 4, 5, 6), uia: str = "tam") -> list[CrowdScenario]:
     out: list[CrowdScenario] = []
     for seed in seeds:
         rng = random.Random(f"kalabalik-{seed}")
