@@ -612,7 +612,7 @@ async def test_layout_read_error_blocks_instead_of_crashing() -> None:
 
 async def test_alt_f4_is_always_sensitive() -> None:
     env = Env(act(type="key", keys="alt+f4"), DONE, approve_result=False)
-    assert (await env.run()).reason == "rejected"
+    assert (await env.run("pencereyi kapat")).reason == "rejected"
     assert len(env.approvals) == 1 and env.approvals[0][1]["tuslar"] == "alt+f4"
     assert env.backend.calls == []
 

@@ -37,6 +37,7 @@ from artemis.brain.light_mode import (
     MAX_REPAIRS,
     LightState,
     completion_check_message,
+    forced_screen_call,
     inherit_groups,
     intercept,
     light_head,
@@ -1163,18 +1164,17 @@ class AgentLoop:
     ) -> Completion:
         """Hafif kip: içerik onarılabilir araç çağrısıysa ToolCall listesine çevirir (ADR 0092).
 
-        Yalnız biçim düzelir; çağrı yine `_call_tool` ve SafetyGate'ten geçer. Tur başına en çok
-        `MAX_REPAIRS`. Metin kullanıcıya akıtıldıysa onarılmaz: görünen yanıtla çalışan iş
-        ayrışmasın."""
-        light = turn.light
-        if light is None or completion.tool_calls or streamed or light.repairs >= MAX_REPAIRS:
+        Çağrı yine `_call_tool` ve SafetyGate'ten geçer. Tur başına en çok `MAX_REPAIRS`; akıtılan
+        metin onarılmaz. Onarılacak çağrı yoksa istenen ekran işi bir kez başlatılır."""
+        light, offered = turn.light, {d.name for d in definitions}
+        if light is None or completion.tool_calls:
             return completion
-        repaired = repair_tool_calls(
-            completion.content, self.gate.registry, {d.name for d in definitions}
-        )
+        can_repair = not streamed and light.repairs < MAX_REPAIRS
+        fixed = can_repair and repair_tool_calls(completion.content, self.gate.registry, offered)
+        light.repairs += bool(fixed)
+        repaired = fixed or forced_screen_call(light, turn.text, offered, turn.record_steps)
         if not repaired:
             return completion
-        light.repairs += 1
         for call in repaired:
             self.context.audit.emit(
                 "light_mode_repair", turn_id=turn.state.turn_id, tool=call.name,

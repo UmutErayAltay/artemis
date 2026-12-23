@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from artemis.brain.strict_rules import destructive_unrequested
+from artemis.brain.strict_rules import close_unrequested, destructive_unrequested
 from artemis.computer.actions import (
     Action,
     mask_screen_secrets,
@@ -34,6 +34,9 @@ from artemis.tools.base import run_blocking
 
 if TYPE_CHECKING:
     from artemis.computer.windows import UiElement
+
+
+_CLOSE_KEYS = ({"ctrl", "w"}, {"ctrl", "f4"}, {"alt", "f4"}, {"ctrl", "shift", "w"})
 
 
 class InputGuardMixin(SessionCore):
@@ -140,8 +143,18 @@ class InputGuardMixin(SessionCore):
                 element = _Focus(
                     0, "Focus", focus_name, (0, 0, 0, 0), interactive=True, focused=True
                 )
+        if action.type == "key" and set(parse_keys(action.keys or "")) in _CLOSE_KEYS:
+            return close_unrequested(self._goal, self._user_text)
         if element is None:
             return None
+        # Sekme şeridindeki/başlık çubuğundaki "Kapat"; sayfa içi pencerenin "Kapat"ı serbesttir.
+        # ponytail: şerit = listenin en üst öğesinden 90 piksel, ölçekli ekranda ayar gerekebilir.
+        top = min((item.rect[1] for item in self._elements.values()), default=0)
+        if element.name.strip().casefold() in ("kapat", "close") and element.rect[1] - top < 90:
+            reason = close_unrequested(self._goal, self._user_text)
+            if reason is not None:
+                self._audit.emit("computer_close_blocked", turn_id=turn_id)
+                return reason
         safe_name = mask_screen_secrets(_LIST_SYNTAX.sub(" ", element.name))
         reason = destructive_unrequested(safe_name, self._goal, self._user_text)
         if reason is not None:

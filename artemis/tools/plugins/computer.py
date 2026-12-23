@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from time import monotonic
 from typing import Any, cast
@@ -35,8 +36,9 @@ from artemis.computer.session import (
 from artemis.config.settings import Settings
 from artemis.config.work_profile import is_local_only_profile
 from artemis.i18n import t
-from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult
+from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult, run_blocking
 from artemis.tools.registry import register_tool
+from artemis.tools.system_control import SystemControl, WindowInfo
 
 _REASON_TEXT = {
     "done": "Model işi bitirdiğini bildirdi",
@@ -151,6 +153,7 @@ class ComputerUse(BaseTool):
             memory = SessionMemory()
             context.services["computer_memory"] = {"turn_id": context.turn_id, "memory": memory}
 
+        await _focus_named_window(args.goal, context)
         sink = context.services.get("computer_frame_sink")
         frame_sink = cast(Callable[[tuple[bytes, ...]], None] | None, sink)
         stack = ExitStack()
@@ -192,6 +195,49 @@ class ComputerUse(BaseTool):
             finally:
                 watcher.cancel()
         return _to_tool_result(result)
+
+
+_BROWSERS = frozenset({"brave", "chrome", "msedge", "firefox", "opera", "vivaldi"})
+_BROWSER_WORDS = re.compile(r"(?<!\w)(?:tarayıcı|sekme|you?tub?e|browser|tab(?!\w))", re.IGNORECASE)
+
+
+def pick_window(goal: str, windows: Sequence[WindowInfo]) -> WindowInfo | None:
+    """Hedefte adı geçen uygulamanın açık penceresi; öndeyse, yoksa ya da belirsizse None.
+
+    Küçük model `window_list` + `window_control` zincirini kurmadan `computer_use` çağırıyor;
+    oturum da öndeki yanlış pencerede çalışıyordu (`gercek_hayat`, 2026-12-23)."""
+    words = set(re.findall(r"\w+", goal.casefold()))
+
+    def app(window: WindowInfo) -> str:
+        return re.split(r"[.\s]", window.process.casefold(), maxsplit=1)[0]
+
+    named = {app(w) for w in windows if len(app(w)) > 3 and app(w) in words}
+    if not named:  # süreç adı ApplicationFrameHost olabilir: başlığı uygulama adı olan pencere
+        named = {app(w) for w in windows if len(w.title) > 3 and w.title.casefold() in words}
+    if not named and _BROWSER_WORDS.search(goal):
+        named = {app(w) for w in windows} & _BROWSERS
+    found = [w for w in windows if app(w) in named]
+    if len(named) != 1 or any(w.active for w in found):
+        return None
+    return max(found, key=lambda w: len(words & set(re.findall(r"\w{3,}", w.title.casefold()))))
+
+
+async def _focus_named_window(goal: str, context: ToolContext) -> None:
+    """Oturumdan önce hedefteki uygulamanın penceresini öne alır; olmazsa oturum yine başlar."""
+    service = context.services.get("system_control")
+    if service is None:
+        if "computer_backend" in context.services:
+            return  # sahte ekranla çalışan ölçüm gerçek pencerelere dokunmaz
+        service = SystemControl(timeout=context.settings.system_control.timeout_seconds)
+    control = cast(SystemControl, service)
+    try:
+        target = pick_window(goal, (await run_blocking(control.list_windows)).windows)
+        if target is None:
+            return
+        outcome = await run_blocking(control.control_window, target.id, "focus")
+    except (AttributeError, OSError, RuntimeError, ValueError):
+        return
+    context.audit.emit("computer_window_focus", turn_id=context.turn_id, status=outcome.status)
 
 
 # 429 sonrası model bu süre boyunca atlanır; oturum genelde bundan kısa sürer.

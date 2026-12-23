@@ -148,7 +148,7 @@ _KEYWORDS: dict[str, str] = {
     r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|"
     r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
-    r"görüntü|whatsapp|discord|sohbet(?:i(?:ni)?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)|"
+    r"görüntü|whatsapp|discord|sohbet(?:i(?:n[ei])?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)|"
     r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*",
     # "VS Code" uygulama adıdır; kod ajanı grubunu açıp araç setini taşırıyordu.
     "code_agent": r"kod(?!\w)|kodu|kodla|(?<!vs )(?<!visual studio )code|codex|"
@@ -433,6 +433,8 @@ class LightState:
     ambiguous_target: bool = False
     # "Tekrar dene" yalnız başına iş anlatmaz; tekrarlanan isteğin metni burada durur.
     retried_text: str = ""
+    # Ekran işini model hiç başlatmadıysa kod bir kez başlatır (`forced_screen_call`).
+    screen_forced: bool = False
 
 
 def start_light(
@@ -950,7 +952,7 @@ _SCREEN_ACTION_INTENT = re.compile(
     r"(?<!\w)(?:tıkla\w*|click\w*|rastgele (?:bir )?video\w*|"
     r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*|"
     r"(?<!yeni )sekme(?:yi|ye|sini|sine)\s+(?:aç|geç|git|getir|dön|kapat)\w*|"
-    r"sohbet(?:i(?:ni)?|e)\s+(?:gir|aç|geç)\w*|"
+    r"sohbet(?:i(?:n[ei])?|e)\s+(?:gir|aç|geç)\w*|"
     r"(?:görüntülü|sesli)\s+ara(?!\w))",
     re.IGNORECASE,
 )
@@ -1058,6 +1060,41 @@ def inherit_groups(light: LightState, text: str, previous: str, *, retry: bool) 
         light.groups = inherited
         light.retried_text = previous if retry else ""
         light.names = names_for_groups(inherited, light.retried_text or text)
+
+
+# Kodun kendiliğinden başlatması için emir ya da rica şart: "açma", "neden kapattın", "açtın mı"
+# niyet kalıbına uyar ama iş istemez.
+_VERB = r"(?:aç|gir|geç|git|getir|dön|kapat|tıkla|ara|click|open|close)"
+_EXPLICIT_REQUEST = re.compile(
+    rf"(?<!\w){_VERB}(?:sana|sene|[ıi]ver(?:sene)?|[ıi]n|[ıiae]?r m[ıi]s[ıi]n(?:[ıi]z)?)?(?!\w)",
+    re.IGNORECASE,
+)
+_NOT_A_REQUEST = re.compile(
+    rf"(?<!\w)(?:{_VERB}m[ae]\w*|deneme|yapma|sakın|neden|niye|niçin|nasıl|nedir|ne ol\w*|"
+    r"don't|do not|why|how|what)(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def forced_screen_call(
+    light: LightState, user_text: str, offered: set[str], steps: Sequence[object]
+) -> list[ToolCall]:
+    """Açıkça istenen pencere içi işi model başlatmadan turu bitiriyorsa `computer_use` çağrısı.
+
+    `gercek_hayat` ölçümü (2026-12-23): `artemis-4b` 32 koşunun yalnız birinde aracı kendisi
+    çağırdı; uygulamayı açıp "yaptım" dedi. Çağrı yine SafetyGate'ten geçer, tur başına birdir."""
+    if (
+        light.screen_forced
+        or "computer_use" not in offered
+        or any(c.name == "computer_use" for s in steps for c in getattr(s, "tool_calls", ()))
+        or not _wants_screen_action(light, user_text)
+        or not _EXPLICIT_REQUEST.search(f"{light.retried_text} {user_text}")
+        or _NOT_A_REQUEST.search(f"{light.retried_text} {user_text}")
+    ):
+        return []
+    light.screen_forced = True
+    goal = (light.retried_text or user_text).strip()[:500]
+    return [ToolCall(id=_new_call_id(), name="computer_use", arguments={"goal": goal})]
 
 
 def screen_unverified_note() -> str:

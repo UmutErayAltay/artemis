@@ -909,3 +909,26 @@ def test_build_chain_wires_allow_image_fallback_false(tmp_path: Path) -> None:
     routers = chain._providers
     assert len(routers) == 1
     assert routers[0]._allow_image_fallback is False
+
+
+def test_named_window_is_picked_only_when_unambiguous() -> None:
+    from artemis.tools.plugins.computer import pick_window
+    from artemis.tools.system_control import WindowInfo
+
+    def win(number: int, title: str, process: str, active: bool = False) -> WindowInfo:
+        return WindowInfo(id=number, title=title, process=process, active=active)
+
+    own = win(1, "Artemis", "Artemis", True)
+    brave = win(2, "One Piece 1123 - Brave", "brave")
+    mail = win(3, "Gelen Kutusu - Brave", "brave")
+    chat = win(4, "WhatsApp", "ApplicationFrameHost")
+    windows = [own, mail, brave, chat]
+
+    def picked(goal: str) -> int | None:
+        found = pick_window(goal, windows)
+        return found.id if found else None
+
+    assert picked("whatsapp ta ayşe sohbetine gir") == 4
+    assert picked("tarayıcıda one piece sekmesini aç") == 2
+    assert picked("şunu kapat") is None
+    assert pick_window("brave de sekmeyi aç", [win(2, "x - Brave", "brave", True), mail]) is None

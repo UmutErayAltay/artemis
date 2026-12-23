@@ -76,7 +76,8 @@ def tool_call(name: str, call_id: str = "c1", **arguments: Any) -> Completion:
 
 
 def audit_events(tmp_path: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    text = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines()]
 
 
 async def test_light_mode_narrows_tools_and_expands_once(tmp_path: Path) -> None:
@@ -1104,7 +1105,7 @@ async def test_retry_keeps_the_screen_task_and_flags_a_false_claim(tmp_path: Pat
             Message(role="assistant", content="Tıkladım.")]
     window = ContextWindow(messages=past, turns=1, shortened_outputs=0, dropped_turns=0,
                            estimated_tokens=1)
-    loop, provider, _ = make(tmp_path, [Completion(content="Video şu anda oynuyor.")])
+    loop, provider, _ = make(tmp_path, [Completion(content="Video şu anda oynuyor.")] * 4)
     result = await loop.run("tamam tekrar dene", window)
     names = {d.name for d in provider.requests[0][1]}
     assert "computer_use" in names and "web_search" not in names
@@ -1154,3 +1155,34 @@ async def test_single_create_with_content_is_not_rechecked(tmp_path: Path) -> No
     ])
     await loop.run("a.txt adında bir dosya oluştur, içine x yaz")
     assert len(provider.requests) == 2
+
+
+async def test_screen_task_is_started_by_code_when_the_model_only_claims_it(tmp_path: Path) -> None:
+    # 2026-12-23 ölçümü: model uygulamayı açıp "yaptım" diyor, `computer_use` hiç çağrılmıyordu.
+    loop, _provider, _ = make(tmp_path, [Completion(content="Sekmeyi açtım.")] * 4)
+    await loop.run("tarayıcıda en sağdan 3. sekmeyi aç")
+    calls = [e for e in audit_events(tmp_path) if e["event"] == "light_mode_repair"]
+    assert [(c["tool"], c["arguments"]) for c in calls] == [
+        ("computer_use", {"goal": "tarayıcıda en sağdan 3. sekmeyi aç"})
+    ]
+
+
+async def test_screen_task_is_not_forced_without_an_explicit_request(tmp_path: Path) -> None:
+    loop, _provider, _ = make(tmp_path, [Completion(content="Brave açıldı.")] * 4)
+    await loop.run("tarayıcıyı aç")
+    assert "light_mode_repair" not in [e["event"] for e in audit_events(tmp_path)]
+
+
+@pytest.mark.parametrize(("text", "forced"), [
+    ("en sağdaki sekmeyi aç", True), ("sekmeyi kapatır mısın", True), ("sekmeye geçer misin", True),
+    ("ayşe sohbetine gir", True), ("ilk videoya tıklasana", True), ("memoyu görüntülü ara", True),
+    ("sakın sekmeyi açma", False), ("neden sekmeyi kapattın", False), ("sekmeyi açtın mı", False),
+    ("az önce sekmeyi kapattım", False), ("sekmeyi kapatırsan ne olur", False),
+    ("görüntülü ara dedim neden yapmadın", False), ("tıklama", False),
+])
+def test_code_starts_screen_work_only_for_an_explicit_request(text: str, forced: bool) -> None:
+    from artemis.brain.light_mode import LightState, forced_screen_call
+
+    light = LightState(groups=("screen_computer",), names=None)
+    assert bool(forced_screen_call(light, text, {"computer_use"}, [])) is forced
+    assert not forced_screen_call(light, text, {"computer_use"}, [])

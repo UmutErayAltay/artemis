@@ -9,7 +9,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from artemis.brain.models import Completion, Message
-from artemis.brain.strict_rules import destructive_unrequested, strict_rules_on
+from artemis.brain.strict_rules import (
+    close_unrequested,
+    destructive_unrequested,
+    strict_rules_on,
+)
 from artemis.computer.session import ComputerSession, SessionResult
 from artemis.config.settings import ComputerUseConfig, ModelConfig
 
@@ -180,6 +184,42 @@ def test_destructive_unrequested_cases() -> None:
 
     upper_reason = destructive_unrequested("SİL", "duyuruyu oku")
     assert upper_reason is not None
+
+
+def test_closing_needs_the_user_to_ask_for_it() -> None:
+    for text in ("one piece sekmesini aç", "sekmeyi kapatma, sadece geç", "kapama"):
+        assert close_unrequested("sekmeyi kapat", text) is not None
+    for text in ("sekmeyi kapat", "şunu kapatır mısın", "kapa şunu", "close the tab"):
+        assert close_unrequested("x", text) is None
+
+
+async def test_tab_close_button_is_blocked_but_popup_close_is_not() -> None:
+    from artemis.computer.actions import Action
+    from artemis.computer.session_guard import InputGuardMixin
+    from artemis.computer.windows import UiElement
+
+    class Guard(InputGuardMixin):
+        def __init__(self) -> None:
+            self._goal = self._user_text = "one piece sekmesini aç"
+            self._audit = type("A", (), {"emit": lambda *_a, **_k: None})()
+            self._elements = {
+                1: UiElement(1, "TabItem", "One Piece", (8, 50, 100, 26), True, False),
+                2: UiElement(2, "Button", "Kapat", (110, 54, 13, 18), True, False),
+                3: UiElement(3, "Button", "Kapat", (600, 400, 80, 30), True, False),
+            }
+
+    guard = Guard()
+
+    async def reason(**fields: object) -> str | None:
+        action = Action.model_validate({"reason": "x", **fields})
+        return await guard._destructive_target(action, None, "t")
+
+    assert await reason(type="click_element", element=2) is not None
+    assert await reason(type="click_element", element=3) is None
+    assert await reason(type="key", keys="ctrl+w") is not None
+    guard._user_text = "one piece sekmesini kapat"
+    assert await reason(type="click_element", element=2) is None
+    assert await reason(type="key", keys="ctrl+w") is None
 
 
 def test_everyday_words_that_look_like_destructive_stems_are_clickable() -> None:

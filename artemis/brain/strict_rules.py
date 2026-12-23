@@ -157,6 +157,19 @@ def _target_matches(element_name: str, goal: str) -> bool:
     return False
 
 
+_CLOSE_REQUEST = re.compile(r"(?<!\w)(?:kapa(?!t?m[ae])|close)", re.IGNORECASE)
+
+
+def close_unrequested(goal: str, user_text: str | None = None) -> str | None:
+    """Sekme/pencere kapatma istenmediyse engel nedeni (izin `destructive_unrequested` gibi)."""
+    if _CLOSE_REQUEST.search(goal if user_text is None else user_text):
+        return None
+    return (
+        "Bu, sekmeyi ya da pencereyi kapatır ve kullanıcı kapatmanı istemedi; yapılmadı. "
+        "Hedefin adını taşıyan öğeye tıkla."
+    )
+
+
 def destructive_unrequested(
     element_name: str, goal: str, user_text: str | None = None
 ) -> str | None:
