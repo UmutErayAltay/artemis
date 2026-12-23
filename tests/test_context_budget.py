@@ -12,7 +12,9 @@ from pydantic import BaseModel, ConfigDict
 
 from artemis.brain.agent_loop import AgentLoop
 from artemis.brain.context_budget import (
+    DROPPED_TOOL_OUTPUT,
     GROUP_PRIORITY,
+    drop_old_tool_outputs,
     estimate_messages_tokens,
     estimate_request_tokens,
     estimate_tool_tokens,
@@ -401,3 +403,26 @@ async def test_big_history_read_file_keeps_routed_tools_across_agent_loop_steps(
         estimate_request_tokens(second_messages, second_tools) + output_reserve(6144, 1024)
         <= 6144
     )
+
+
+def test_old_tool_outputs_are_dropped_whole_until_the_request_fits() -> None:
+    # 2026-12-21 gerçek turu: araç çıktıları birikince tur 6185 > 6144 ile bitmişti.
+    model = ModelConfig(
+        provider="ollama", model="fixture", input_per_million=Decimal(0),
+        output_per_million=Decimal(0), context_window=6144,
+    )
+    big = "x" * int(4000 * CHARS_PER_TOKEN / 2)
+    messages = [Message(role="user", content="sekmeyi aç")]
+    for number in range(4):
+        messages.append(Message(
+            role="assistant", content="",
+            tool_calls=[ToolCall(id=str(number), name="window_list", arguments={})],
+        ))
+        messages.append(Message(role="tool", content=big, tool_call_id=str(number)))
+    assert drop_old_tool_outputs(messages, [], model, max_output_tokens=1024) >= 1
+    outputs = [m.content for m in messages if m.role == "tool"]
+    assert outputs[0] == DROPPED_TOOL_OUTPUT and outputs[-1] == big
+    assert estimate_request_tokens(messages, []) <= 6144 - output_reserve(6144, 1024)
+    before = [m.content for m in messages]
+    assert drop_old_tool_outputs(messages, [], model, max_output_tokens=1024) == 0
+    assert [m.content for m in messages] == before

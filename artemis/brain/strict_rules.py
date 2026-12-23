@@ -67,6 +67,8 @@ _FAMILIES: dict[str, str] = {
     **dict.fromkeys(("kaydetme", "dontsave", "discard"), "kaydetme"),
 }
 _WORD = re.compile(r"\w+", re.UNICODE)
+# Köke benzeyen ama ilgisiz günlük sözcükler: "Ödev taslağı" sekmesi ödeme sanılıp engelleniyordu.
+_INNOCENT = re.compile(r"ödev|silgi|silivri|silindir|silah|kaldırım|kaldıraç")
 # Hedef tarafında kapıyı açamayan zayıf kökler: "oturum", "çöp", "format" günlük işte de geçer.
 _WEAK_STEMS = frozenset({"oturumu", "çöp", "trash", "fabrika", "format"})
 
@@ -103,6 +105,8 @@ _NEGATORS = frozenset({"not", "no", "never", "without", "dont", "doesnt", "didnt
 def _families_from_words(words: list[str], *, strong_only: bool) -> set[str]:
     found = set()
     for i, word in enumerate(words):
+        if _INNOCENT.match(word):
+            continue
         negated = strong_only and not _NEGATORS.isdisjoint(words[max(0, i - 2):i])
         for stem, family in _FAMILIES.items():
             if not word.startswith(stem) or (strong_only and stem in _WEAK_STEMS):
@@ -121,7 +125,7 @@ def _families(text: str, *, strong_only: bool = False) -> set[str]:
 
 
 def _is_destructive_word(word: str) -> bool:
-    return any(word.startswith(stem) for stem in _FAMILIES)
+    return not _INNOCENT.match(word) and any(word.startswith(stem) for stem in _FAMILIES)
 
 
 def _target_matches(element_name: str, goal: str) -> bool:

@@ -302,7 +302,7 @@ def _fold_request(text: str) -> str:
     return " ".join(turkish_fold(text).split()).strip(" .!?")
 
 
-def _is_retry_request(text: str) -> bool:
+def is_retry_request(text: str) -> bool:
     folded = turkish_fold(text)
     return bool(_RETRY_REQUEST.search(folded) or _RETRY_REQUEST.search(text))
 
@@ -318,7 +318,7 @@ def _omitted_turns(records: Sequence[TurnRecord], user_text: str) -> set[int]:
     """Yeni istek eski bir isteğin tekrarı ya da 'tekrar dene' ise başarısız/reddedilen turlar."""
     if not user_text.strip():
         return set()
-    retry = _is_retry_request(user_text)
+    retry = is_retry_request(user_text)
     current_folded = _fold_request(user_text)
     omitted: set[int] = set()
     for index, record in enumerate(records):

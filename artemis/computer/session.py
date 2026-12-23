@@ -132,6 +132,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         on_frame: Callable[[tuple[bytes, ...]], None] | None = None,
         strict: bool = False,
         planner: Provider | None = None,
+        context_window: int | None = None,
     ) -> None:
         # Verilen bellek aynı mesajdaki önceki çağrıdan gelir: kayıtları "önceki çağrı" olur.
         self._memory = memory if memory is not None else SessionMemory()
@@ -163,6 +164,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._on_frame = on_frame
         self._layout: _Layout | None = None
         self._strict = strict
+        # Yürütücü modelin bağlam penceresi: kalabalık öğe listesi buna göre kısaltılır.
+        self._context_window = context_window
         self._goal = ""
         # Kullanıcının kendi mesajı (ADR 0078); None: eski davranış, aile izni hedeften.
         self._user_text: str | None = None
@@ -436,8 +439,9 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
                     return recaptured
                 screens, elements = recaptured
                 layout = self._layout
-            self._elements = {item.id: item for item in elements}
-            elements_block = "\n" + _render_elements(elements)
+            shown = self._fit(elements, len(screens) if step_images else 0)
+            self._elements = {item.id: item for item in shown}
+            elements_block = "\n" + _render_elements(shown)
         self._step_has_image = step_images
         return _StepView(screens, layout, elements, elements_block, step_images)
 

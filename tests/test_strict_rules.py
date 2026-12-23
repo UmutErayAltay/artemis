@@ -182,6 +182,13 @@ def test_destructive_unrequested_cases() -> None:
     assert upper_reason is not None
 
 
+def test_everyday_words_that_look_like_destructive_stems_are_clickable() -> None:
+    for name in ("Ödev taslağı - Belgeler", "Ödevler", "Silivri hava durumu", "Kaldırım taşı"):
+        assert destructive_unrequested(name, "3. sekmeyi aç") is None
+    for name in ("Öde", "Ödeme yap", "Ödevi sil", "Kaldır"):
+        assert destructive_unrequested(name, "3. sekmeyi aç") is not None
+
+
 def test_destructive_unrequested_family_permission_comes_from_user_text() -> None:
     # (a) goal'da sözcük var, kullanıcı söylememiş: engellenir.
     assert (

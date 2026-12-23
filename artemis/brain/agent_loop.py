@@ -14,7 +14,7 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, Field, ValidationError
 
 from artemis.brain import prompts_en
-from artemis.brain.context_budget import fit_tools_to_context
+from artemis.brain.context_budget import drop_old_tool_outputs, fit_tools_to_context
 from artemis.brain.conversation import (
     EARLIER_REQUESTS_PREFIX,
     HISTORY_PREFIX,
@@ -24,6 +24,7 @@ from artemis.brain.conversation import (
     TurnRecord,
     frame_history,
     is_question,
+    is_retry_request,
     local_stamp,
     render_light_history,
 )
@@ -36,16 +37,17 @@ from artemis.brain.light_mode import (
     MAX_REPAIRS,
     LightState,
     completion_check_message,
+    inherit_groups,
     intercept,
     light_head,
-    names_for_groups,
     narrowed_definitions,
     needs_completion_check,
     needs_nudge,
     nudge_message,
     repair_tool_calls,
     repeat_hint,
-    route_groups,
+    screen_task_unverified,
+    screen_unverified_note,
     start_light,
     validation_hint,
     wants_apps,
@@ -856,10 +858,7 @@ class AgentLoop:
             # "Onu oku" hiçbir gruba uymaz; yalnız saat aracı sunulunca küçük model işi yapamıyordu
             # (heldout2 h2_cok_tur_c). Grup çıkmazsa önceki isteğin grupları devralınır.
             if not light.groups:
-                inherited = route_groups(history_texts[-1])
-                if inherited:
-                    light.groups = inherited
-                    light.names = names_for_groups(inherited, text)
+                inherit_groups(light, text, history_texts[-1], retry=is_retry_request(text))
         messages, history_private, started_at = self._opening_messages(
             text,
             attachment,
@@ -996,6 +995,11 @@ class AgentLoop:
         definitions = narrowed_definitions(turn.light, self.gate.registry.definitions())
         alias = turn.route.get("model") or settings.primary_model
         model_cfg = settings.models.get(alias) if alias else None
+        dropped = drop_old_tool_outputs(
+            turn.messages, definitions, model_cfg, max_output_tokens=settings.max_output_tokens
+        )
+        if dropped:
+            audit.emit("tool_outputs_dropped", turn_id=state.turn_id, count=dropped)
         fit = fit_tools_to_context(
             turn.messages,
             definitions,
@@ -1131,6 +1135,9 @@ class AgentLoop:
                     return None
                 audit.emit("action_claim_note", turn_id=state.turn_id)
                 answer = f"{answer}\n{_undone_action_note()}"
+            elif screen_task_unverified(turn.light, turn.text, answer, turn.succeeded_tools):
+                audit.emit("screen_claim_note", turn_id=state.turn_id)
+                answer = f"{answer}\n{screen_unverified_note()}"
             return "completed", honest_memory_claim(answer, turn.memory_saved, turn.text)
         assistant_message = Message(
             role="assistant",

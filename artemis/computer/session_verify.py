@@ -157,6 +157,7 @@ class VerifyMixin(ObservationMixin):
         elements = elements_list or []
         if elements:
             self._track_toggles(elements)
+        shown = self._fit(elements, len(captured) if with_images else 0)
         toggle_changes = describe_toggle_changes(self._toggles_first, self._toggles_last)
         if toggle_changes:
             context_block = "\n".join(p for p in (context_block, toggle_changes) if p)
@@ -166,7 +167,7 @@ class VerifyMixin(ObservationMixin):
                 done_text=done_text,
                 screens=captured,
                 elements_block=(
-                    "\n" + render_elements(elements) if observation in ("both", "hybrid") else ""
+                    "\n" + render_elements(shown) if observation in ("both", "hybrid") else ""
                 ),
                 with_images=True,
                 elements=[],
@@ -179,7 +180,7 @@ class VerifyMixin(ObservationMixin):
                 screens=(),
                 elements_block="",
                 with_images=False,
-                elements=elements,
+                elements=shown,
                 context_block=context_block,
             )
         try:

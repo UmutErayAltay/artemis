@@ -181,6 +181,7 @@ class ComputerUse(BaseTool):
                 on_frame=frame_sink,
                 strict=any(strict_rules_on(settings.models.get(name)) for name in names),
                 planner=cast(Provider | None, planner),
+                context_window=min(settings.models[name].context_window for name in names),
             )
             # İptal asyncio.Event'tir, durdurma threading.Event: küçük bir görev köprüler.
             watcher = asyncio.create_task(_relay_cancel(context.cancelled, stop))

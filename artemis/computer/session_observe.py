@@ -8,7 +8,12 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-from artemis.computer.planner import describe_screens_context, monitor_index_for_rect
+from artemis.computer.planner import (
+    describe_screens_context,
+    elements_char_budget,
+    fit_elements,
+    monitor_index_for_rect,
+)
 from artemis.computer.session_core import SessionCore
 from artemis.computer.session_types import _MIN_INTERACTIVE_UIA, SessionResult, _Layout, _Screen
 
@@ -33,6 +38,14 @@ def _select_monitor_rects(
 
 class ObservationMixin(SessionCore):
     """Ön plan penceresini ve ekranları okuyan yardımcılar."""
+
+    def _fit(self, elements: list[UiElement], images: int) -> list[UiElement]:
+        """Listeyi modelin bağlam penceresine sığdırır; kırpma denetime yazılır."""
+        budget = elements_char_budget(self._context_window, images)
+        shown = fit_elements(elements, self._goal, budget)
+        if len(shown) < len(elements):
+            self._audit.emit("computer_elements_trimmed", total=len(elements), shown=len(shown))
+        return shown
 
     async def _window_context_and_title(self) -> tuple[str, str]:
         """Görünür pencere listesini ve ön plan pencere başlığını döndürür."""

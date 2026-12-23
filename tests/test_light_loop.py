@@ -1071,6 +1071,47 @@ def test_click_task_rejects_web_search_and_refuses_expansion() -> None:
     assert light.names is not None and not light.expanded
 
 
+@pytest.mark.parametrize("text", [
+    "bilgisayarı kullanarak tarayıcıda açık olan animeyi açar mısın?",
+    "tamam en sağdan 5. sekmeyi aç",
+    "whatsapp ta ayşe sohbetini açıp, görüntülü ara",
+])
+def test_in_window_requests_offer_computer_use_without_alias_or_search(text: str) -> None:
+    # 2026-12-21 gerçek turları: araç sunulmuyor ya da takma ad/arama araçları dikkat dağıtıyordu.
+    from artemis.brain.light_mode import route_tools
+
+    names = route_tools(text) or set()
+    assert "computer_use" in names
+    assert not names & {"web_search", "app_alias_remember", "app_alias_forget"}
+
+
+def test_screen_claim_is_flagged_only_when_the_step_was_not_done() -> None:
+    from artemis.brain.light_mode import LightState, route_groups, screen_task_unverified
+
+    text = "tamam en sağdan 5. sekmeyi aç"
+    light = LightState(groups=route_groups(text), names=None)
+    done = ["window_list", "window_control"]
+    assert screen_task_unverified(light, text, "5. sekme şu anda ön planda.", done)
+    assert not screen_task_unverified(light, text, "5. sekme açık.", [*done, "computer_use"])
+    assert not screen_task_unverified(light, text, "Sekmeyi açamadım.", done)
+    assert not screen_task_unverified(light, "tarayıcıyı aç", "Brave açıldı.", done)
+
+
+async def test_retry_keeps_the_screen_task_and_flags_a_false_claim(tmp_path: Path) -> None:
+    from artemis.brain.conversation import ContextWindow
+
+    past = [Message(role="user", content="youtube'da rastgele bir videoya tıkla"),
+            Message(role="assistant", content="Tıkladım.")]
+    window = ContextWindow(messages=past, turns=1, shortened_outputs=0, dropped_turns=0,
+                           estimated_tokens=1)
+    loop, provider, _ = make(tmp_path, [Completion(content="Video şu anda oynuyor.")])
+    result = await loop.run("tamam tekrar dene", window)
+    names = {d.name for d in provider.requests[0][1]}
+    assert "computer_use" in names and "web_search" not in names
+    assert "tamamlanmadı" in result.text
+    assert "screen_claim_note" in [e["event"] for e in audit_events(tmp_path)]
+
+
 async def test_follow_up_without_group_words_inherits_previous_groups(tmp_path: Path) -> None:
     # "Onu oku bakalım." hiçbir gruba uymuyordu; yalnız saat aracı sunulunca model dosyayı
     # okuyamıyordu (heldout2 h2_cok_tur_c). Önceki isteğin grubu devralınır.

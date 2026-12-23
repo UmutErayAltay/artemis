@@ -3315,6 +3315,7 @@ async def run_computer_scenario(
             on_step=lambda _line: None,
             provider_timeout=provider_timeout,
             strict=strict_rules_on(settings.models.get(alias)),
+            context_window=settings.models[alias].context_window,
         )
         started = time.monotonic()
         result = await session.run(

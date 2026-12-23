@@ -114,6 +114,60 @@ def render_elements(elements: list[UiElement]) -> str:
     return "\n".join(lines)
 
 
+# Ölçüm (Qwen3 tokenizer, 2026-12-23): liste satırı ~32 token, ~1,6 karakter/token.
+_LIST_CHARS_PER_TOKEN = 1.5
+_IMAGE_TOKENS = 1300
+_FIXED_TOKENS = 3800  # sistem istemi 2300, hedef + geçmiş 900, yanıt 600
+_MIN_LIST_CHARS = 1500
+
+
+def elements_char_budget(context_window: int | None, images: int) -> int | None:
+    """Öğe listesine kalan karakter; pencere bilinmiyorsa None (kırpma yok)."""
+    if context_window is None:
+        return None
+    left = context_window - _FIXED_TOKENS - images * _IMAGE_TOKENS
+    return max(_MIN_LIST_CHARS, int(left * _LIST_CHARS_PER_TOKEN))
+
+
+def _words(text: str) -> set[str]:
+    folded = text.replace("İ", "i").replace("I", "ı").lower()
+    # Türkçe ekler sonda gelir: ilk 5 harf "sekmeyi" ile "sekme"yi eşleştirir.
+    return {word[:5] for word in re.findall(r"\w+", folded) if len(word) >= 3 or word.isdigit()}
+
+
+def fit_elements(elements: list[UiElement], goal: str, max_chars: int | None) -> list[UiElement]:
+    """Kalabalık pencerenin listesini bütçeye sığdırır; numaralar ve sıra değişmez.
+
+    200 öğe ~6600 token tutar: 6144/8192 pencereli yerel modelde istek hiç işlenmiyordu. Sığan
+    liste aynen döner. Sığmazsa önce aynı adı taşıyan düz metinler, sonra hedefle ilgisiz ve
+    etkileşimsiz öğeler düşer; sekmeler, odaktaki öğe ve hedefte geçen adlar korunur."""
+    sizes = {item.id: len(item.name) + len(item.kind) + 34 for item in elements}
+    if max_chars is None or sum(sizes.values()) <= max_chars:
+        return elements
+    wanted = _words(goal)
+    clickable = {item.name for item in elements if item.interactive}
+
+    def rank(item: UiElement) -> tuple[int, int]:
+        if item.focused:
+            return 0, 0
+        if not item.interactive and item.name in clickable:
+            return 5, 0
+        matches = len(wanted & _words(item.name))
+        if matches:
+            return 1, -matches  # "1137. Bölüm" hedefinde 1137 öteki bölümlerden önce kalır
+        if item.kind == "TabItem":
+            return 2, 0
+        return (3, 0) if item.interactive and item.name else (4, 0)
+
+    kept: set[int] = set()
+    used = 0
+    for item in sorted(elements, key=rank):
+        if used + sizes[item.id] <= max_chars:
+            kept.add(item.id)
+            used += sizes[item.id]
+    return [item for item in elements if item.id in kept]
+
+
 def is_fullscreen_on_monitor(
     rect: tuple[int, int, int, int], monitor: tuple[int, int, int, int]
 ) -> bool:

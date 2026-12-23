@@ -148,7 +148,8 @@ _KEYWORDS: dict[str, str] = {
     r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|"
     r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
-    r"görüntü|whatsapp|discord|sohbet(?:i(?:ni)?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)",
+    r"görüntü|whatsapp|discord|sohbet(?:i(?:ni)?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)|"
+    r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*",
     # "VS Code" uygulama adıdır; kod ajanı grubunu açıp araç setini taşırıyordu.
     "code_agent": r"kod(?!\w)|kodu|kodla|(?<!vs )(?<!visual studio )code|codex|"
     r"proje|project|ajan|agent|commit|repo|"
@@ -411,7 +412,7 @@ def names_for_groups(groups: list[str], text: str) -> set[str] | None:
     if "screen_computer" in groups:
         names |= {"window_list", "window_control"}
         if any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(text)):
-            names -= {"web_search", "web_fetch"}
+            names -= {"web_search", "web_fetch", "app_alias_remember", "app_alias_forget"}
     return None if len(names) > MAX_NARROWED_TOOLS else names
 
 
@@ -430,6 +431,8 @@ class LightState:
     check_kind: str = "files"
     # Hedefsiz silme isteği; geçmişte hedef geçiyorsa agent_loop kapatır.
     ambiguous_target: bool = False
+    # "Tekrar dene" yalnız başına iş anlatmaz; tekrarlanan isteğin metni burada durur.
+    retried_text: str = ""
 
 
 def start_light(
@@ -941,9 +944,15 @@ SCREEN_CHECK_MESSAGE = (
     "tıkla\") tek bir computer_use çağrısıyla ver. Yapamıyorsan işin yapılmadığını açıkça söyle; "
     "yapılmış gibi anlatma."
 )
-# Ekranda tıklamayı gerektiren iş: yalnız "tıkla" fiili ya da rastgele bir videoya girme.
+# Pencerenin içinde yapılan iş: tıklama, rastgele video, sekmeye/sohbete geçme, arama ya da
+# kullanıcının açıkça "bilgisayarı kullanarak" demesi. "Yeni sekme" open_url ile de açılabilir.
 _SCREEN_ACTION_INTENT = re.compile(
-    r"(?<!\w)(?:tıkla\w*|click\w*|rastgele (?:bir )?video\w*)", re.IGNORECASE
+    r"(?<!\w)(?:tıkla\w*|click\w*|rastgele (?:bir )?video\w*|"
+    r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*|"
+    r"(?<!yeni )sekme(?:yi|ye|sini|sine)\s+(?:aç|geç|git|getir|dön|kapat)\w*|"
+    r"sohbet(?:i(?:ni)?|e)\s+(?:gir|aç|geç)\w*|"
+    r"(?:görüntülü|sesli)\s+ara(?!\w))",
+    re.IGNORECASE,
 )
 
 
@@ -1030,6 +1039,51 @@ def _request_clauses(text: str) -> int:
     return sum(1 for part in _CLAUSE_SPLIT.split(text) if part and _CLAUSE_VERB.search(part))
 
 
+def _wants_screen_action(light: LightState, user_text: str) -> bool:
+    asked = f"{light.retried_text} {user_text}"
+    return any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(asked))
+
+
+_ADMITS_UNDONE = re.compile(
+    r"\w+[ae]?m[ae]d[ıi]\w*|\w+(?:am|em)[ıi]yorum|olmadı|başarısız|engelle\w*|mümkün değil|"
+    r"could not|couldn't|can't|cannot|failed|not (?:done|completed)",
+    re.IGNORECASE,
+)
+
+
+def inherit_groups(light: LightState, text: str, previous: str, *, retry: bool) -> None:
+    """Hiçbir gruba uymayan takip mesajı önceki isteğin gruplarını devralır."""
+    inherited = route_groups(previous)
+    if inherited:
+        light.groups = inherited
+        light.retried_text = previous if retry else ""
+        light.names = names_for_groups(inherited, light.retried_text or text)
+
+
+def screen_unverified_note() -> str:
+    if prompts_en.is_english():
+        return "(Note: the requested step inside the window was not completed in this turn.)"
+    return "(Not: pencere içinde istenen adım bu turda tamamlanmadı.)"
+
+
+def screen_task_unverified(
+    light: LightState | None, user_text: str, answer: str, succeeded_tools: Sequence[str]
+) -> bool:
+    """Pencere içi iş istendi, `computer_use` başarmadı ama yanıt bunu söylemiyor mu.
+
+    Pencereyi açmak ya da öne getirmek başarılı bir araçtır; bu yüzden `unbacked_action_claim`
+    susar ve "videoya tıkladım" kullanıcıya uyarısız gider (2026-12-14, 2026-12-20)."""
+    return (
+        light is not None
+        and "screen_computer" in light.groups
+        and "computer_use" not in succeeded_tools
+        and _wants_screen_action(light, user_text)
+        and not _is_clarification(answer)
+        and "?" not in answer
+        and not _ADMITS_UNDONE.search(answer)
+    )
+
+
 def needs_completion_check(
     light: LightState | None,
     user_text: str,
@@ -1063,7 +1117,7 @@ def needs_completion_check(
         "screen_computer" in light.groups
         and "computer_use" not in succeeded_tools
         and not _is_clarification(answer)
-        and any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(user_text))
+        and _wants_screen_action(light, user_text)
     ):
         light.check_kind = "screen"
         return True
