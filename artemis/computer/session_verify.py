@@ -40,7 +40,6 @@ VERIFY_NOT_RUN = "Doğrulama çalışamadı"
 # #119: eylem JSON'u kısadır; model oturum boyunca bellekte sıcak kalır (yalnız Ollama okur).
 _ACTION_NUM_PREDICT = 512
 _KEEP_ALIVE = "10m"
-_ACTION_SCHEMA = action_schema()
 
 
 class VerifyMixin(ObservationMixin):
@@ -247,7 +246,9 @@ class VerifyMixin(ObservationMixin):
                 return None
             options: dict[str, Any] = {"keep_alive": _KEEP_ALIVE}
             if parse is parse_action:
-                options["format"] = "json" if attempt else _ACTION_SCHEMA
+                options["format"] = "json" if attempt else action_schema(
+                    elements=bool(self._elements), image=self._step_has_image
+                )
                 # Düşünen model kısa tavanda boş/kesik dönebilir: ikinci deneme tam tavanla.
                 if not attempt:
                     options["num_predict"] = _ACTION_NUM_PREDICT

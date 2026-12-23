@@ -547,3 +547,15 @@ def test_action_schema_forces_the_fields_each_action_needs() -> None:
                         "type": kind, **{k: sample[k] for k in names[1:] if k != name}
                     })
     assert kinds == set(get_args(Action.model_fields["type"].annotation))
+
+
+def test_action_schema_leaves_out_what_the_step_cannot_do() -> None:
+    from artemis.computer.actions import action_schema
+
+    def kinds(**state: bool) -> set[str]:
+        return {b["allOf"][0]["properties"]["type"]["const"]
+                for b in action_schema(**state)["anyOf"]}
+
+    assert "click_element" not in kinds(elements=False)
+    assert not kinds(image=False) & {"click", "hover", "scroll"}
+    assert {"click_element", "type", "key", "done", "ask_user"} <= kinds(image=False)
