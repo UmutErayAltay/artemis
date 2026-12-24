@@ -159,12 +159,9 @@ def ensure_ollama_running(
         if exe is None:
             return False
         spawn_kwargs: dict[str, Any] = (
-            {
-                "creationflags": (
-                    getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                    | getattr(subprocess, "DETACHED_PROCESS", 0)
-                )
-            }
+            # DETACHED_PROCESS eklenmez: CREATE_NO_WINDOW'u geçersiz kılar, konsolsuz kalan
+            # Ollama'nın her alt süreci kendi cmd penceresini açar.
+            {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
             if os.name == "nt"
             else {"start_new_session": True}
         )
@@ -493,12 +490,22 @@ def register_artemis_4b_in_config(config_path: Path, *, set_primary: bool = True
 
 
 def local_ollama_startup_url(config_path: Path) -> str | None:
-    """Config içinde yerel Ollama kullanan model varsa başlangıçta uyandırılacak adresi döner."""
+    """Bir rolde (beyin, zor işler, bilgisayar, yedek) yerel Ollama modeli varsa açılışta
+    uyandırılacak adresi döner. Yalnız listede duran model Ollama'yı açtırmaz: kullanıcı onu
+    seçmedi, boşuna süreç ve bellek harcanır."""
     try:
         settings = load_settings(config_path)
     except (OSError, ValueError, yaml.YAMLError):
         return None
-    for model in settings.models.values():
+    computer = settings.computer_use
+    roles = (
+        settings.primary_model, settings.hard_model, settings.fallback_model,
+        computer.model, computer.planner_model, *computer.fallback_models,
+    )
+    for alias in roles:
+        model = settings.models.get(alias or "")
+        if model is None:
+            continue
         if model.provider == "ollama" and is_local_ollama_url(str(settings.ollama_base_url)):
             return str(settings.ollama_base_url)
         if model.endpoint:

@@ -12,6 +12,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
+    QDoubleSpinBox,
     QFrame,
     QLabel,
     QLayout,
@@ -127,6 +128,28 @@ class _WrapLabel(QLabel):
 
 class _SpinBox(QSpinBox):
     """QSS min-height (36px) ile Segoe UI minimumSizeHint (39px) farkında sıkışmayı önler."""
+
+    def _sync_min_height(self) -> None:
+        hint_h = self.minimumSizeHint().height()
+        if hint_h > self.minimumHeight():
+            self.setMinimumHeight(hint_h)
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() in (
+            QEvent.Type.StyleChange,
+            QEvent.Type.FontChange,
+            QEvent.Type.Polish,
+        ):
+            self._sync_min_height()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        self._sync_min_height()
+        super().showEvent(event)
+
+
+class _DoubleSpinBox(QDoubleSpinBox):
+    """QSS min-height ile Segoe UI minimumSizeHint farkında sıkışmayı önler."""
 
     def _sync_min_height(self) -> None:
         hint_h = self.minimumSizeHint().height()

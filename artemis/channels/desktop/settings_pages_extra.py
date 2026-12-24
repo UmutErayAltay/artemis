@@ -23,7 +23,9 @@ from artemis.channels.desktop.about_section import AboutSection
 from artemis.channels.desktop.calendar_mail_section import CalendarMailSection
 from artemis.channels.desktop.file_search_section import FileSearchSection
 from artemis.channels.desktop.form_kit import (
+    _DoubleSpinBox,
     _HeightForWidthBox,
+    _SpinBox,
     button_row,
     field,
     group,
@@ -306,6 +308,18 @@ def _build_telegram_tab(panel: SettingsPanel, tabs: QTabWidget) -> None:
             )
         )
     )
+    panel.telegram_send_computer_screenshot = QCheckBox(
+        t("Bilgisayar kullanımı ekran görüntüsünü Telegram'a gönder")
+    )
+    telegram_tab.addWidget(panel.telegram_send_computer_screenshot)
+    telegram_tab.addWidget(
+        _check_hint(
+            t(
+                "Varsayılan kapalıdır. Ekran görüntüsü Telegram'a (bulut) gider; gizli turda ve "
+                "bulut ekran izni kapalıyken gönderilmez."
+            )
+        )
+    )
     telegram_tab.addStretch(1)
 
 
@@ -578,6 +592,45 @@ def build_apps_page(panel: SettingsPanel) -> None:
             "liste boşsa veya takılırsa tek adımlık ekran görüntüsü alır."
         ),
     )
+    limits_box, limits = group(
+        t("Tur ve oturum sınırları"),
+        t("Değişiklikler kaydedilip uygulandığında sonraki turlarda geçerli olur."),
+    )
+    apps.addWidget(limits_box)
+    panel.turn_max_seconds = _SpinBox()
+    panel.turn_max_seconds.setRange(1, 3600)
+    panel.turn_max_seconds.setValue(60)
+    panel.turn_max_seconds.setAccessibleName(t("Tur üst süresi"))
+    panel.turn_max_seconds.setToolTip(
+        t("Tek bir konuşma turunun çalışabileceği üst süre (1–3600 sn).")
+    )
+    field(limits, t("Tur üst süresi (sn)"), panel.turn_max_seconds)
+    panel.turn_max_steps = _SpinBox()
+    panel.turn_max_steps.setRange(1, 100)
+    panel.turn_max_steps.setValue(8)
+    panel.turn_max_steps.setAccessibleName(t("Tur adım sınırı"))
+    panel.turn_max_steps.setToolTip(
+        t("Tek bir konuşma turunda izin verilen en fazla model adımı (1–100).")
+    )
+    field(limits, t("Tur adım sınırı"), panel.turn_max_steps)
+    panel.computer_max_minutes = _DoubleSpinBox()
+    panel.computer_max_minutes.setDecimals(1)
+    panel.computer_max_minutes.setSingleStep(0.5)
+    panel.computer_max_minutes.setRange(0.5, 30.0)
+    panel.computer_max_minutes.setValue(5.0)
+    panel.computer_max_minutes.setAccessibleName(t("Bilgisayar kullanımı üst süresi"))
+    panel.computer_max_minutes.setToolTip(
+        t("Tek bir bilgisayar kullanımı oturumunun çalışabileceği üst süre (0,5–30 dk).")
+    )
+    field(limits, t("Bilgisayar kullanımı üst süresi (dk)"), panel.computer_max_minutes)
+    panel.computer_max_steps = _SpinBox()
+    panel.computer_max_steps.setRange(1, 100)
+    panel.computer_max_steps.setValue(25)
+    panel.computer_max_steps.setAccessibleName(t("Bilgisayar kullanımı adım sınırı"))
+    panel.computer_max_steps.setToolTip(
+        t("Tek bir bilgisayar kullanımı oturumunda izin verilen en fazla adım (1–100).")
+    )
+    field(limits, t("Bilgisayar kullanımı adım sınırı"), panel.computer_max_steps)
     list_box, listing = group(
         t("İzinli uygulamalar"),
         help=t(
