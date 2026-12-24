@@ -95,6 +95,7 @@ async def test_question_needs_a_local_model_the_tool_and_a_clean_turn(tmp_path: 
 
 @pytest.mark.parametrize("answer", [
     "Mesajı göndermeden önce onaylıyor musun?", "Mesajı göndereyim mi?", "Kime yazayım?",
+    "Mesajı göndermemi istiyor musunuz?", "Alıcı Ayşe Yılmaz, doğru kişi bu mu?",
 ])
 async def test_model_asking_for_consent_is_not_overridden(tmp_path: Path, answer: str) -> None:
     model = LocalModel("evet", answer=answer)
@@ -119,6 +120,7 @@ def due(
     "mesaji gonderme lutfen",
     "animeyi başlatayım mı", "sekmeyi açtın mı", "neden sekmeyi kapattın", "vazgeçtim, yazma",
     "sohbete girmeni istemiyorum", "bunu yazmana gerek yok", "sekmeyi açma dedim",
+    "ayşeye yaz: geliyorum. boş ver, vazgeçtim", "sekmeye nasıl tıklarım", "şu sohbeti sil",
     "don't click the login button", "do not send the message",
 ])
 def test_declined_requests_are_never_asked(text: str) -> None:
@@ -149,6 +151,11 @@ def test_earlier_steps_decide_whether_the_work_is_still_open() -> None:
     assert not due(REQUEST, *opened, denied=True)
     # Pencere başlıkları turu lekeler ama soruya girmez: iş yine sorulur.
     assert due(REQUEST, *step("window_list"), *step("window_control", action="focus"))
+
+
+async def test_asking_which_player_does_not_stop_the_question(tmp_path: Path) -> None:
+    model = LocalModel("evet", answer="Hangi oynatıcı? Spotify mı, YouTube mu?")
+    assert await goals(tmp_path, model) == [REQUEST]
 
 
 def test_a_retry_looks_at_what_the_user_says_now() -> None:

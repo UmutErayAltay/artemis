@@ -20,6 +20,7 @@ from artemis.brain.light_mode import (
     LightState,
     _new_call_id,
     _texts,
+    _wants_destructive,
     names_only_screen_tool,
 )
 from artemis.brain.models import Completion, Message, ToolCall
@@ -51,16 +52,20 @@ kod işi, bilgi sorusu, sohbet; ya da kullanıcı yapma/gerekmiyor diyorsa.
 # Kalıplar `_folded` metne bakar: küçük harf, Türkçe harfsiz.
 _DECLINED = re.compile(
     r"(?<!\w)(?:sakin|bos ?ver\w*|vazgec\w*|iptal|gerek(?:mi|me|siz)\w*|gerek yok|lazim degil|"
-    r"istemi\w*|istemem|neden|niye|nicin|don.?t|do not|never|stop|"
+    r"istemi\w*|istemem|neden|niye|nicin|nasil|nedir|neler|how|what|why|don.?t|do not|never|stop|"
     r"\w+[ae]yim mi|\w+[ae]lim mi|\w+[dt][iu]n(?:[iu]z)? m[iu]|"
     r"\w+m[ae](?:yin(?:iz)?)?"
     r"(?=\s*(?:$|[.,;!?]|(?:sakin|lutfen|artik|tamam|henuz|simdi|dedim|demistim|diyorum)(?!\w))))(?!\w)"
 )
-# Model onay ya da kişi soruyorsa kod onun yerine karar vermez. Genel netleştirme sorusu
-# engel değildir: model ekran işlerinin çoğunda "hangi oynatıcı?" gibi boşa sorular soruyor.
-_ASKS_FIRST = re.compile(r"(?<!\w)(?:\w+[ae]yim mi|\w+[ae]lim mi|kim(?:e|i|den|in)?)(?!\w)")
-# "Ayşe'ye yaz: geç kalma": iki noktadan sonrası dikte edilen metindir, vazgeçme değil.
-_DICTATED = re.compile(r"((?<!\w)(?:yaz|de|sor|gonder|at|birak)(?:ar misin)?\s*:).*", re.DOTALL)
+# Model evet/hayır ya da kişi soruyorsa kod onun yerine karar vermez. "Hangi oynatıcı?" engel
+# değildir: model ekran işlerinin çoğunda gereksiz yere seçenek soruyor.
+_ASKS_FIRST = re.compile(
+    r"(?<!\w)(?:\w+[ae]yim mi|\w+[ae]lim mi|kim(?:e|i|den|in)?)(?!\w)|"
+    r"^(?!.*(?<!\w)hangi).*(?<!\w)m[iu](?:s[iu]n(?:[iu]z)?|y[iu]m|y[iu]z)?(?!\w)[^.!?]*\?",
+    re.DOTALL,
+)
+# "Ayşe'ye yaz: geç kalma": iki noktadan sonraki ilk cümle dikte edilen metindir, vazgeçme değil.
+_DICTATED = re.compile(r"((?<!\w)(?:yaz|de|sor|gonder|at|birak)(?:ar misin)?\s*:)[^.!?\n]*")
 _OPENERS = frozenset({"open_application", "open_url"})
 _OPEN_WORDS = re.compile(
     r"(?:ac|baslat|calistir|git|gir|getir|goster|bak|ver|uygulama|program|site|misin)\w*|"
@@ -114,6 +119,8 @@ def screen_question_due(turn: _Turn, request: str, answer: str) -> bool:
         or turn.denied
         # Pencere başlıkları turu lekeler ama ne soruya ne hedefe girer; ikisi de kullanıcının sözü.
         or light.external_start
+        or light.ambiguous_target  # "şunu sil": hedef belli değil
+        or _wants_destructive(f"{request} {turn.text}")
         or (light.retried_text and turn.state.history_external)
         or "code_agent" in light.groups  # kod ve depo işinin kendi ajanı var
         or any(c.name not in _PREPARES_SCREEN for c in calls)
