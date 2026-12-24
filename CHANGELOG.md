@@ -3,6 +3,13 @@
 Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır.
 
+## 0.2.20 (2026-12-24)
+
+- Ollama: açılışta yalnız beyin, zor işler, bilgisayar ya da yedek rolünde yerel bir model varsa başlar; listede duran ama rolü olmayan model artık Ollama'yı açtırmaz. Artemis'in başlattığı Ollama'nın açtırdığı cmd pencereleri giderildi.
+- Telegram: `telegram.send_computer_screenshot` açıkken bilgisayar kullanımının her adımından sonra ekran görüntüsü gider (önceden yalnız son kare). **Bu ayarı daha önce açtıysanız artık daha çok görüntü gönderilir.** Varsayılan kapalıdır ve bulut ekran izni gerekir; izin tur ortasında kapatılınca ya da Gizli profile geçilince gönderim kesilir. `/iptal`, `/dur` gibi çalışan oturumu durdurur.
+- Ayarlar: tur ve bilgisayar kullanımı için süre ve adım sınırları ile Telegram ekran görüntüsü kutusu eklendi.
+- Hafif kip: dosya adları ve tırnak içindeki metin artık ilgisiz araçları açmıyor. "Onu kapat", "Dosyayı oku" gibi hedefi belirsiz isteklerde daha çok işlem durdurulup soruluyor. Bilinen zayıflık: çok belirsiz bazı isteklerde hâlâ sormadan iş yapabilir.
+
 ## 0.2.19 (2026-12-21)
 
 - Bilgisayar kullanımı: `Action` JSON şema alan sırası düzeltildi (`screen` artık `x` ve `y` önünde) ve ikinci denemede serbest JSON (`format="json"`) kullanılıyor; yerel görsel model (`artemis-vlm-4b`) `llama.cpp` GBNF gramer kilidine takılmadan geçerli eylem üretiyor. İsteğe bağlı `computer_use.active_monitor_only` ayarı eklendi (varsayılan kapalı).
