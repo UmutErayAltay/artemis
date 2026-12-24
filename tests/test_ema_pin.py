@@ -413,7 +413,7 @@ def test_inventory_skips_ema_hashing_and_verify_hashes_tree_once(
     tree_calls: list[Path] = []
     extra_sha_calls: list[Path] = []
 
-    def spy_tree_digest(root: Path) -> str:
+    def spy_tree_digest(root: Path, _stop: object = None) -> str:
         tree_calls.append(root)
         return real_tree_digest(root)
 

@@ -24,6 +24,7 @@ from artemis.tools.base import BaseTool, ContentKind, Risk, ToolContext, ToolRes
 from artemis.tools.open_targets import (
     about_a_page,
     is_default_browser,
+    names_browser,
     names_site,
     open_window_for,
     site_asked,
@@ -225,11 +226,14 @@ class OpenApplication(BaseTool):
     async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
         args = cast(OpenApplicationArguments, arguments)
         match = application_match(context, args.name, fuzzy=True)
+        # Adres sabit listeden, kullanıcının kendi sözüyle seçilir: veri taşıyamadığı için
+        # `open_url`'deki lekeli tur sorusu (ADR 0077) burada gerekmez.
         site = site_asked(context.user_text) if args.file_path is None else None
         if site is not None and match.kind != "exact" and names_site(args.name, site[0]):
             return await OpenURL().execute(URLArguments(url=site[1]), context)
         screen = context.settings.computer_use.enabled
-        if match.kind == "none" and screen and about_a_page(context.user_text):
+        content = about_a_page(context.user_text) and not names_browser(args.name)
+        if match.kind == "none" and screen and content:
             return ToolResult(status="error", message=t(
                 "Bu adda bir uygulama yok. Site, video ya da dizi adıysa işi computer_use ile "
                 "tarayıcıda yap."
@@ -264,7 +268,10 @@ class OpenApplication(BaseTool):
             result = await self._open(args, executable, context)
         if focused and site is not None and is_default_browser(_process_name(executable)):
             page = await OpenURL().execute(URLArguments(url=site[1]), context)
-            result = result.model_copy(update={"message": f"{result.message} {page.message}"})
+            result = result.model_copy(update={
+                "success": page.success, "status": page.status,
+                "message": f"{result.message} {page.message}",
+            })
         if match.kind != "fuzzy":
             return result
         return result.model_copy(update={

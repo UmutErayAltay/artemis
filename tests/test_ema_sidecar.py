@@ -7,6 +7,7 @@ import io
 import json
 import struct
 import sys
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -456,3 +457,41 @@ async def test_stream_refuses_to_start_outdated_addon(
         await _collect_chunks(synth, "Merhaba")
     assert str(error.value) == EMA_OUTDATED_MSG
     assert not started
+
+
+async def test_addon_is_verified_once_per_started_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Açılıştan sonraki ikinci istek 13.535 dosyayı boşuna yeniden özetliyordu (2026-12-24).
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=tmp_path)
+    checks: list[int] = []
+
+    def no_ema() -> None:
+        raise ImportError
+
+    def resolve() -> tuple[str, ...]:
+        checks.append(1)
+        return (sys.executable, str(script), str(log_dir))
+
+    monkeypatch.setattr(synth, "_load", no_ema)
+    monkeypatch.setattr(synth, "_resolve_sidecar_cmd", resolve)
+    try:
+        synth.keep_warm()
+        for text in ("Bir", "İki", "Üç"):  # ilki ısınma sürerken gelir
+            await asyncio.wait_for(_collect_chunks(synth, text), timeout=10.0)
+        assert len(checks) == 1
+
+        await synth.release()
+        await asyncio.wait_for(_collect_chunks(synth, "Dört"), timeout=10.0)
+        assert len(checks) == 2 and synth._keep_warm
+    finally:
+        await asyncio.wait_for(synth.close(), timeout=5.0)
+
+
+def test_verification_stops_when_the_app_closes(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_bytes(b"a")
+    stop = threading.Event()
+    stop.set()
+    with pytest.raises(InterruptedError):
+        ema_pin.tree_digest(tmp_path, stop)

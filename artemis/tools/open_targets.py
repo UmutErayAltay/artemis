@@ -57,6 +57,10 @@ def names_site(name: str, site: str) -> bool:
     return re.sub(r"\W|com$", "", _folded(name)).removeprefix("www") == site
 
 
+def names_browser(name: str) -> bool:
+    return re.search(r"brave|chrome|edge|firefox|opera|vivaldi", _folded(name)) is not None
+
+
 def about_a_page(text: str) -> bool:
     """İstek tarayıcıdaki bir içerikle mi ilgili (site, sekme, video, dizi…)."""
     return _PAGE_WORDS.search(_folded(text)) is not None
@@ -66,7 +70,7 @@ def open_window_for(
     process: str, windows: Sequence[WindowInfo], text: str
 ) -> WindowInfo | None:
     """Uygulamanın istekle en çok örtüşen açık penceresi; yeni pencere istendiyse None."""
-    if _NEW_WINDOW.search(_folded(text)):
+    if not process or _NEW_WINDOW.search(_folded(text)):
         return None
 
     def stem(name: str) -> str:

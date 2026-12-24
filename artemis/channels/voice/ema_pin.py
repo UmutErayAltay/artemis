@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -63,27 +64,33 @@ def _tree_files(root: Path) -> list[tuple[str, Path]]:
     return sorted(files)
 
 
-def tree_digest(root: Path) -> str:
+def tree_digest(root: Path, stop: threading.Event | None = None) -> str:
     """Klasördeki her dosyanın (posix göreli yol, sha256) çiftlerinin sıralı özeti (K10-1).
 
     Paralel okunur: 13.535 dosyayı sırayla açmak soğukta 89 sn sürüyordu (2026-12-24).
+    `stop` verilirse yarıda bırakılır (`InterruptedError`); uygulama kapanışı beklemez.
     """
     outer = hashlib.sha256()
     entries = _tree_files(root)
     with ThreadPoolExecutor(8) as pool:
         digests = pool.map(sha256_file, [path for _, path in entries])
         for (rel, _), digest in zip(entries, digests, strict=True):
+            if stop is not None and stop.is_set():
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise InterruptedError("Doğrulama durduruldu.")
             outer.update(f"{rel}\x00{digest}\n".encode())
     return outer.hexdigest()
 
 
-def verify_ema_tree(root: Path, expected: str | None = None) -> None:
+def verify_ema_tree(
+    root: Path, expected: str | None = None, stop: threading.Event | None = None
+) -> None:
     """Gömülü ağaç özeti varsa eklenti klasörünün tamamını (DLL, .pyd, model) doğrular."""
     pinned = EMA_TREE_SHA256 if expected is None else expected
     if not pinned:
         return
     try:
-        actual = tree_digest(root)
+        actual = tree_digest(root, stop)
     except OSError as error:
         raise RuntimeError(EMA_TAMPERED_MSG) from error
     if actual != pinned.lower():

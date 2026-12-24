@@ -94,10 +94,24 @@ async def test_site_opens_in_the_named_browser_only_if_it_is_the_default(
     assert desk.calls == [("focus", 1), *url]
 
 
+async def test_a_site_that_fails_to_open_is_not_reported_as_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Broken(Desk):
+        def open_browser(self, url: str) -> None:
+            raise OSError("tarayıcı yok")
+
+    monkeypatch.setattr(desktop, "is_default_browser", lambda _process: True)
+    result = await opened(tmp_path, Broken(BLANK), "brave", "brave de youtube u aç")
+    assert not result.success and result.status == "error"
+
+
 async def test_a_show_is_not_an_app_and_a_missing_app_is_still_reported(tmp_path: Path) -> None:
     desk = Desk(BLANK)
     show = await opened(tmp_path, desk, "One Piece", "onepiece animesini aç ve videoyu başlat")
     app = await opened(tmp_path, desk, "Photoshop", "photoshop'u aç")
+    browser = await opened(tmp_path, desk, "Firefox", "firefox'u aç")
+    assert not browser.success and "computer_use" not in browser.message
     assert not show.success and "computer_use" in show.message
     assert not app.success and "computer_use" not in app.message
     assert desk.calls == []
@@ -121,7 +135,7 @@ def test_site_asked(text: str, site: str | None) -> None:
 
 def test_window_choice_and_page_words() -> None:
     assert open_window_for("Brave.exe", (BLANK, ANIME), "brave'i aç") is BLANK  # en üstteki
-    assert open_window_for("", (BLANK,), "x") is None
+    assert open_window_for("", (WindowInfo(9, "Adsız", "", False),), "x") is None
     assert about_a_page("onepiece animesini aç") and about_a_page("üçüncü sekmeye geç")
     assert not about_a_page("photoshop'u aç ve resmi kırp")
 
