@@ -15,7 +15,7 @@ pytest.importorskip("PySide6")
 
 from _wait import wait_qt
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSettings, Qt
-from PySide6.QtGui import QImage, QMouseEvent
+from PySide6.QtGui import QGuiApplication, QImage, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -271,6 +271,30 @@ def test_one_click_and_the_menu_toggle_computer_mode(app: QApplication, made: An
     assert calls.log == ["steer", "steer"]
     pet.set_steering(False)
     assert "Bilgisayar kipi" not in pet.toolTip()
+
+
+def test_the_menu_offers_the_work_screens(
+    app: QApplication, made: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pet, _ = made()
+    picked: list[int] = []
+    pet._on_screen, pet._work_screen = picked.append, lambda: 2
+
+    def submenu() -> list[Any]:
+        found = [a.menu() for a in pet.build_menu().actions() if a.text() == "Çalışacağı ekran"]
+        return found[0].actions() if found else []
+
+    assert submenu() == []  # tek ekranda seçecek bir şey yok
+    monkeypatch.setattr(QGuiApplication, "screens", lambda: [app.primaryScreen()] * 2)
+    actions = submenu()
+    assert [a.text() for a in actions] == ["Öndeki pencere", "1. ekran (ana)", "2. ekran"]
+    assert [a.isChecked() for a in actions] == [False, False, True]
+    actions[1].trigger()
+    assert picked == [1]
+    pet.move_anchor(QPoint(0, 0))
+    pet.move_to_screen(1)
+    area = app.primaryScreen().availableGeometry()
+    assert pet._anchor.x() > area.center().x() and pet._anchor.y() > area.center().y()
 
 
 def test_quick_box_opens_from_the_menu_below_pet(app: QApplication, made: Any) -> None:

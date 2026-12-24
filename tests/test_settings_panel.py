@@ -13,7 +13,7 @@ from _wait import wait_qt
 
 from artemis.brain import providers
 from artemis.channels.desktop import provider_section as section_module
-from artemis.channels.desktop.settings_io import microphone_choices
+from artemis.channels.desktop.settings_io import microphone_choices, save_computer_screen
 from artemis.channels.desktop.settings_panel import (
     _same,
     _write_validated,
@@ -89,6 +89,22 @@ def test_computer_observation_choice_is_saved(tmp_path: Path, qt_app) -> None:
     panel.computer_observation.setCurrentIndex(panel.computer_observation.findData("uia"))
     save_choices(path, None, values=panel.values())
     assert load_settings(path).computer_use.observation == "uia"
+    panel.deleteLater()
+
+
+def test_work_screen_is_saved_and_an_unplugged_one_is_kept(tmp_path: Path, qt_app) -> None:
+    path = config(tmp_path)
+    panel = _panel(path)
+    assert panel.computer_screen.currentText() == "Öndeki pencere"
+    panel.computer_screen.setCurrentIndex(2)
+    save_choices(path, None, values=panel.values())
+    assert load_settings(path).computer_use.screen == 2
+    save_computer_screen(path, 4)
+    panel.deleteLater()
+    panel = _panel(path)
+    assert panel.computer_screen.currentText() == "4. ekran"
+    save_choices(path, None, values=panel.values())
+    assert load_settings(path).computer_use.screen == 4
     panel.deleteLater()
 
 

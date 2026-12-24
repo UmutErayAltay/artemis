@@ -144,7 +144,7 @@ class WindowControl(BaseTool):
                 listed = None
             if listed is not None and listed.status == "ok" and listed.windows:
                 # Kullanıcı pencereyi adıyla söylediyse kod bulur; model listeyi görüp soruyordu.
-                from artemis.tools.plugins.computer import pick_window
+                from artemis.computer.work_window import pick_window
 
                 named = pick_window(context.user_text, listed.windows)
                 if named is not None and named.id != args.window_id:

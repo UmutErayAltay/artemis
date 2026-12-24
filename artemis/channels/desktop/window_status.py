@@ -13,7 +13,11 @@ from typing import TYPE_CHECKING
 from PySide6.QtWidgets import QMessageBox, QPushButton
 
 from artemis.channels.desktop.chat_widgets import _VOICE_LABELS
-from artemis.channels.desktop.settings_io import save_computer_mode
+from artemis.channels.desktop.settings_io import (
+    save_computer_mode,
+    save_computer_screen,
+    write_screen,
+)
 from artemis.channels.desktop.window_layout import auto_mode_tooltip, fit_topbar
 from artemis.channels.desktop.window_theme import STATUS_TONES, dot_style, refresh_tones
 from artemis.i18n import t
@@ -144,6 +148,21 @@ def toggle_steering(window: DesktopWindow) -> None:
         return
     if on and window._voice_state in {"off", "error"}:
         window.voice_button_click()
+
+
+def choose_screen(window: DesktopWindow, screen: int) -> None:
+    """Pet menüsü ve sesli komut: çalışılacak ekran hemen uygulanır ve kaydedilir."""
+    applied = window.bridge.set_computer_screen(screen)
+    try:
+        save_computer_screen(window._config_path, screen)
+    except (OSError, ValueError):
+        applied = False
+    if not applied:
+        window._set_status(t("Ekran seçimi kaydedilemedi"), "error")
+    combo = window.settings_panel.computer_screen
+    combo.blockSignals(True)
+    write_screen(combo, screen)
+    combo.blockSignals(False)
 
 
 def set_status(window: DesktopWindow, text: str, tone: str) -> None:

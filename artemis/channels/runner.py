@@ -33,9 +33,11 @@ class CommandRunner:
         # Bilgisayar kipi; yalnız masaüstü köprüsü kurar (CLI, Telegram ve rutinlerde None).
         self.steering: Steering | None = None
         self._active_task: asyncio.Task[Any] | None = None
+        self.stops = 0  # durdurma sayısı: sıraya alınmış sesli komut da başlamasın (Esc, Durdur)
 
     def cancel_current(self) -> bool:
         """Yalnız şu anda yürüyen turu iptal eder; sıradaki turu etkilemez."""
+        self.stops += 1
         task = self._active_task
         if task is None or task.done():
             return False

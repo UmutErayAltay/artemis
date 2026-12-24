@@ -33,6 +33,7 @@ from artemis.channels.desktop.pet import level_from_message
 from artemis.channels.desktop.projects_panel import status_label
 from artemis.channels.desktop.steps import step_line
 from artemis.channels.desktop.text_viewer import open_text_file
+from artemis.channels.desktop.window_status import choose_screen
 from artemis.config.settings import load_settings
 from artemis.config.work_profile import should_suppress_toast
 from artemis.i18n import t
@@ -217,6 +218,10 @@ def handle_state(window: DesktopWindow, event: State) -> None:
         window._show_steering(event.message == "on")
         if not window._steering:
             _restore_after_computer(window)
+    elif event.state == "computer_screen":
+        choose_screen(window, int(event.message))
+    elif event.state == "pet_screen":
+        window.pet.move_to_screen(int(event.message))
     elif event.state.startswith("selection_"):
         window._show_selection(event.state.removeprefix("selection_"), event.message)
     elif event.state.startswith("dictation_"):

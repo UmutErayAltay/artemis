@@ -15,7 +15,7 @@ import asyncio
 import os
 import re
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from contextlib import ExitStack
 from time import monotonic
 from typing import Any, cast
@@ -28,19 +28,19 @@ from artemis.brain.providers import Provider
 from artemis.brain.router import ProviderRouter
 from artemis.brain.strict_rules import strict_rules_on
 from artemis.computer.drawing import draw_in_paint, wanted_drawing
-from artemis.computer.planner import monitor_index_for_rect
 from artemis.computer.session import (
     ComputerSession,
     ScreenBusyError,
     SessionMemory,
     SessionResult,
 )
+from artemis.computer.work_window import NoWindow, bring, choose_target, screen_keeper
 from artemis.config.settings import Settings
 from artemis.config.work_profile import is_local_only_profile
 from artemis.i18n import t
-from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult, run_blocking
+from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult
 from artemis.tools.registry import register_tool
-from artemis.tools.system_control import SystemControl, WindowInfo
+from artemis.tools.system_control import SystemControl
 
 _REASON_TEXT = {
     "done": "Model işi bitirdiğini bildirdi",
@@ -168,22 +168,40 @@ class ComputerUse(BaseTool):
 
         sink = context.services.get("computer_frame_sink")
         frame_sink = cast(Callable[[tuple[bytes, ...]], None] | None, sink)
+        control = _window_control(context)
         try:
-            window = await _named_window(args.goal, context, backend)
-        except LookupError:  # öndeki pencerede sürdürmek yanlış ekranda tıklamak olurdu
-            return ToolResult(
-                message=t(
-                    "O ekranda çalışabileceğim açık bir pencere bulamadım. Pencereyi aç ya da "
-                    "adını söyle."
-                )
-            )
+            target = await choose_target(args.goal, config.screen, backend, control)
+        except NoWindow as missing:  # öndeki pencerede sürdürmek yanlış yerde tıklamak olurdu
+            return ToolResult(message=str(missing))
+        if target.pet:
+            notify = context.services.get("desktop_state")
+            if notify is None:
+                return ToolResult(message=t("Pet yalnız masaüstü uygulamasında taşınır."))
+            cast(Callable[[str, str], object], notify)("pet_screen", str(target.pet))
+        elif _DRAG.search(target.goal) and not _SLIDER.search(target.goal):
+            # Sürükleme eylemi yok; model başka yere tıklayıp "bitti" diyordu (2026-12-25).
+            return ToolResult(message=t("Ekranda bir şeyi sürükleyemiyorum."))
         stack = ExitStack()
         try:
             stop, on_step, approve = stack.enter_context(host.session())
         except ScreenBusyError:
             return _screen_busy()
         with stack:
-            await _focus_window(window, context)
+            if control is not None and target.window is not None:
+                problem = await bring(target, control)
+                context.audit.emit(
+                    "computer_window_focus", turn_id=context.turn_id, screen=target.screen,
+                    moved=target.move, status="error" if problem else "ok",
+                )
+                if problem:
+                    return ToolResult(message=problem)
+            if not target.goal:  # "Brave'i 2. ekrana al": modele iş kalmadı
+                where = t("{n}. ekranda.").format(n=target.pet or target.screen)
+                return ToolResult(success=True, status="ok", message=where)
+            if target.screen:
+                config = config.model_copy(
+                    update={"screen": target.screen, "active_monitor_only": True}
+                )
             session = ComputerSession(
                 provider=cast(Provider, provider),
                 backend=backend,
@@ -201,6 +219,7 @@ class ComputerUse(BaseTool):
                 on_frame=frame_sink,
                 strict=any(strict_rules_on(settings.models.get(name)) for name in names),
                 planner=cast(Provider | None, planner),
+                keep_front=screen_keeper(target, backend, control) if control else None,
                 context_window=min(settings.models[name].context_window for name in names),
                 relative_coords=all(settings.models[n].provider == "ollama" for n in names),
             )
@@ -208,7 +227,7 @@ class ComputerUse(BaseTool):
             watcher = asyncio.create_task(_relay_cancel(context.cancelled, stop))
             try:
                 result = await session.run(
-                    _goal_in_front(args.goal) if window else args.goal,
+                    target.goal,
                     context.turn_id,
                     context.deadline,
                     user_text=context.user_text,
@@ -228,101 +247,6 @@ def _screen_busy() -> ToolResult:
     )
 
 
-_BROWSERS = frozenset({"brave", "chrome", "msedge", "firefox", "opera", "vivaldi"})
-_BROWSER_WORDS = re.compile(r"(?<!\w)(?:tarayıcı|you?tub?e|browser)", re.IGNORECASE)
-_TAB_WORDS = re.compile(r"(?<!\w)(?:sekme|tab(?!\w))", re.IGNORECASE)
-_OTHER_TABBED = re.compile(
-    r"(?<!\w)(?:defter|gezgin|terminal|explorer|notepad|kod|code|excel|editör)", re.IGNORECASE
-)
-
-
-def pick_window(goal: str, windows: Sequence[WindowInfo]) -> WindowInfo | None:
-    """Hedefte adı geçen uygulamanın açık penceresi; öndeyse, yoksa ya da belirsizse None.
-
-    Küçük model `window_list` + `window_control` zincirini kurmadan `computer_use` çağırıyor;
-    oturum da öndeki yanlış pencerede çalışıyordu (`gercek_hayat`, 2026-12-23)."""
-    words = set(re.findall(r"\w+", goal.casefold()))
-
-    def app(window: WindowInfo) -> str:
-        return re.split(r"[.\s]", window.process.casefold(), maxsplit=1)[0]
-
-    def said(name: str) -> bool:  # ekli yazım da sayılır: "painti", "whatsappta"
-        return len(name) > 3 and any(word.startswith(name) for word in words)
-
-    named = {app(w) for w in windows if said(app(w))}
-    if not named:  # süreç adı mspaint/ApplicationFrameHost olabilir: "Adsız - Paint" sonu
-        windows = [w for w in windows if said(w.title.casefold().rsplit(" - ", 1)[-1])] or windows
-        named = {app(w) for w in windows if said(w.title.casefold().rsplit(" - ", 1)[-1])}
-    # "Bu sekmeyi kapat" öndeki uygulamayı da anlatabilir; yalnız Artemis öndeyken tarayıcıdır.
-    own = any(w.active and w.title.casefold().startswith("artemis") for w in windows)
-    tab = own and _TAB_WORDS.search(goal) and not _OTHER_TABBED.search(goal)
-    if not named and (tab or _BROWSER_WORDS.search(goal)):
-        named = {app(w) for w in windows} & _BROWSERS
-    found = [w for w in windows if app(w) in named]
-    if len(named) != 1 or any(w.active for w in found):
-        return None
-    return max(found, key=lambda w: len(words & set(re.findall(r"\w{3,}", w.title.casefold()))))
-
-
-_ON_SCREEN = re.compile(
-    r"(?<!\w)(?:(?P<other>diğer|öbür|öteki|other)|(?P<right>sağ(?:daki)?|right)|"
-    r"(?P<left>sol(?:daki)?|left)|"
-    r"(?:(?P<n1>1|ilk|birinci|first)|(?P<n2>2|ikinci|second)|(?P<n3>3|üçüncü|third))\.?)\s+"
-    # "Diğer ekrana taşı" yer değil hedeftir; o cümlede öndeki pencere kalır.
-    r"(?:(?:ekran|monitör)(?:[dt][ae](?P<suffix>\w*)|[ae]\s+(?:geç|bak|dön)\w*)|"
-    r"(?:screen|monitor)(?!\w))"
-)
-
-
-def _said_screen(goal: str) -> re.Match[str] | None:
-    # Uzunluk değişmez: eşleşme yeri özgün cümlede de geçerlidir.
-    return _ON_SCREEN.search(goal.replace("İ", "i").replace("I", "ı").lower())
-
-
-def _goal_in_front(goal: str) -> str:
-    """Pencere öne alındıktan sonra "diğer ekran" artık öbür taraftır; model geri dönmesin."""
-    said = _said_screen(goal)
-    if said is None:
-        return goal
-    suffix = said["suffix"]  # None: "ekrana geç"
-    front = "öndeki pencereye geç" if suffix is None else "öndeki pencerede" + suffix
-    if said.group().endswith(("screen", "monitor")):
-        front = "front window"
-    return goal[: said.start()] + front + goal[said.end() :]
-
-
-def pick_on_screen(
-    goal: str, windows: Sequence[Any], monitors: list[tuple[int, int, int, int]], own_pid: int
-) -> WindowInfo | None:
-    """"Diğer ekranda ...": o ekranın en üstteki penceresi; adı geçen uygulama varsa o.
-
-    İki ekranın öğeleri tek listede verilmez: 200 öğe yerel modelin bağlamını tek başına
-    dolduruyor. Pencere burada seçilir, model yine tek pencere görür."""
-    said = _said_screen(goal)
-    others = [w for w in windows if w.pid != own_pid]  # EnumWindows: üstteki önce
-    if said is None or len(monitors) < 2 or not others:
-        return None
-    if said["other"]:
-        if len(monitors) != 2:
-            return None  # hangisi olduğu belirsiz
-        index = 3 - monitor_index_for_rect(others[0].rect, monitors)
-    elif said["right"] or said["left"]:
-        edge = (max if said["right"] else min)(monitors, key=lambda m: m[0])
-        index = monitors.index(edge) + 1
-    else:
-        index = next(n for n in (1, 2, 3) if said[f"n{n}"])
-    there = [w for w in others if monitor_index_for_rect(w.rect, monitors) == index]
-    words = re.findall(r"\w+", goal.casefold())
-
-    def app(window: Any) -> str:
-        return str(window.exe).replace("\\", "/").rsplit("/", 1)[-1].split(".")[0].casefold()
-
-    there.sort(key=lambda w: not (len(app(w)) > 3 and any(x.startswith(app(w)) for x in words)))
-    if not there or index > len(monitors):
-        return None
-    return WindowInfo(id=there[0].hwnd, title=there[0].title, process=app(there[0]), active=False)
-
-
 def _window_control(context: ToolContext) -> SystemControl | None:
     service = context.services.get("system_control")
     if service is None and "computer_backend" not in context.services:
@@ -330,34 +254,8 @@ def _window_control(context: ToolContext) -> SystemControl | None:
     return cast(SystemControl | None, service)  # None: sahte ekranlı ölçüm gerçek pencere görmez
 
 
-async def _named_window(goal: str, context: ToolContext, backend: Any) -> WindowInfo | None:
-    """Hedefte adı ya da ekranı geçen pencere; oturum Artemis'i gizlemeden önce aranır."""
-    control = _window_control(context)
-    if control is None:
-        return None
-    try:
-        if _said_screen(goal) and len(screens := await run_blocking(backend.monitors)) > 1:
-            seen = await run_blocking(backend.visible_windows)
-            found = pick_on_screen(goal, seen, screens, os.getpid())
-            if found is None:
-                raise LookupError(goal)
-            return found
-        return pick_window(goal, (await run_blocking(control.list_windows)).windows)
-    except (AttributeError, OSError, RuntimeError, ValueError):
-        return None
-
-
-async def _focus_window(window: WindowInfo | None, context: ToolContext) -> None:
-    """Ekran kilidi alındıktan sonra pencereyi öne alır; olmazsa oturum yine başlar."""
-    control = _window_control(context)
-    if control is None or window is None:
-        return
-    try:
-        outcome = await run_blocking(control.control_window, window.id, "focus")
-    except (AttributeError, OSError, RuntimeError, ValueError):
-        return
-    context.audit.emit("computer_window_focus", turn_id=context.turn_id, status=outcome.status)
-
+_DRAG = re.compile(r"(?<!\w)sürükle(?!me|yici)", re.IGNORECASE)
+_SLIDER = re.compile(r"(?<!\w)(?:çubu|kaydırıcı|slider|ses(?!s))", re.IGNORECASE)  # tıkla da olur
 
 # 429 sonrası model bu süre boyunca atlanır; oturum genelde bundan kısa sürer.
 _COOLDOWN_SECONDS = 120.0

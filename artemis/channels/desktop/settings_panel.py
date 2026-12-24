@@ -338,6 +338,7 @@ class SettingsPanel(QWidget):
     computer_auto: QCheckBox
     draw_web_images: QCheckBox
     computer_observation: QComboBox
+    computer_screen: QComboBox
     turn_max_seconds: QSpinBox
     turn_max_steps: QSpinBox
     computer_max_minutes: QDoubleSpinBox

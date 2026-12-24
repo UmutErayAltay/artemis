@@ -132,6 +132,7 @@ from artemis.channels.desktop.window_restart import (
 )
 from artemis.channels.desktop.window_status import (
     auto_mode_box,
+    choose_screen,
     composer_voice_clicked,
     confirm_auto_mode,
     describe_voice,
@@ -350,6 +351,8 @@ class DesktopWindow(QMainWindow):
             on_quick=self._show_overlay, on_approval=self._focus_approval,
             on_quit=self._request_exit, on_submit=lambda text: self._submit_text(text),
             on_steer=lambda: toggle_steering(self),
+            on_screen=lambda screen: choose_screen(self, screen),
+            work_screen=lambda: int(self.settings_panel.computer_screen.currentData()),
             pets_dir=pets_dir_for(self._config_path),
         )
 

@@ -913,7 +913,7 @@ def test_build_chain_wires_allow_image_fallback_false(tmp_path: Path) -> None:
 
 
 def test_named_window_is_picked_only_when_unambiguous() -> None:
-    from artemis.tools.plugins.computer import pick_window
+    from artemis.computer.work_window import pick_window
     from artemis.tools.system_control import WindowInfo
 
     def win(number: int, title: str, process: str, active: bool = False) -> WindowInfo:
@@ -942,62 +942,6 @@ def test_named_window_is_picked_only_when_unambiguous() -> None:
     assert picked("ikinci sekmeye geç") in (2, 3)
     settings = win(7, "Ayarlar", "ApplicationFrameHost")
     assert pick_window("whatsappta ayşe sohbetini aç", [own, settings, chat]) == chat
-
-
-def test_window_on_the_named_screen_is_picked() -> None:
-    from artemis.computer.windows import WindowInfo as Seen
-    from artemis.tools.plugins.computer import pick_on_screen
-
-    screens = [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]
-    left, right = (0, 0, 1900, 1000), (1930, 0, 3800, 1000)
-    own = Seen(1, "Artemis", "C:\\Artemis.exe", 7, right)
-    brave = Seen(2, "One Piece - Brave", "C:\\brave.exe", 8, left)
-    claude = Seen(3, "Claude", "C:\\claude.exe", 9, right)
-    notes = Seen(4, "a.txt - Not Defteri", "C:\\Notepad.exe", 10, right)
-
-    def picked(goal: str, monitors: list[tuple[int, int, int, int]] = screens) -> int | None:
-        found = pick_on_screen(goal, [own, brave, claude, notes], monitors, 7)
-        return found.id if found else None
-
-    assert picked("diğer ekranda yeni sohbet aç") == 3  # şimdiki ekran Artemis'inki sayılmaz
-    assert picked("İkinci ekrandaki notepad'i kapat") == 4
-    assert picked("1. ekranda videoyu başlat") == 2 and picked("soldaki ekrana geç") == 2
-    assert picked("sağdaki ekranda ara") == 3 and picked("3. ekranda ara") is None
-    assert picked("brave'i diğer ekrana taşı") is None and picked("videoyu tam ekran yap") is None
-    assert picked("diğer ekranda ara", screens[:1]) is None
-
-
-async def test_named_screen_is_worked_on_or_refused(tmp_path: Path) -> None:
-    from artemis.computer.windows import WindowInfo as Seen
-    from artemis.tools.plugins.computer import _goal_in_front
-    from artemis.tools.system_control import SystemOutcome
-
-    class Fake:
-        calls: list[tuple[int, str]] = []
-
-        def control_window(self, window_id: int, action: str) -> SystemOutcome:
-            self.calls.append((window_id, action))
-            return SystemOutcome("ok", "Tamam.")
-
-    async def run(goal: str) -> tuple[Any, Any, list[tuple[int, str]]]:
-        gate, context, _, backend, vision = env(tmp_path, mode="auto")
-        backend.monitors = lambda: [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]  # type: ignore[method-assign]
-        brave = Seen(2, "One Piece - Brave", "brave.exe", -8, (0, 0, 1900, 1000))
-        claude = Seen(3, "Claude", "claude.exe", -9, (1930, 0, 3800, 1000))
-        backend.visible_windows = lambda: [brave, claude]  # type: ignore[attr-defined]
-        context.services["system_control"] = fake = Fake()
-        fake.calls = []
-        context.user_text = goal
-        call = ToolCall(id="c", name="computer_use", arguments={"goal": goal})
-        result = await gate.dispatch(call, context, TurnState(), lambda *_: True)
-        return result, vision.seen, fake.calls
-
-    _, seen, calls = await run("Diğer ekrandaki yazıya tıkla")
-    assert calls == [(3, "focus")] and _goal_in_front("2. ekrana geç") == "öndeki pencereye geç"
-    assert "öndeki penceredeki yazıya tıkla" in str(seen[0])  # öne alınınca "diğer" tersine döner
-    result, seen, calls = await run("3. ekranda sekmeyi kapat")
-    assert not result.success and "O ekranda" in result.message
-    assert seen == [] and calls == []  # öndeki pencereye dokunulmadı
 
 
 async def test_wrong_window_id_falls_back_to_the_window_the_user_named(tmp_path: Path) -> None:

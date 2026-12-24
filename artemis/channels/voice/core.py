@@ -12,7 +12,7 @@ from time import monotonic
 
 from artemis.brain.agent_loop import RunResult
 from artemis.channels.runner import CommandRunner
-from artemis.channels.steering import is_command
+from artemis.channels.steering import adds_to_running, is_command
 from artemis.channels.voice.audio_routing import (
     MAX_DIRECT_AUDIO_BYTES as MAX_DIRECT_AUDIO_BYTES,
 )
@@ -639,7 +639,14 @@ class VoiceController(LiveStepsMixin):
         if self._closed or self._stop.is_set() or epoch != self._capture_epoch:
             self._event(uid, "terminal", outcome="cancelled", reason="capture_invalidated")
             return
-        await self._interrupt_output(uid)
+        running = self._active
+        queued = (
+            running is not None and not running.done() and toggle is None
+            and bool(command and self._steered and adds_to_running(command))
+        )
+        stops = getattr(self.runner, "stops", 0)
+        if not queued:
+            await self._interrupt_output(uid)
         if self._closed or self._stop.is_set() or epoch != self._capture_epoch:
             self._event(uid, "terminal", outcome="cancelled", reason="capture_invalidated")
             return
@@ -664,10 +671,23 @@ class VoiceController(LiveStepsMixin):
                     maybe_capture_voice_screen, self.config,
                     is_private=False, has_audio=True, capture_screen=capture,
                 )
-            coro = self._run_and_speak(
-                command, uid=uid, gid=gid, audio_wav=audio_wav, image_png=image_png
-            )
-            self._active = asyncio.create_task(coro)
+
+            async def start() -> None:
+                if queued and running is not None:
+                    try:
+                        await running
+                        stopped = getattr(self.runner, "stops", 0) != stops or not self._steered
+                    except asyncio.CancelledError:
+                        self._event(uid, "terminal", outcome="cancelled", reason="waiting_previous")
+                        raise
+                    if stopped:  # Esc, Durdur ve kipin kapanması sıradakini de keser
+                        self._event(uid, "terminal", outcome="cancelled", reason="waiting_previous")
+                        return
+                await self._run_and_speak(
+                    command, uid=uid, gid=gid, audio_wav=audio_wav, image_png=image_png
+                )
+
+            self._active = asyncio.create_task(start())
 
     async def _cloud_command(self, uid: int, segment: AudioSegment, local_command: str) -> str:
         """Komut metnini bulut tanıyıcıdan alır."""

@@ -17,6 +17,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -41,6 +42,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QWidget
 from artemis.channels.desktop import pet_sprite, themes
 from artemis.channels.desktop.pet_quick import QuickBox
 from artemis.channels.desktop.pet_sprite import SpritePet
+from artemis.channels.desktop.settings_io import screen_label
 from artemis.i18n import t
 
 log = logging.getLogger(__name__)
@@ -163,6 +165,8 @@ class PetWidget(QWidget):
         on_quit: Callable[[], None],
         on_submit: Callable[[str], bool],
         on_steer: Callable[[], None],
+        on_screen: Callable[[int], None] | None = None,
+        work_screen: Callable[[], int] = lambda: 0,
         settings: QSettings | None = None,
         reduced_motion: bool | None = None,
         pets_dir: Path | None = None,
@@ -181,6 +185,8 @@ class PetWidget(QWidget):
         self._on_approval = on_approval
         self._on_quit = on_quit
         self._on_steer = on_steer
+        self._on_screen = on_screen
+        self._work_screen = work_screen
         self._settings = settings if settings is not None else QSettings(
             # Ini biçimi: testler setPath ile tmp'ye yönlendirebilir; kayıt defteri kirlenmez.
             QSettings.Format.IniFormat, QSettings.Scope.UserScope, "Artemis", "pet"
@@ -446,6 +452,18 @@ class PetWidget(QWidget):
         self._anchor = clamp_anchor(pos, self._area(pos))
         self._relayout()
 
+    def move_to_screen(self, screen: int) -> None:
+        """Ekranın sağ altına geçer; sıra `windows.monitors()` ile aynıdır (önce ana ekran)."""
+        main = QGuiApplication.primaryScreen()
+        screens = sorted(QGuiApplication.screens(), key=lambda s: (s != main, s.geometry().x()))
+        if not 0 < screen <= len(screens):
+            return
+        area = screens[screen - 1].availableGeometry()
+        self.move_anchor(
+            QPoint(area.right() + 1 - BODY - MARGIN, area.bottom() + 1 - BODY - MARGIN)
+        )
+        self._save_position()
+
     def _save_position(self) -> None:
         self._settings.setValue("x", self._anchor.x())
         self._settings.setValue("y", self._anchor.y())
@@ -559,6 +577,14 @@ class PetWidget(QWidget):
         steer.setCheckable(True)
         steer.setChecked(self._steering)
         steer.triggered.connect(lambda _checked: self._on_steer())
+        count = len(QGuiApplication.screens())
+        if self._on_screen is not None and count > 1:
+            screens = menu.addMenu(t("Çalışacağı ekran"))
+            for screen in range(count + 1):
+                action = screens.addAction(screen_label(screen))
+                action.setCheckable(True)
+                action.setChecked(screen == self._work_screen())
+                action.triggered.connect(partial(self._pick_screen, screen))
         menu.addAction(t("Hızlı komut")).triggered.connect(self._on_quick)
         menu.addAction(t("Pete yaz")).triggered.connect(self._open_quick)
         voice_on = self._voice != "off"
@@ -571,6 +597,10 @@ class PetWidget(QWidget):
         # Tepsideki "Çıkış" ile aynı yol: işçi temiz kapanır, uygulama sonlanır.
         menu.addAction(t("Kapat")).triggered.connect(self._on_quit)
         return menu
+
+    def _pick_screen(self, screen: int, _checked: bool = False) -> None:
+        if self._on_screen is not None:
+            self._on_screen(screen)
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
         self._open_menu(event.globalPos())

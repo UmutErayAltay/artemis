@@ -8,6 +8,8 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 - Çizim: "Paint'te kedi çiz" deyince Artemis Paint'i açıp fareyle çizer. Büyük bulut modeli resmi kendisi tasarlar, yerel küçük model hazır çizimleri kullanır. İnternetten resim arama Ayarlar'dan açılır, varsayılan kapalıdır; açıkken çizilecek konunun adı (ve istemci kimliği olarak projenin GitHub adresi) Wikimedia'ya gider.
 - Ayarlar: bilgisayar kullanımı kendi sayfasına taşındı ve aç/kapat düğmesi eklendi (önceden yalnız ayar dosyasından açılıyordu). Takvim, posta ve beceri ayrıntıları özellik kapalıyken gizlenir, "Model ve Bağlantılar" sayfasının adı "Modeller" oldu, açıklamalar kısaldı.
 - Bilgisayar kullanımı: "diğer ekranda", "2. ekranda", "soldaki ekranda" deyince o ekranın en üstteki penceresi öne alınır ve iş orada yapılır; o ekranda pencere yoksa hiçbir şeye tıklanmaz, söylenir.
+- Bilgisayar kullanımı: çalışılacak ekran seçilebilir (pet menüsü, Ayarlar ya da "2. ekranda çalış"). İş yalnız o ekranda yapılır; adını söylediğin uygulama başka ekrandaysa ya da simge durumundaysa oraya çekilir. "Brave'i 2. ekrana al" ve "pet'i 2. ekrana taşı" da çalışır.
+- Bilgisayar kipi: "Bir de tam ekrana al" gibi ek komut süren işi kesmez, bitince başlar. "f" tuşu tam ekran yapmazsa Artemis videoya çift tıklamayı dener; takılınca yardımcı modeli en çok 25 saniye bekler (55 saniyeye çıkabiliyordu). Sürükleme gibi yapamadığı işi yapmış gibi göstermez, söyler.
 
 ## 0.2.20 (2026-12-24)
 

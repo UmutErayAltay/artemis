@@ -72,6 +72,19 @@ def _combo(path: SettingPath, widget: str, *, fallback_first: bool) -> PanelBind
     return PanelBinding(path, widget, lambda combo: str(combo.currentData()), write)
 
 
+def screen_label(screen: int) -> str:
+    if not screen:
+        return t("Öndeki pencere")
+    return t("{n}. ekran (ana)" if screen == 1 else "{n}. ekran").format(n=screen)
+
+
+def write_screen(combo: Any, value: Any) -> None:
+    """Kayıtlı ekran şu an takılı olmayabilir; Uygula seçimi sessizce silmesin."""
+    while combo.findData(value) < 0:
+        combo.addItem(screen_label(combo.count()), combo.count())
+    combo.setCurrentIndex(combo.findData(value))
+
+
 def _precision_binding() -> PanelBinding:
     """stt_compute_type: kayıtlı değer iki standart seçenekten biri değilse (örn. `int8`) ayrı bir
     öğe olarak gösterilir; böylece Uygula kullanıcının elle yazdığı değeri sessizce ezmez."""
@@ -321,6 +334,12 @@ PANEL_BINDINGS: tuple[PanelBinding, ...] = (
         lambda box, value: box.setChecked(value == "auto"),
         quiet=True,
     ),
+    PanelBinding(
+        ("computer_use", "screen"),
+        "computer_screen",
+        lambda combo: int(combo.currentData()),
+        write_screen,
+    ),
     _combo(("computer_use", "observation"), "computer_observation", fallback_first=True),
     PanelBinding(
         ("max_seconds",),
@@ -418,9 +437,18 @@ def save_computer_mode(path: Path, mode: str) -> None:
     """Yalnız bilgisayar kullanımı kipini yazar; üst çubuktaki düğme Uygula beklemez."""
     if mode not in {"accept", "auto"}:
         raise ValueError(f"Geçersiz bilgisayar kullanımı kipi: {mode!r}")
+    _save_computer_use(path, "mode", mode)
+
+
+def save_computer_screen(path: Path, screen: int) -> None:
+    """Yalnız bilgisayar kullanımının ekranını yazar; pet menüsü Uygula beklemez."""
+    _save_computer_use(path, "screen", screen)
+
+
+def _save_computer_use(path: Path, key: str, value: object) -> None:
     load_settings(path)
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    raw.setdefault("computer_use", {})["mode"] = mode
+    raw["computer_use"] = {**(raw.get("computer_use") or {}), key: value}
     _write_validated(path, raw)
 
 

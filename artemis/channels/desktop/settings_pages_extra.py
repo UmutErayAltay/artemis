@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -37,6 +38,7 @@ from artemis.channels.desktop.mcp_section import MCPSection
 from artemis.channels.desktop.page_kit import SettingsTabWidget
 from artemis.channels.desktop.routines_section import RoutinesSection
 from artemis.channels.desktop.security_settings_section import build_privacy_security_group
+from artemis.channels.desktop.settings_io import write_screen
 from artemis.channels.desktop.skills_section import SkillsSection
 from artemis.channels.desktop.telegram_section import TelegramSection
 from artemis.channels.desktop.triggers_section import TriggersSection
@@ -533,6 +535,20 @@ def build_computer_page(panel: SettingsPanel) -> None:
     check_hint(use, t(
         "Adım adım onay istemez; Esc'e iki kez basmak her an durdurur."
     ))
+    panel.computer_screen = QComboBox()
+    panel.computer_screen.setAccessibleName(t("Çalışacağı ekran"))
+    write_screen(panel.computer_screen, max(2, len(QGuiApplication.screens())))
+    panel.computer_screen.setCurrentIndex(0)
+    field(
+        use,
+        t("Çalışacağı ekran"),
+        panel.computer_screen,
+        help=t(
+            "Seçilen ekranın dışına tıklanmaz. Adını söylediğin uygulama başka ekrandaysa ya da "
+            "simge durumundaysa buraya çekilir. Pet menüsünden ya da \"2. ekranda çalış\" "
+            "diyerek de seçilir."
+        ),
+    )
     panel.computer_observation = QComboBox()
     panel.computer_observation.setSizeAdjustPolicy(
         QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon

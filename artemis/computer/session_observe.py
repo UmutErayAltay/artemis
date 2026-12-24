@@ -27,10 +27,13 @@ def _select_monitor_rects(
     window: tuple[int, tuple[int, int, int, int]] | None,
     fg_pid: int | None,
     own_pid: int,
+    screen: int = 0,
 ) -> list[tuple[int, int, int, int]]:
-    """Çoklu monitörde ön plan penceresinin bulunduğu monitörü döndürür."""
+    """Çoklu monitörde ön plan penceresinin ya da seçilen (`screen`) monitörü döndürür."""
     if not monitor_rects:
         return []
+    if 0 < screen <= len(monitor_rects):
+        return [monitor_rects[screen - 1]]
     if len(monitor_rects) == 1 or window is None or fg_pid == own_pid:
         return [monitor_rects[0]]
     index = monitor_index_for_rect(window[1], monitor_rects)
@@ -59,6 +62,11 @@ class ObservationMixin(SessionCore):
             windows = list(await asyncio.to_thread(reader))
         except (OSError, RuntimeError):
             return "", ""
+        if self._config.screen:  # öbür ekranın pencereleri modeli oraya geçmeye çağırmasın
+            windows = [
+                win for win in windows
+                if monitor_index_for_rect(win.rect, layout.monitors) == self._config.screen
+            ]
         fg_hwnd = layout.window[0]
         title = next((win.title for win in windows if win.hwnd == fg_hwnd), "")
         if not title and windows:
@@ -170,6 +178,7 @@ class ObservationMixin(SessionCore):
                         self._layout.window if self._layout else None,
                         fg_pid,
                         self._own_pid,
+                        self._config.screen,
                     )
                     if self._config.active_monitor_only and len(monitor_rects) > 1
                     else monitor_rects

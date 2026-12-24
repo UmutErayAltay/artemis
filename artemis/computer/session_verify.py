@@ -121,6 +121,14 @@ class VerifyMixin(ObservationMixin):
             self._playing_read = (self._steps, state)
         return self._playing_read[1]
 
+    async def _became_fullscreen(self) -> bool:
+        """"f" sonrası; geçiş ~1 sn sürer, erken "olmadı" demek modele geri kapattırırdı."""
+        for _ in range(4):
+            if await self._fullscreen_state() is not False:
+                return True  # açıldı, istenmedi ya da okunamadı
+            await self._sleep(0.3)
+        return False
+
     async def _fullscreen_step(self) -> Action | None:
         """Model bitti derken tam ekran açık değilse oynatıcının "f" kısayolu (oturumda bir kez).
 

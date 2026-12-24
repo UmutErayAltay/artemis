@@ -12,9 +12,9 @@ from test_computer_session import DONE, YES
 from test_computer_tool import env
 from test_voice_core import _continuous, _say
 
-from artemis.brain.agent_loop import AgentLoop
+from artemis.brain.agent_loop import AgentLoop, RunResult
 from artemis.channels.runner import CommandRunner
-from artemis.channels.steering import Steering, is_command, read_command
+from artemis.channels.steering import Steering, adds_to_running, is_command, read_command
 
 ACT = (
     "One Piece sekmesini aç", "animeyi başlat", "tam ekrana al", "biraz aşağı kaydır",
@@ -22,6 +22,7 @@ ACT = (
     "arama kutusuna tıkla", "videoyu kapatabilir misin", "filmi izleyelim", "bölümü atlayalım",
     "One Piece sekmesini açabilir misin?", "şarkıyı çal", "sayfayı değiştir", "İzle'ye bas",
     "biraz geri", "sesi kıs", "sekmeyi kapat",
+    "Brave'i 2. ekrana taşı", "Pet'i ikinci ekrana sürükler misin?", "2. ekranda aşağı kaydır",
     "Arama kutusuna One Piece yaz", "YouTube'da ara", "Arama kutusuna yaz: dondurma aç",
 )
 NOISE = (
@@ -197,6 +198,78 @@ async def test_noise_does_not_cancel_a_running_step() -> None:
     finally:
         controller._active.cancel()
         await controller.close()
+
+
+async def test_bir_de_waits_for_the_running_step_and_dur_stops_both() -> None:
+    texts = [
+        "animeyi başlat", "Bir de tam ekrana al", "bir de geri gel", "bir de aşağı kaydır", "dur",
+    ]
+    controller, runner, _, _ = _continuous(texts, continuous=False)
+    runner.steering = SimpleNamespace(active=True)
+    gate, order = asyncio.Event(), []
+
+    async def run(text: str) -> RunResult:
+        order.append(text)
+        if text != "dur":
+            await gate.wait()
+        return RunResult(text="Tamam.", stop_reason="completed", turn_id="t")
+
+    controller.run_command = run
+    try:
+        for _ in range(2):
+            await _say_without_settling(controller)
+            await asyncio.sleep(0.01)
+        assert order == ["animeyi başlat"] and runner.cancelled == 0
+        gate.set()
+        await controller._settle_active()
+        assert order == ["animeyi başlat", "Bir de tam ekrana al"]
+        gate.clear()
+        # Esc ve Durdur görevi iptal etmez, yalnız turu bitirir: sıradaki yine başlamaz.
+        controller._active = asyncio.create_task(asyncio.sleep(0.05))
+        runner.stops = 0
+        await _say_without_settling(controller)
+        runner.stops = 1
+        await controller._settle_active()
+        assert len(order) == 2
+        controller._active = asyncio.create_task(asyncio.sleep(30))
+        await _say_without_settling(controller)
+        await _say_without_settling(controller)
+        await controller._settle_active()
+        assert order[2:] == ["dur"] and runner.cancelled == 1  # sıradaki de başlamadı
+    finally:
+        await controller.close()
+
+
+@pytest.mark.parametrize("text", ["sonraki bölüm", "birden aç", "animeyi başlat"])
+def test_other_commands_replace_the_running_step(text: str) -> None:
+    assert not adds_to_running(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "screen", "answer"),
+    [
+        ("2. ekranda çalış", "2", "artık 2. ekranda"),
+        ("Tamam, soldaki ekranda çalışır mısın?", "1", "artık 1. ekranda"),
+        ("ikinci monitöre geç", "2", "artık 2. ekranda"),
+        ("diğer ekranda çalış", "1", "artık 1. ekranda"),  # öndeki pencere 2. ekranda
+        ("iki monitörde çalış", "0", "öndeki pencerede"),
+        ("ekran seçimini kaldır", "0", "öndeki pencerede"),
+        ("3. ekranda çalış", None, "bulamadım"),
+    ],
+)
+async def test_the_work_screen_is_chosen_by_voice(
+    tmp_path: Path, text: str, screen: str | None, answer: str
+) -> None:
+    runner, host, _, _ = build(tmp_path)
+    services, states = runner.loop.context.services, []
+    services["computer_backend"].monitors = lambda: [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]
+    front = SimpleNamespace(pid=-1, rect=(1930, 0, 3800, 1000))
+    services["computer_backend"].visible_windows = lambda: [front]
+    services["desktop_state"] = lambda *state: states.append(state)
+    await runner.set_steering(True)
+    assert is_command(text)
+    assert answer in (await runner.run(text)).text and host.sessions == 0
+    assert states == ([("computer_screen", screen)] if screen else [])
 
 
 async def _say_without_settling(controller: Any) -> None:

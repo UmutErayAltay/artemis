@@ -27,10 +27,12 @@ from artemis.brain.ollama_options import unload_local_models
 from artemis.brain.strict_rules import grants_contact, grants_destructive
 from artemis.computer.planner import SessionMemory, StepRecord
 from artemis.computer.session_verify import VIDEO_IDLE
+from artemis.computer.work_window import fold as _fold
+from artemis.computer.work_window import front_screen, is_placement, read_place
 from artemis.config.work_profile import effective_settings_for_profile
 from artemis.i18n import t
 from artemis.safety.gate import TurnState
-from artemis.tools.base import ToolResult
+from artemis.tools.base import ToolResult, run_blocking
 
 if TYPE_CHECKING:
     from artemis.brain.agent_loop import AgentLoop
@@ -38,9 +40,8 @@ if TYPE_CHECKING:
 IDLE_SECONDS = 300.0
 MAX_COMMAND_WORDS = 15  # uyandırma sözcüğü olmadan gelen daha uzun söz komut değil, konuşmadır
 
-Kind = Literal["on", "off", "stop", "act"]
+Kind = Literal["on", "off", "stop", "act", "screen"]
 
-_FOLD = str.maketrans("ıöüşçğâîû", "iouscgaiu")
 _ASK = r"(?:sana|sene|[iu]n(?:[iu]z)?|[iu]ver(?:sene)?|[aeiu]?r m[iu]s[iu]n(?:[iu]z)?|alim|elim)?"
 _ON = re.compile(
     r"^\W*(?:(?:artemis|tamam|hadi|simdi|lutfen)\W+)*(?:"
@@ -56,6 +57,25 @@ _OFF = re.compile(
     rf"\s+(?:kapat|cik|bitir){_ASK})(?:\W+(?:artemis|tesekkurler|sagol))*"
 )
 _STOP = re.compile(r"(?:(?:artemis|tamam|hayir)\W+)*(?:dur|bekle|iptal|vazgec|yapma|stop)(?: dur)?")
+
+_LEADS = r"(?:(?:artemis|tamam|hadi|simdi|artik|bundan sonra|hep|sadece|yalniz)\W+)*"
+# "2. ekranda çalış", "sağdaki ekrana geç": sonraki komutların ekranı (ADR 0103).
+_STAY = re.compile(
+    rf"{_LEADS}(?:(?:[123]|ilk|birinci|ikinci|ucuncu)(?:\W+|\s+numarali\s+)|"
+    r"(?:sag|sol|diger|obur|oteki)(?:daki)?\s+)(?:ekran|monitor)"
+    rf"(?:[dt][ae]\s+(?:calis|devam et|devam ed|kal|is yap|islerini yap|islerini hallet)|"
+    rf"[ae]\s+gec){_ASK}"
+)
+_ANY_SCREEN = re.compile(
+    rf"{_LEADS}(?:ekran secimini\s+(?:kaldir|iptal et|iptal ed|sifirla)|"
+    r"(?:her|iki|butun|tum)\s+(?:ekran|monitor)(?:lar|ler)?[dt][ae]\s+calis|"
+    rf"ondeki pencerede\s+calis){_ASK}"
+)
+# Süren işi kesmez, bitince başlar: "Bir de tam ekrana al".
+_ALSO = re.compile(
+    r"\W*(?:artemis\W+)?"
+    r"(?:bir? de|(?:(?:on|bun)dan\s+|daha\s+)?sonra|ardindan|bitince|ayrica)(?!\w)"
+)
 
 # Emir Türkçe harflerle ve cümlecik sonunda aranır: "bu kış çok soğuk", "bir ara konuşuruz" ve
 # "kapıyı aç dedi" komut değildir.
@@ -98,11 +118,6 @@ _QUESTION = re.compile(
 _EDGES = " \t.,;:!?…-"
 
 
-def _fold(text: str) -> str:
-    """Küçük harf, Türkçe harfsiz ve aynı uzunlukta: eşleşme yeri özgün metinde de geçerlidir."""
-    return text.replace("İ", "i").replace("I", "ı").lower().translate(_FOLD)
-
-
 def _commands(text: str) -> bool:
     lowered = text.replace("İ", "i").replace("I", "ı").lower()
     return _COMMAND.search(" ".join(lowered.split())) is not None
@@ -115,13 +130,17 @@ def is_command(text: str) -> bool:
     if len(re.findall(r"\w+", folded)) > MAX_COMMAND_WORDS:
         return False
     command = read_command(text, True)
-    if command is not None and command[0] in ("off", "stop"):
+    if command is not None and command[0] in ("off", "stop", "screen"):
         return True
     risky = (
         _RISKY.search(folded) or grants_destructive(text)
         or grants_contact(_SEARCH.sub(" ", text))
     )
-    return _commands(text) and not risky
+    return (_commands(text) or is_placement(text)) and not risky
+
+
+def adds_to_running(text: str) -> bool:
+    return _ALSO.match(_fold(text)) is not None
 
 
 def read_command(text: str, active: bool) -> tuple[Kind, str] | None:
@@ -139,6 +158,8 @@ def read_command(text: str, active: bool) -> tuple[Kind, str] | None:
         return "off", ""
     if _STOP.fullmatch(bare) or _NEGATED.search(folded):
         return "stop", ""
+    if _STAY.fullmatch(bare) or _ANY_SCREEN.fullmatch(bare):
+        return "screen", text.strip()
     if _QUESTION.search(folded) and not _commands(text):
         return None
     return ("act", text.strip()) if bare else None
@@ -206,7 +227,9 @@ class Steering:
         audit.emit("turn_start", turn_id=state.turn_id, input=text, channel="steering")
         self.set_active(kind != "off")
         reason, record = "completed", None
-        if goal:
+        if kind == "screen":
+            answer, goal = await self._choose_screen(goal), ""
+        elif goal:
             self.pause()
             self.running = True
             try:
@@ -235,6 +258,34 @@ class Steering:
         )
         audit.emit("turn_end", **result.model_dump(mode="json"))
         return result
+
+    async def _choose_screen(self, text: str) -> str:
+        """Seçimi arayüz uygular ve kaydeder (pet menüsüyle aynı yol)."""
+        services = self._loop.context.services
+        backend, notify = services.get("computer_backend"), services.get("desktop_state")
+        if backend is None:
+            from artemis.computer import windows  # yalnız Windows'ta işe yarar; geç yüklenir
+
+            backend = windows
+        index = 0
+        if _ANY_SCREEN.fullmatch(_fold(text).strip(_EDGES)) is None:
+            now = self._loop.context.settings.computer_use.screen
+            try:
+                monitors = await run_blocking(backend.monitors)
+                if not now:  # "diğer" ekran, öndeki pencerenin bulunmadığı ekrandır
+                    now = front_screen(await run_blocking(backend.visible_windows), monitors)
+                place = read_place(text, monitors, now)
+            except (AttributeError, OSError, RuntimeError):
+                place = None
+            if place is None or not place.index:
+                return t("Öyle bir ekran bulamadım.")
+            index = place.index
+        if notify is None:
+            return t("Ekran seçimini uygulayamadım.")
+        notify("computer_screen", str(index))
+        if not index:
+            return t("Tamam, öndeki pencerede çalışıyorum.")
+        return t("Tamam, artık {n}. ekranda çalışıyorum.").format(n=index)
 
     async def _act(self, goal: str, state: TurnState) -> tuple[str, str, TurnRecord | None]:
         """Tek `computer_use` çağrısı: (bitiş nedeni, yanıt, geçmiş kaydı)."""

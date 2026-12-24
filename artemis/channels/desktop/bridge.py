@@ -716,6 +716,9 @@ class DesktopBridge:
                 on_session_start=self._on_computer_session_start,
                 on_session_end=self._on_computer_session_end,
             )
+            self._runtime.context.services["desktop_state"] = (
+                lambda state, message: self._events.put(State(state, message))
+            )
             self._runtime.runner.steering = Steering(
                 self._runtime.agent,
                 lambda on: self._events.put(State("steering", "on" if on else "off")),
@@ -1214,6 +1217,10 @@ class DesktopBridge:
         `ComputerUseConfig.mode` ile aynıdır (accept | auto); başka değer reddedilir.
         """
         return profile_bridge.set_computer_mode(self, mode)
+
+    def set_computer_screen(self, screen: int) -> bool:
+        """Bilgisayar kullanımının ekranı (0: öndeki pencere); Uygula beklemez."""
+        return profile_bridge.update_computer_use(self, {"screen": screen})
 
     def set_work_profile(self, profile: str) -> bool:
         """Çalışma profilini çalışan runtime'da günceller; Uygula beklemez."""

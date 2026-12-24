@@ -555,6 +555,11 @@ görüntü kipleri görüntü kabul eden model ister. Öğe listesi de görünt�
 `perception.allow_cloud_screen: true` iken gider; kapalıyken yalnız Ollama modeli kullanılır. Terminal, Artemis'in kendisi ve parola yöneticisi
 engelli uygulamalardır; **Esc** her an oturumu durdurur.
 
+**Çalışacağı ekran** (pet menüsü, Ayarlar > Bilgisayar Kullanımı ya da kipte "2. ekranda çalış";
+`computer_use.screen`): iş yalnız seçilen ekranda yapılır, adı geçen uygulama başka ekrandaysa ya da
+simge durumundaysa oraya çekilir. Seçim yoksa öndeki pencerede çalışılır
+([ADR 0103](adr/0103-calisma-ekrani.md)).
+
 **Otomatik onay** (üst çubuktaki düğme ya da Ayarlar > Uygulamalar > "Otomatik bilgisayar
 kullanımı"): bilgisayar kullanımı adımları sormadan çalışır. Açarken risk uyarısı çıkar,
 varsayılan seçim *Vazgeç*'tir. Bunu açmak, yanlış anlaşılan bir komutun ya da ekrandaki zararlı

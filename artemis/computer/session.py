@@ -10,6 +10,7 @@ Arka uç, onay ve saat enjekte edilir, bu yüzden testler gerçek fareye/klavyey
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 from collections import Counter
 from collections.abc import Awaitable, Callable
@@ -109,6 +110,7 @@ if TYPE_CHECKING:
 
 _render_elements = render_elements
 
+_STRATEGIST_SECONDS = 25.0
 _STAT_KEYS = ("observe_ms", "model_ms", "act_ms", "settle_ms", "prompt_tokens", "output_tokens")
 
 
@@ -134,6 +136,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         planner: Provider | None = None,
         context_window: int | None = None,
         relative_coords: bool = False,
+        keep_front: Callable[[], Awaitable[str | None]] | None = None,
     ) -> None:
         # Verilen bellek aynı mesajdaki önceki çağrıdan gelir: kayıtları "önceki çağrı" olur.
         self._memory = memory if memory is not None else SessionMemory()
@@ -167,6 +170,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._strict = strict
         # Yürütücü modelin bağlam penceresi: kalabalık öğe listesi buna göre kısaltılır.
         self._context_window = context_window
+        self._keep_front = keep_front  # seçilen ekrandan çıkan ön planı düzeltir (ADR 0103)
         self._relative_coords = relative_coords  # yerel görsel model: 0-1000 ölçeği
         self._goal = ""
         # Kullanıcının kendi mesajı (ADR 0078); None: eski davranış, aile izni hedeften.
@@ -421,6 +425,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
 
     async def _observe_step(self, limit: float) -> _StepView | SessionResult:
         """Adımın ekranlarını ve (kipe göre) UIA/OCR öğelerini alır; hybrid'de görüntüyü ekler."""
+        if self._keep_front is not None and (problem := await self._keep_front()):
+            return self._result("error", problem)
         observation = self._config.observation
         with_uia = observation in ("uia", "both", "hybrid")
         step_images = observation in ("screen", "both") or (
@@ -576,6 +582,11 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             with_uia=self._config.observation in ("uia", "both", "hybrid"),
             limit=limit,
         )
+        if action.type == "key" and action.keys == "f" and not await self._became_fullscreen():
+            self._memory.add(StepRecord(note=(
+                '"f" işe yaramadı: klavye videoda değil. Videonun ortasına çift tıkla (Document '
+                'öğesi, "double": true); hâlâ tam ekran olmadıysa ondan sonra "f" gönder.'
+            )))
         self._count_ms("settle_ms", started)
         self._emit_step()
         if self._stalled_steps >= 2:
@@ -678,15 +689,22 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             return None
         self._strategist_calls += 1
         screens_context = await self._read_window_context()
-        verdict = await consult_strategist_decision(
-            goal=goal,
-            reason_text=reason_text,
-            memory=memory,
-            elements_block=elements_block,
-            screens=captured,
-            screens_context=screens_context,
-            ask_fn=lambda msgs: self._ask(msgs, limit, parse_strategy, provider=self._planner),
-        )
+        verdict: StrategyVerdict | None = None
+        # Zincirin tamamı için tek süre: yanıt vermeyen model 45 sn, görüntü kabul etmeyen yedeği
+        # 10 sn daha bekletiyordu (2026-12-25); danışma işi durdurmaya değmez.
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(_STRATEGIST_SECONDS):
+                verdict = await consult_strategist_decision(
+                    goal=goal,
+                    reason_text=reason_text,
+                    memory=memory,
+                    elements_block=elements_block,
+                    screens=captured,
+                    screens_context=screens_context,
+                    ask_fn=lambda msgs: self._ask(
+                        msgs, limit, parse_strategy, provider=self._planner
+                    ),
+                )
         if self._stop.is_set() or self._clock() >= limit:
             verdict = None
         self._audit.emit(

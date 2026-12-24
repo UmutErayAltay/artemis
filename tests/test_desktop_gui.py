@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
 from _wait import wait_qt
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFrame, QLabel, QWidget
 
@@ -1939,6 +1939,26 @@ def test_tainted_proactive_suggest_write_and_submit_triggers_taint_approval(
     finally:
         _close_cleanly(app, window)
 
+
+
+def test_the_work_screen_is_applied_saved_and_shown(app: QApplication, tmp_path: Path) -> None:
+    from artemis.config.settings import load_settings
+    from tests.test_settings_panel import config
+
+    window = _window(app, tmp_path)
+    window._config_path = config(tmp_path)
+    try:
+        handle_state(window, State("computer_screen", "2"))
+        context = window.bridge._runtime.context  # type: ignore[union-attr]
+        _wait(app, lambda: context.settings.computer_use.screen == 2)
+        assert load_settings(window._config_path).computer_use.screen == 2
+        assert window.settings_panel.computer_screen.currentData() == 2
+        assert window.pet._work_screen() == 2
+        context.services["desktop_state"]("pet_screen", "1")
+        window.pet.move_anchor(QPoint(0, 0))
+        _wait(app, lambda: window.pet._anchor.x() > 0)
+    finally:
+        _close_cleanly(app, window)
 
 
 def test_pet_click_opens_computer_mode_and_the_microphone(

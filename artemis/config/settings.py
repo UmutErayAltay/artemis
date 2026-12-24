@@ -734,6 +734,9 @@ class ComputerUseConfig(BaseModel):
     # Çoklu monitörde yalnızca ön plan penceresinin bulunduğu monitörü yakalar (VLM tokenini
     # yarıya indirir); varsayılan kapalı (tüm monitörler ayrı PNG gider).
     active_monitor_only: bool = False
+    # ADR 0103: işin yapılacağı ekran (1: ana ekran, sonrakiler soldan sağa); 0: öndeki pencere
+    # hangi ekrandaysa. Adı geçen uygulama başka ekrandaysa buraya çekilir.
+    screen: int = Field(default=0, ge=0, le=8)
     step_delay_seconds: float = Field(default=0.3, ge=0, le=3)
     # ADR 0039 ek karar: "auto" oturum içi hassas adımları ve başlangıcı sormaz
     # (`computer_use`, `window_control`, `screen_read`, ADR 0077 ile `open_url`, 2026-11-18 ek
