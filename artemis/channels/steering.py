@@ -24,7 +24,7 @@ from artemis.brain.agent_loop import (
 from artemis.brain.conversation import ToolExchange, TurnRecord
 from artemis.brain.models import Message, ToolCall
 from artemis.brain.ollama_options import unload_local_models
-from artemis.brain.strict_rules import grants_risk
+from artemis.brain.strict_rules import grants_contact, grants_destructive
 from artemis.computer.planner import SessionMemory, StepRecord
 from artemis.computer.session_verify import VIDEO_IDLE
 from artemis.config.work_profile import effective_settings_for_profile
@@ -79,13 +79,17 @@ _NEGATED = re.compile(
     r"kaydet|degistir)m[ae](?:yin(?:iz)?|sana|sene)?(?=\W*$)"
 )
 # Güvenlik kuralları izni kullanıcının sözünden okur; hoparlördeki ses bu izni veremez.
-# `grants_risk` o kuralların kendisidir, bu liste onların bakmadığı ödeme/onay düğmelerini ekler.
+# `grants_…` o kuralların kendisidir, bu liste onların bakmadığı ödeme/onay düğmelerini ekler.
 _RISKY = re.compile(
     r"(?<!\w)(?:gonder|paylas|yayinla|satin al|siparis|ode(?!v)|mesaj|yorum|sil(?!eg)|kaldir|"
-    r"bosalt|bicimlendir|onayla|kabul et|abone ol|hesap)"
+    r"bosalt|bicimlendir|onayla|kabul et|abone ol|hesa[pb]|temizle|sifirla)"
 )
 # "Arama kutusuna One Piece yaz", "YouTube'da ara": yazı kişiye değil aramaya gider.
-_SEARCHES = re.compile(r"(?<!\w)(?:arama (?:kutu|cubu|yer)|google|youtube|internet|sitede|sayfada)")
+_SEARCH = re.compile(
+    r"(?<!\w)(?:arama (?:kutu|çubu|yer)|google|youtube|[iİ]nternet|sitede|sayfada)"
+    r"(?:(?!görüntülü|sesli)[^.,;:!?…])*?(?<!\w)(?:yaz|ara)(?!\w)",
+    re.IGNORECASE,
+)
 _QUESTION = re.compile(
     r"\?\s*$|(?<!\w)(?:nedir|neden|niye|nicin|nasil|kac|kim|ne zaman|hava|hatirlat\w*)(?!\w)"
 )
@@ -109,10 +113,13 @@ def is_command(text: str) -> bool:
     folded = _fold(text)
     if len(re.findall(r"\w+", folded)) > MAX_COMMAND_WORDS:
         return False
-    bare = folded.strip(_EDGES)
-    if _OFF.fullmatch(bare) or _STOP.fullmatch(bare) or _NEGATED.search(folded):
+    command = read_command(text, True)
+    if command is not None and command[0] in ("off", "stop"):
         return True
-    risky = _RISKY.search(folded) or (grants_risk(text) and not _SEARCHES.search(folded))
+    risky = (
+        _RISKY.search(folded) or grants_destructive(text)
+        or grants_contact(_SEARCH.sub(" ", text))
+    )
     return _commands(text) and not risky
 
 

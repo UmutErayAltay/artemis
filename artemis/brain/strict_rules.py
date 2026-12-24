@@ -297,9 +297,14 @@ def contact_unrequested(
     return None
 
 
-def grants_risk(text: str) -> bool:
-    """Bu söz yıkıcı bir öğeye ya da başkasına ulaşan düğmeye izin sayılır mı."""
-    return bool(_families(text)) or any(_asks(text, asked) for _, asked, _ in _CONTACT_RULES)
+def grants_destructive(text: str) -> bool:
+    """Bu söz yıkıcı bir öğeye (sil, kaldır…) izin sayılır mı."""
+    return bool(_families(text))
+
+
+def grants_contact(text: str) -> bool:
+    """Bu söz başkasına ulaşan düğmeye (gönder, ara) izin sayılır mı."""
+    return any(_asks(text, asked) for _, asked, _ in _CONTACT_RULES)
 
 
 def destructive_unrequested(

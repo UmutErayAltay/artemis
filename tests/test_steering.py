@@ -30,6 +30,9 @@ NOISE = (
     # Riskli iş çağrılmadan duyulan sözle başlamaz; "Artemis" diyerek istenir.
     "yazdığımı sil", "Ayşe'ye mesaj gönder", "siparişi onayla", "hemen abone ol",
     "annemi ara", "Ahmet'e geliyorum yaz", "sohbeti temizle", "hesaptan çık",
+    "hesabımı kapat", "bilgisayarı kontrol et, mesajı gönder, kapatma",
+    "YouTube'da ara, annemi ara", "Google geçmişini temizle ve ara",
+    "sayfada Ahmet'i görüntülü ara",
     "Nakama o mamoru tame ni tatakau", "ben de öyle düşünmüştüm aslında", "teşekkürler",
     "dün akşam arkadaşlarla oturduk uzun uzun konuştuk sonra eve gelip film açtık işte öyle",
 )
@@ -71,7 +74,7 @@ def test_closing_stopping_and_questions() -> None:
     for text in ("bitti", "kontrolü bırak", "Tamam, bilgisayarı bırak.", "bilgisayar kipini kapat"):
         assert read_command(text, True) == ("off", ""), text
         assert is_command(text)
-    for text in ("dur", "Hayır, dur!", "animeyi başlatma", "vazgeç"):
+    for text in ("mesajı gönder, kapatma", "dur", "Hayır, dur!", "animeyi başlatma", "vazgeç"):
         assert read_command(text, True) == ("stop", ""), text
         assert is_command(text)
     assert read_command("saat kaç?", True) is None
