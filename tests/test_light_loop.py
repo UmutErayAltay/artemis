@@ -1185,6 +1185,10 @@ async def test_screen_task_is_not_forced_without_an_explicit_request(tmp_path: P
     ("bilgisayarı kullanarak tarayıcıda açık olan en sağdan 4. sekmeye tıkla", True),
     ("computer use ile ypa", False), ("computer use nedir", False),
     ("computer use ile neler yapabilirsin", False), ("computer use ile sakın tıklama", False),
+    ("animeyi başlatsana", True), ("brave de açık olan ekranda şimdi izle", True),
+    ("tarayıcıda açık olan animeyi başlat", True), ("tamam başlat animeyi", True),
+    ("bölümü oynatır mısın", True), ("animeyi başlatma", False), ("animeyi durdur", False),
+    ("videoyu oynat", False), ("neden animeyi başlatmadın", False),
 ])
 def test_code_starts_screen_work_only_for_an_explicit_request(text: str, forced: bool) -> None:
     from artemis.brain.light_mode import LightState, forced_screen_call
@@ -1193,6 +1197,17 @@ def test_code_starts_screen_work_only_for_an_explicit_request(text: str, forced:
     turn = SimpleNamespace(record_steps=[], denied=set())
     assert bool(forced_screen_call(light, text, {"computer_use"}, turn)) is forced
     assert not forced_screen_call(light, text, {"computer_use"}, turn)
+
+
+@pytest.mark.parametrize("text", [
+    "animeyi başlatsana", "brave de açık olan ekranda şimdi izle", "tamam animeyi başlat",
+    "tarayıcıda açık olan animeyi başlat", "tarayicida acik olan animeyi baslat",
+])
+def test_starting_the_anime_on_screen_offers_the_screen_tool(text: str) -> None:
+    from artemis.brain.light_mode import route_tools
+
+    names = route_tools(text)
+    assert names is not None and "computer_use" in names and "media_control" not in names
 
 
 _TAB_REQUEST = "brave de açık olan en sağdan 4. sekmeyi aç"

@@ -42,12 +42,17 @@ def is_local_model(model: ModelConfig, endpoints: Mapping[str, EndpointConfig]) 
     return endpoint is not None and is_local_endpoint(endpoint.base_url)
 
 
+FULL_PROMPT_MIN_WINDOW = 8192
+
+
 def light_mode_on(model: ModelConfig | None, endpoints: Mapping[str, EndpointConfig]) -> bool:
     """Açık `light_mode` değeri kazanır; yoksa yerel ya da ücretsiz (`:free`) modelde açık."""
     if model is None or model.kind != "chat":
         return False
     if model.light_mode is not None:
-        return model.light_mode
+        # Tam istem tek başına ~5 bin token: 6144'lük pencerede kip kapatılınca her komut
+        # "bağlam aşıldı" hatasıyla bitiyordu (2026-12-24).
+        return model.light_mode or model.context_window < FULL_PROMPT_MIN_WINDOW
     name = model.model.lower()
     if model.provider != "ollama" and _STRONG_CLOUD.search(name):
         # Yerel proxy (127.0.0.1) arkasındaki bulut modeli yerel değildir; güçlü modelde
@@ -148,6 +153,7 @@ _KEYWORDS: dict[str, str] = {
     r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|"
     r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
+    r"anime\w*|dizi(?:yi|nin|de)?(?!\w)|film(?:i|in|de)?(?!\w)|(?:şimdi|hemen) izle|"
     r"görüntü|whatsapp|discord|sohbet(?:i(?:n[ei])?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)|"
     r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*",
     # "VS Code" uygulama adıdır; kod ajanı grubunu açıp araç setini taşırıyordu.
@@ -953,7 +959,14 @@ _SCREEN_ACTION_INTENT = re.compile(
     r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*|"
     r"(?<!yeni )sekme(?:yi|ye|sini|sine)\s+(?:aç|geç|git|getir|dön|kapat)\w*|"
     r"sohbet(?:i(?:n[ei])?|e)\s+(?:gir|aç|geç)\w*|"
-    r"(?:görüntülü|sesli)\s+ara(?!\w))",
+    r"(?:görüntülü|sesli)\s+ara(?!\w)|"
+    # Sayfadaki oynatıcı medya oturumu açmadan görünmez, media_control başlatamaz (2026-12-24:
+    # "animeyi başlatsana" VLC/PotPlayer sorusuyla bitti). "Videoyu oynat" dışarıda: duraklatılmış
+    # videoyu media_control tek çağrıda sürdürür.
+    r"(?:anime|dizi|film|bölüm)(?:y?[iıuü]|s[iıuü]n[iıuü])\s+(?:\w+\s+)?"
+    r"(?:başlat|oynat|izlet)\w*|"
+    r"(?:başlat|oynat)\w*\s+(?:\w+\s+)?(?:anime|dizi|film|bölüm)(?:y?[iıuü])(?!\w)|"
+    r"(?:şimdi|hemen) izle(?:['’]?(?:ye|yi)\s+(?:bas|tıkla)\w*)?(?!\w))",
     re.IGNORECASE,
 )
 
@@ -1068,7 +1081,7 @@ def inherit_groups(light: LightState, text: str, previous: str, *, retry: bool) 
 
 # Kodun kendiliğinden başlatması için emir ya da rica şart: "açma", "neden kapattın", "açtın mı"
 # niyet kalıbına uyar ama iş istemez.
-_VERB = r"(?:aç|gir|geç|git|getir|dön|kapat|tıkla|ara|click|open|close)"
+_VERB = r"(?:aç|gir|geç|git|getir|dön|kapat|tıkla|ara|başlat|oynat|izlet|izle|bas|click|open|close)"
 # Kullanıcı aracı kendisi söylüyorsa fiil yanlış yazılmış olabilir ("... sekmeye tıkal").
 _NAMES_SCREEN_TOOL = (
     r"(?:computer[\s_-]?use(?: ile| kullan(?:arak|ıp))|bilgisayar\w* kullan(?:arak|ıp))"

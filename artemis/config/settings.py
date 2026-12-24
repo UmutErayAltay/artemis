@@ -981,6 +981,9 @@ class Settings(BaseModel):
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     anthropic_base_url: str = "https://api.anthropic.com/v1"
     ollama_base_url: str = "http://127.0.0.1:11434"
+    # Tur bitince yerel Ollama modelleri ekran kartından boşaltılır; sonraki komut yeniden
+    # yükleme süresini (RTX 6 GB'ta 2,5-3 sn) bekler. Kapalıyken Ollama 5 dk sonra boşaltır.
+    unload_local_models: bool = False
 
     @field_validator("openrouter_base_url", "anthropic_base_url", "ollama_base_url")
     @classmethod

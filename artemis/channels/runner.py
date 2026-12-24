@@ -11,6 +11,7 @@ from artemis.brain.agent_loop import AgentLoop, RunResult
 from artemis.brain.conversation import ConversationContext
 from artemis.brain.emotion import emotion_tags_active, strip_emotion_tags
 from artemis.brain.models import ToolCall
+from artemis.brain.ollama_options import unload_local_models
 from artemis.brain.streaming import ResponseStream
 from artemis.i18n import t
 from artemis.safety.gate import TurnState
@@ -115,6 +116,7 @@ class CommandRunner:
             finally:
                 if self._active_task is task:
                     self._active_task = None
+                await unload_local_models(self.loop.context.settings)
                 if not self.loop.cleanup_pending:
                     self.loop.context.cancelled.clear()
 

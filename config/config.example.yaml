@@ -493,3 +493,6 @@ memory:
 openrouter_base_url: https://openrouter.ai/api/v1
 anthropic_base_url: https://api.anthropic.com/v1
 ollama_base_url: http://127.0.0.1:11434
+# true: iş biter bitmez yerel Ollama modelleri ekran kartından boşaltılır; sonraki komut modelin
+# yeniden yüklenmesini (2,5-3 sn) bekler.
+unload_local_models: false
