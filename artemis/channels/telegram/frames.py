@@ -25,7 +25,7 @@ class FrameSender:
         self,
         *,
         can_send: Callable[[], bool],
-        upload: Callable[[tuple[bytes, ...]], None],
+        upload: Callable[[bytes], None],
         stop_flag: threading.Event,
         drain_seconds: float = DEFAULT_DRAIN_SECONDS,
     ) -> None:
@@ -105,7 +105,7 @@ class FrameSender:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        task = loop.create_task(asyncio.to_thread(self._upload, capped))
+        task = loop.create_task(self._send(capped))
         self._detached.add(task)
         task.add_done_callback(self._detached.discard)
 
@@ -122,11 +122,19 @@ class FrameSender:
                 pending = [task for task in self._notices if not task.done()]
                 if pending:
                     await asyncio.wait(pending, timeout=self.drain_seconds)
-                if self.cancelled or not self._can_send():
-                    continue
-                await asyncio.to_thread(self._upload, frames)
+                await self._send(frames)
             finally:
                 self._uploading = not queue.empty()
+
+    async def _send(self, frames: tuple[bytes, ...]) -> None:
+        """Monitör karelerini tek tek yollar; kapı ve iptal her karede yeniden sınanır.
+
+        İş parçacığı durdurulamaz: ona yalnız tek kare verilir ki tur kesilince kalan kareler
+        arkada (ya da sonraki turda) gitmesin."""
+        for frame in frames:
+            if self.cancelled or not self._can_send():
+                return
+            await asyncio.to_thread(self._upload, frame)
 
     async def finish_turn(self, *, drain: bool) -> None:
         """Tur biterken kuyruğu kapatır; normal bitişte sınırlı bekler, iptalde hemen keser."""

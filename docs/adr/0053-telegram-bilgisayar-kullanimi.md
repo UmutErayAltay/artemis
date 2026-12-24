@@ -46,8 +46,9 @@ host taşımadığından araç orada "yalnız masaüstü" diye reddediyordu.
   (SHA-256 özetiyle) atlanır, son kare iki kez gönderilmez, başarısız yüklemeler sessizce yok
   sayılır. Gönderim her kare için şu üç kapı da açıksa olur: bayrak, `perception.allow_cloud_screen`
   (Telegram buluttur) ve tur/geçmiş gizli değil (`turn_private` ve `_private_reason`).
-  Kare yanıttan önce gittiği için turun o ana kadarki gizliliğine bakılır. Çalışma profili her
-  karede config'ten yeniden okunur: tur ortasında Gizli'ye geçilince gönderim kesilir.
+  Kare yanıttan önce gittiği için turun o ana kadarki gizliliğine bakılır. Bayrak, bulut
+  ekran izni ve çalışma profili her karede config'ten yeniden okunur: tur ortasında biri kapatılınca
+  ya da Gizli'ye geçilince gönderim kesilir, okunamayan config izin sayılmaz.
   `TelegramClient.send_photo` multipart yollar; `telegram_out` olayı (`kind: photo`) yazılır,
   görüntü baytları denetime/diske girmez. Birden çok monitörde her monitör (en çok 4) ayrı fotoğraf
   olarak gönderilir. Ayarlar > Bağlantılar > Telegram sekmesinde bu bayrak için onay kutusu bulunur.

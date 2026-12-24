@@ -15,7 +15,7 @@ import secrets
 import tempfile
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,7 +34,7 @@ from artemis.channels.telegram.api import (
     TelegramError,
     build_telegram_client,
 )
-from artemis.channels.telegram.frames import MAX_FRAMES, FrameSender
+from artemis.channels.telegram.frames import FrameSender
 from artemis.channels.telegram.media import (
     VOICE_SAMPLE_RATE,
     decode_voice,
@@ -44,7 +44,7 @@ from artemis.channels.telegram.media import (
 )
 from artemis.channels.voice.core import MAX_DIRECT_AUDIO_BYTES, SpeechRecognizer, pcm_to_wav
 from artemis.channels.voice.factory import build_dictation_recognizer
-from artemis.config.settings import load_settings
+from artemis.config.settings import Settings, load_settings
 from artemis.config.work_profile import effective_settings_for_profile, is_local_only_profile
 from artemis.i18n import t
 from artemis.perception.screen import ScreenOutcome, read_image
@@ -241,7 +241,7 @@ class TelegramChannel:
         # Ekran kareleri yalnız RAM'de, adım sonunda arka planda gönderilip atılır.
         self._frame_sender = FrameSender(
             can_send=self._can_send_current_frame,
-            upload=self._upload_frames,
+            upload=self._upload_frame,
             stop_flag=self.stop_flag,
         )
         # Medya girdisi (ADR 0064): değiştirilebilir bağlantı noktaları (testler sahtesini koyar).
@@ -978,31 +978,28 @@ class TelegramChannel:
             return False
         # Ekran karesi (ADR 0053): bayrak, `allow_cloud_screen` (Telegram buluttur) ve
         # tur/geçmiş gizliliği kapılarının hepsi açık olmadıkça HİÇ gönderilmez.
-        settings = runtime.context.settings
-        return (
+        return self._private_reason(runtime) is None and all(
             settings.telegram.send_computer_screenshot
             and settings.perception.allow_cloud_screen
-            and self._private_reason(runtime) is None
-            and not self._private_profile_now(runtime)
+            and not is_local_only_profile(settings.work_profile)
+            for settings in self._frame_settings(runtime)
         )
 
-    def _private_profile_now(self, runtime: Runtime) -> bool:
-        """Kullanıcı tur ortasında panelden Gizli'ye geçmiş olabilir: profil her karede diskten
-        okunur. Yalnız profile bakılır (tur ortasında onay kipi değişmez); okunamazsa gizlidir."""
-        if self._config_path is None:
-            return is_local_only_profile(runtime.context.settings.work_profile)
-        try:
-            return is_local_only_profile(load_settings(self._config_path).work_profile)
-        except (OSError, ValueError, yaml.YAMLError):
-            return True
+    def _frame_settings(self, runtime: Runtime) -> Iterator[Settings]:
+        """Tur başındaki ayar ile diskteki güncel ayar: ikisi de izin vermeli. Kullanıcı tur
+        ortasında izni kapatmış ya da Gizli'ye geçmiş olabilir; değişiklik yalnız sıkılaştırır.
+        Okunamayan config'te varsayılan ayar (izinler kapalı) döner."""
+        yield runtime.context.settings
+        if self._config_path is not None:
+            try:
+                yield load_settings(self._config_path)
+            except (OSError, ValueError, yaml.YAMLError):
+                yield Settings()
 
-    def _upload_frames(self, frames: tuple[bytes, ...]) -> None:
-        # Her monitör ayrı fotoğraf (en çok MAX_FRAMES); biri başarısız olsa diğerleri gider.
-        for frame in frames[:MAX_FRAMES]:
-            if self._frame_sender.cancelled:
-                break
-            with contextlib.suppress(TelegramError, ValueError):
-                self.client.send_photo(self.chat_id, frame, kind="photo")
+    def _upload_frame(self, frame: bytes) -> None:
+        # Her monitör ayrı fotoğraftır; biri başarısız olsa diğerleri gider.
+        with contextlib.suppress(TelegramError, ValueError):
+            self.client.send_photo(self.chat_id, frame, kind="photo")
 
     async def _handle_or_stop(
         self, update: Mapping[str, Any], stop: asyncio.Event, stopper: asyncio.Future[Any]

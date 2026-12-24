@@ -32,6 +32,7 @@ from artemis.channels.desktop.computer_host import ComputerHost
 from artemis.channels.runtime import Runtime
 from artemis.channels.telegram.api import TelegramError
 from artemis.channels.telegram.channel import TelegramChannel
+from artemis.channels.telegram.frames import FrameSender
 from artemis.computer.session import SCREEN_LOCK, ScreenBusyError
 from artemis.config.settings import ComputerUseConfig, ModelConfig, PerceptionConfig
 from artemis.tools.plugins.computer import ComputerUse
@@ -99,6 +100,9 @@ def write_mode(harness: Harness, mode: str) -> Path:
             "models": {"vision": {"provider": "ollama", "model": "vision-1",
                                   "input_per_million": 0, "output_per_million": 0}},
             "computer_use": {"enabled": True, "model": "vision", "mode": mode},
+            # Diskte açık: kapalı bayrağı sınayan testler bellekteki kapıyı ölçer.
+            "telegram": {"send_computer_screenshot": True},
+            "perception": {"allow_cloud_screen": True},
         }),
         encoding="utf-8",
     )
@@ -394,18 +398,57 @@ async def test_cloud_screen_off_blocks_the_photo(make) -> None:
     assert photos(harness) == []
 
 
-@pytest.mark.parametrize("state", ["work", "private", "bozuk"])
-def test_frame_gate_rereads_the_profile_mid_turn(make, state: str) -> None:
-    """Tur ortasında Gizli'ye geçilince (ya da config okunamayınca) kare gönderimi kesilir."""
+@pytest.mark.parametrize(
+    ("live", "allowed"),
+    [
+        ("{}", True),
+        ("{work_profile: private}", False),
+        ("{telegram: {send_computer_screenshot: false}}", False),
+        ("{perception: {allow_cloud_screen: false}}", False),
+        ("work_profile: [", False),  # okunamayan config izin sayılmaz
+    ],
+)
+def test_frame_gate_rereads_config_mid_turn(make, live: str, allowed: bool) -> None:
+    """Tur ortasında izin kapanınca ya da Gizli'ye geçilince kare gönderimi kesilir."""
     harness = make(mode="auto", allow_cloud=True)
-    channel, runtime, _, _ = build(harness, mode="auto")
+    channel, _, _, _ = build(harness, mode="auto")
     channel._config_path = config = harness.root / "canli.yaml"
-    config.write_text(
-        "work_profile: [" if state == "bozuk" else f"work_profile: {state}", encoding="utf-8"
-    )
+    base = {
+        "work_profile": "work",
+        "telegram": {"send_computer_screenshot": True},
+        "perception": {"allow_cloud_screen": True},
+    }
+    try:
+        text = yaml.safe_dump(base | yaml.safe_load(live))
+    except yaml.YAMLError:
+        text = live
+    config.write_text(text, encoding="utf-8")
 
-    assert runtime.context.settings.work_profile == "work"  # tur başındaki profil
-    assert channel._can_send_current_frame() is (state == "work")
+    assert channel._can_send_current_frame() is allowed
+
+
+async def test_unfinished_upload_never_continues_in_the_next_turn() -> None:
+    """Süre dolunca yalnız yoldaki kare biter; kalan monitörler sonraki turda da gitmez."""
+    started, release, sent = threading.Event(), threading.Event(), []
+
+    def upload(frame: bytes) -> None:
+        started.set()
+        release.wait(timeout=3.0)
+        sent.append(frame)
+
+    sender = FrameSender(
+        can_send=lambda: True, upload=upload, stop_flag=threading.Event(), drain_seconds=0.05
+    )
+    sender.reset_turn(enabled=True)
+    sender.enqueue((b"bir", b"iki"))
+    assert await asyncio.to_thread(started.wait, 3.0)
+    await sender.finish_turn(drain=True)
+    sender.reset_turn(enabled=True)
+    release.set()
+    await asyncio.sleep(0.1)
+    await sender.finish_turn(drain=True)
+
+    assert sent == [b"bir"]
 
 
 async def test_every_monitor_is_sent_as_its_own_photo(make) -> None:
