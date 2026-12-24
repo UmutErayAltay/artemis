@@ -141,7 +141,7 @@ def _build_light_row(section: ProviderSection, chat_layout: QVBoxLayout) -> None
 
 def build_models_box(section: ProviderSection, layout: QVBoxLayout) -> None:
     model_box, models = group(
-        t("Modeller"),
+        t("Eklenen modeller"),
         t("Eklediğin modeller. Beyin olan model sohbetlere cevap verir."),
         divided=False,
     )

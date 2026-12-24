@@ -28,9 +28,11 @@ from PySide6.QtWidgets import (
 
 from artemis.channels.desktop import voice_settings_section
 from artemis.channels.desktop.form_kit import (
+    SHORT_WIDTH,
     _HeightForWidthBox,
     _SpinBox,
     button_row,
+    check_hint,
     divider,
     field,
     group,
@@ -66,18 +68,10 @@ from artemis.i18n import current_language, resolve_source, t
 if TYPE_CHECKING:
     from artemis.channels.desktop.settings_panel import SettingsPanel
 
-_HINT_MAX_WIDTH = 640
 _REVERT_TOOLTIP = (
     "Ayarlar açıldığındaki kayıtlı hâline döner. "
     "API anahtarları ve kasadaki parolalar geri alınmaz."
 )
-
-
-def _check_hint(text: str) -> QLabel:
-    label = meta_label(text)
-    label.setContentsMargins(24, 0, 0, 0)
-    label.setMaximumWidth(_HINT_MAX_WIDTH)
-    return label
 
 
 def build_shell(panel: SettingsPanel) -> None:
@@ -159,13 +153,13 @@ def add_page(
     panel: SettingsPanel, name: str, description: str, group_title: str = "", *,
     wide: bool = False,
 ) -> QVBoxLayout:
-    """Bölüm sayfası: 880px'i aşmayan sütun, solda; tek satır açıklama."""
+    """Bölüm sayfası: 720px'i aşmayan sütun, solda; tek satır açıklama."""
     outer = _HeightForWidthBox()
     row = QVBoxLayout(outer)
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(0)
     column = _HeightForWidthBox()
-    column.setMaximumWidth(16777215 if wide else 880)
+    column.setMaximumWidth(16777215 if wide else 720)
     row.addWidget(column)
     content = QVBoxLayout(column)
     content.setContentsMargins(0, 0, 0, 0)
@@ -307,7 +301,7 @@ def _wake_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
         "Uyandırma adı söylemeden sürekli dinler. Karma tanıma açıksa kesintisiz kipte her söz "
         "bulut sunucusuna gider."
     )))
-    wake.addWidget(_check_hint(t("Uyandırma adı söylemeden sürekli dinler.")))
+    check_hint(wake, t("Uyandırma adı söylemeden sürekli dinler."))
 
 
 def _mic_advanced_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
@@ -447,13 +441,13 @@ def _cloud_stt_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
         )
     )
     mm_layout.addWidget(panel.multimodal_screen_context)
-    panel.multimodal_screen_hint = _check_hint(
+    panel.multimodal_screen_hint = check_hint(
+        mm_layout,
         t(
             "Etkin ekranı bellekte gönderir; doğrudan sesli komut ve bulut ekran "
             "izni gerektirir, diske yazılmaz."
         )
     )
-    mm_layout.addWidget(panel.multimodal_screen_hint)
     stt_layout.addWidget(panel.multimodal_screen_box)
     panel.cloud_box, cloud_layout = _conditional_box(spacing=12)
     panel.cloud_server = QComboBox()
@@ -580,9 +574,9 @@ def _speech_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
     speech.addWidget(panel.barge_in_box)
     panel.followup_box = QCheckBox(t("Yanıttan sonra adsız dinle"))
     speech.addWidget(panel.followup_box)
-    speech.addWidget(_check_hint(t(
+    check_hint(speech, t(
         "Cevap bitince ya da sesinle susturunca, bir süre uyandırma adı söylemeden dinler."
-    )))
+    ))
     panel.echo_cancellation = QCheckBox(t("Yankı engelleme"))
     panel.echo_cancellation.setToolTip(t(
         "WebRTC yankı giderici; Artemis'in hoparlörden çıkan kendi sesini mikrofondan "
@@ -591,7 +585,7 @@ def _speech_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
         "uygulanır."
     ))
     speech.addWidget(panel.echo_cancellation)
-    speech.addWidget(_check_hint(t("Hoparlörle kullanırken aç; kulaklıkta gerekmez.")))
+    check_hint(speech, t("Hoparlörle kullanırken aç; kulaklıkta gerekmez."))
 
 
 def build_shortcuts_page(panel: SettingsPanel) -> None:
@@ -605,6 +599,7 @@ def build_shortcuts_page(panel: SettingsPanel) -> None:
     page.addWidget(voice_box)
     panel.listening_hotkey = QLineEdit()
     panel.listening_hotkey.setMaxLength(40)
+    panel.listening_hotkey.setMaximumWidth(SHORT_WIDTH)
     panel.listening_hotkey.setAccessibleName(t("Ses kısayolu"))
     panel.listening_hotkey.setPlaceholderText("ctrl+space")
     field(
@@ -618,12 +613,11 @@ def build_shortcuts_page(panel: SettingsPanel) -> None:
     )
     panel.ptt_enabled = QCheckBox(t("Bas-konuş (Push-to-Talk)"))
     voice_hk.addWidget(panel.ptt_enabled)
-    voice_hk.addWidget(_check_hint(
-        t("Belirlenen kısayolu basılı tutarken dinler, bırakınca komutu işler.")
-    ))
+    check_hint(voice_hk, t("Belirlenen kısayolu basılı tutarken dinler, bırakınca komutu işler."))
     panel.ptt_hotkey_box, ptt_lay = _conditional_box(spacing=0)
     panel.ptt_hotkey = QLineEdit()
     panel.ptt_hotkey.setMaxLength(40)
+    panel.ptt_hotkey.setMaximumWidth(SHORT_WIDTH)
     panel.ptt_hotkey.setAccessibleName(t("Bas-konuş kısayolu"))
     panel.ptt_hotkey.setPlaceholderText("ctrl+alt+v")
     field(
@@ -640,12 +634,13 @@ def build_shortcuts_page(panel: SettingsPanel) -> None:
     page.addWidget(dict_box)
     panel.dictation_enabled = QCheckBox(t("Dikteyi kullan"))
     dict_layout.addWidget(panel.dictation_enabled)
-    dict_layout.addWidget(_check_hint(t(
+    check_hint(dict_layout, t(
         "Kısayola basıp konuşun, tekrar basın: metin odaktaki uygulamaya yazılır. "
         "Komut değildir, Artemis'e gitmez. Ses açıkken çalışmaz. Esc yazımı durdurur."
-    )))
+    ))
     panel.dictation_hotkey = QLineEdit()
     panel.dictation_hotkey.setMaxLength(40)
+    panel.dictation_hotkey.setMaximumWidth(SHORT_WIDTH)
     panel.dictation_hotkey.setAccessibleName(t("Dikte kısayolu"))
     panel.dictation_hotkey.setPlaceholderText(t("Örneğin: ctrl+alt+d"))
     field(dict_layout, t("Dikte tuşu"), panel.dictation_hotkey)
@@ -668,37 +663,36 @@ def build_shortcuts_page(panel: SettingsPanel) -> None:
             ),
         )
     )
-    dict_layout.addWidget(_check_hint(t(
+    check_hint(dict_layout, t(
         "İsteğe bağlıdır (varsayılan kapalı). Hata veya gizlilik kısıtında ham dikte "
         "metni korunur."
-    )))
+    ))
 
     sel_box, sel_layout = group(t("Seçili metin eylemleri"))
     page.addWidget(sel_box)
     panel.selection_enabled = QCheckBox(t("Seçili metin eylemlerini kullan"))
     sel_layout.addWidget(panel.selection_enabled)
-    sel_layout.addWidget(_check_hint(t(
-        "Bir uygulamada metin seçip kısayola basın: Çevir, Düzelt, Özetle ya da Açıkla. "
-        "Seçimi almak için pano geçici kullanılır; mevcut içerik (metin, çoğu resim ve dosya "
-        "biçimi) yedeklenip geri konur. Tam yedeklenemeyen içerik varsa pano silinmesin diye "
-        "eylem reddedilir. Metin modele araçsız gider, geçmişe girmez. "
-        "Pano için bulut izni yoksa yalnız yerel model kullanılır."
-    )))
+    check_hint(sel_layout, t(
+        "Metin seçip kısayola bas: Çevir, Düzelt, Özetle ya da Açıkla. Panondaki içerik "
+        "korunur, metin geçmişe girmez. Pano için bulut izni yoksa yerel model kullanılır."
+    ))
     panel.selection_mouse_popup = QCheckBox(t("Metin seçince fare yanında simge göster"))
     panel.selection_mouse_popup.setChecked(True)
     panel.selection_mouse_popup.setEnabled(False)
     panel.selection_enabled.toggled.connect(panel.selection_mouse_popup.setEnabled)
     sel_layout.addWidget(panel.selection_mouse_popup)
-    sel_layout.addWidget(_check_hint(t(
+    check_hint(sel_layout, t(
         "Metin seçtikten sonra çıkan simgeye tıklayınca farenin etrafında eylem düğmeleri açılır."
-    )))
+    ))
     panel.selection_hotkey = QLineEdit()
     panel.selection_hotkey.setMaxLength(40)
+    panel.selection_hotkey.setMaximumWidth(SHORT_WIDTH)
     panel.selection_hotkey.setAccessibleName(t("Seçili metin kısayolu"))
     panel.selection_hotkey.setPlaceholderText(t("Örneğin: ctrl+alt+s"))
     field(sel_layout, t("Seçili metin tuşu"), panel.selection_hotkey)
     panel.selection_translate_to = QLineEdit()
     panel.selection_translate_to.setMaxLength(40)
+    panel.selection_translate_to.setMaximumWidth(SHORT_WIDTH)
     panel.selection_translate_to.setAccessibleName(t("Çeviri dili"))
     panel.selection_translate_to.setPlaceholderText(t("Örneğin: en"))
     field(sel_layout, t("Çeviri dili"), panel.selection_translate_to)
@@ -708,17 +702,17 @@ def build_shortcuts_page(panel: SettingsPanel) -> None:
 def build_model_page(
     panel: SettingsPanel, pets_dir: Path | None, codex_pets_dir: Path | None
 ) -> None:
-    """3. sayfa: Model ve Bağlantılar (wide=True; PetSection ayrı sekmede)."""
+    """3. sayfa: Modeller (wide=True; PetSection ayrı sekmede)."""
     config_path = panel.config_path
     demo = panel._demo
     model_page = add_page(
-        panel, t("Model ve Bağlantılar"), t("Beyin modelini seç ve bağlantıları yönet."), wide=True
+        panel, t("Modeller"), t("Beyin modelini seç ve bağlantıları yönet."), wide=True
     )
     panel.providers = ProviderSection(config_path, demo=demo)
     panel.providers.changed.connect(panel._load_cloud_servers)
-    panel.providers.changed.connect(panel.saved_notes[t("Model ve Bağlantılar")].flash)
+    panel.providers.changed.connect(panel.saved_notes[t("Modeller")].flash)
     panel.providers.staged.connect(panel._mark_dirty)
-    panel._page_tabs["Model ve Bağlantılar"] = panel.providers.tabs
+    panel._page_tabs["Modeller"] = panel.providers.tabs
     model_page.addWidget(panel.providers)
     model_page.addStretch(1)
 
@@ -731,7 +725,7 @@ def build_model_page(
 
 
 def build_look_page(panel: SettingsPanel) -> None:
-    """4. sayfa: Görünüm."""
+    """5. sayfa: Görünüm."""
     look = add_page(panel, t("Görünüm"), t("Arayüz renkleri."))
     theme_box, theme = group(t("Tema"), divided=False)
     look.addWidget(theme_box)

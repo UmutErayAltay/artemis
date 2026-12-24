@@ -123,8 +123,8 @@ def test_settings_section_combo_replaces_list_when_narrow(
     combo.setCurrentIndex(combo.findData(target))
     combo.activated.emit(combo.currentIndex())
     assert panel.stack.currentIndex() == target
-    panel.show_section(names.index("Model ve Bağlantılar"))  # kodla gezinme seçiciyi de günceller
-    assert combo.currentText() == "Model ve Bağlantılar"
+    panel.show_section(names.index("Modeller"))  # kodla gezinme seçiciyi de günceller
+    assert combo.currentText() == "Modeller"
     # Grup başlığı ölü değil: tıklanınca grubun ilk sayfasına gider, kutuda sayfa adı görünür.
     header = next(
         i for i in range(combo.count()) if combo.itemText(i) == "Dış Bağlantılar ve Sistem"
@@ -473,7 +473,7 @@ def test_open_settings_section_resolves_turkish_keys_in_english(
             "Tetikleyiciler": ("Otomasyon Kuralları", 1),
             "Gün özeti": ("Otomasyon Kuralları", 2),
             "Araştırma": ("Otomasyon Kuralları", 3),
-            "Model": ("Model ve Bağlantılar", None),
+            "Model": ("Modeller", None),
         }
         for key, (page_tr, subtab) in expected_routes.items():
             win.automation_panel.settings_requested.emit(key)

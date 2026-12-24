@@ -418,6 +418,7 @@ memory:
 #   step_delay_seconds: 0.3  # 0-3
 #   mode: accept             # accept: adımlar sorulur | auto: sormaz (Esc durdurur)
 #   observation: uia         # uia: yalnız UI Automation öğe listesi (varsayılan; görsel olmayan model de çalışır) | screen: görüntü | both: ikisi birden | hybrid: öğe listesi, gerektiğinde (boş liste, OCR yedeği, engel) görüntü (ADR 0073, 0078)
+#   draw_web_images: false   # true: "Paint'te ... çiz" isteğinde hazır çizim yoksa internette (Wikimedia) resim arar; yalnız çizilecek konu dışarı gider (ADR 0102)
 
 # Dikte kipi (ADR 0057): kısayola bas, konuş, tekrar bas; tanınan metin odaktaki uygulamaya
 # yazılır. Komut DEĞİLDİR: metin geçmişe ya da hafızaya gitmez; modele de gitmez, yalnız

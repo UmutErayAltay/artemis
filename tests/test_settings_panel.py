@@ -92,6 +92,20 @@ def test_computer_observation_choice_is_saved(tmp_path: Path, qt_app) -> None:
     panel.deleteLater()
 
 
+def test_computer_use_page_turns_the_feature_and_web_drawing_on(tmp_path: Path, qt_app) -> None:
+    path = config(tmp_path)
+    panel = _panel(path)
+    assert panel.select_section("bilgisayar kipi")
+    assert panel.section_names()[panel.sections.currentRow()] == "Bilgisayar Kullanımı"
+    assert not panel.computer_enabled.isChecked() and not panel.draw_web_images.isChecked()
+    panel.computer_enabled.setChecked(True)
+    panel.draw_web_images.setChecked(True)
+    save_choices(path, None, values=panel.values())
+    saved = load_settings(path).computer_use
+    assert saved.enabled and saved.draw_web_images
+    panel.deleteLater()
+
+
 def test_settings_panel_has_no_model_combo_or_inventory(tmp_path: Path) -> None:
     from PySide6.QtWidgets import QApplication
 
@@ -220,12 +234,14 @@ def test_settings_panel_sections_are_grouped_by_topic(tmp_path: Path, qt_app) ->
 
     panel = settings_panel.SettingsPanel(config(tmp_path))
     assert panel.section_names() == [
-        "Ses", "Dikte ve Kısayollar", "Model ve Bağlantılar", "Görünüm",
+        "Ses", "Dikte ve Kısayollar", "Modeller", "Bilgisayar Kullanımı", "Görünüm",
         "Otomasyon Kuralları", "Bilgi ve Beceriler",
         "Bağlantılar", "Uygulamalar ve Güvenlik", "Hakkında ve Güncelleme",
     ]
     assert panel.section_groups() == {
-        "Temel": ["Ses", "Dikte ve Kısayollar", "Model ve Bağlantılar", "Görünüm"],
+        "Temel": [
+            "Ses", "Dikte ve Kısayollar", "Modeller", "Bilgisayar Kullanımı", "Görünüm",
+        ],
         "Otomasyon ve Bilgi": ["Otomasyon Kuralları", "Bilgi ve Beceriler"],
         "Dış Bağlantılar ve Sistem": [
             "Bağlantılar", "Uygulamalar ve Güvenlik", "Hakkında ve Güncelleme",
@@ -837,17 +853,17 @@ def test_group_headers_are_not_selectable_rows(tmp_path: Path, qt_app) -> None:
     panel.resize(900, 700)
     panel.show()
     qt_app.processEvents()
-    assert panel.sections.count() == 9  # başlıklar satır değil: satır = sayfa
+    assert panel.sections.count() == 10  # başlıklar satır değil: satır = sayfa
     panel.show_section(1)
-    first_of_group = panel.sections.item(4)  # Otomasyon Kuralları, "Otomasyon ve Bilgi" altında
+    first_of_group = panel.sections.item(5)  # Otomasyon Kuralları, "Otomasyon ve Bilgi" altında
     rect = panel.sections.visualItemRect(first_of_group)
     viewport = panel.sections.viewport()
     click = Qt.MouseButton.LeftButton
     QTest.mouseClick(viewport, click, pos=QPoint(20, rect.top() + 4))
     assert panel.sections.currentRow() == 1  # başlık alanı seçim yapmaz
     QTest.mouseClick(viewport, click, pos=QPoint(20, rect.bottom() - 4))
-    assert panel.sections.currentRow() == 4
-    panel.show_section(3)
+    assert panel.sections.currentRow() == 5
+    panel.show_section(4)
     panel.sections.setFocus()
     # Görünüm -> Otomasyon Kuralları, başlık atlanır
     QTest.keyClick(panel.sections, Qt.Key.Key_Down)
@@ -894,7 +910,7 @@ def test_dirty_state_follows_edits_and_refresh(tmp_path: Path, qt_app) -> None:
 def test_scheduled_jobs_checkbox_is_bound_and_saved(tmp_path: Path, qt_app) -> None:
     path = config(tmp_path)
     panel = _panel(path)
-    assert panel.section_names()[4] == "Otomasyon Kuralları"
+    assert panel.section_names()[5] == "Otomasyon Kuralları"
     assert panel.proactive_enabled.text() == "Zamanlı işler"
     assert panel.values()[("proactive", "enabled")] is False
     panel.proactive_enabled.setChecked(True)
@@ -1607,3 +1623,27 @@ def test_telegram_send_computer_screenshot_checkbox_defaults_off_and_persists(
     finally:
         panel.deleteLater()
         qt_app.processEvents()
+
+
+def test_calendar_and_mail_details_show_only_while_the_feature_is_on(
+    tmp_path: Path, qt_app
+) -> None:
+    panel = _panel(config(tmp_path))
+    secrets = panel.calendar_mail
+    page = panel.calendar_enabled.window()
+
+    def shown(widget) -> bool:
+        return widget.isVisibleTo(page)
+
+    fields = (secrets.calendar_url, panel.mail_host, panel.mail_smtp_host, secrets.smtp_password)
+    assert not any(map(shown, fields))
+    panel.calendar_enabled.setChecked(True)
+    panel.mail_enabled.setChecked(True)
+    panel.show_section(panel.section_names().index("Bağlantılar"))
+    panel._page_tabs["Bağlantılar"].setCurrentIndex(1)
+    assert shown(secrets.calendar_url) and shown(panel.mail_host)
+    assert not shown(panel.mail_smtp_host) and not shown(panel.calendar_caldav_url)
+    panel.mail_allow_send.setChecked(True)
+    panel.calendar_allow_write.setChecked(True)
+    assert shown(panel.mail_smtp_host) and shown(secrets.caldav_password)
+    panel.deleteLater()

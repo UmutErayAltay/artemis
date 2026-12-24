@@ -415,7 +415,8 @@ def _calendar_mail_section(tmp_path: Path) -> Any:
 
     app = QApplication.instance() or QApplication([])
     section = CalendarMailSection(
-        tmp_path / "config.yaml", calendar=QVBoxLayout(), mail=QVBoxLayout()
+        tmp_path / "config.yaml", calendar=QVBoxLayout(), caldav=QVBoxLayout(),
+        mail=QVBoxLayout(), smtp=QVBoxLayout(),
     )
     return app, section
 

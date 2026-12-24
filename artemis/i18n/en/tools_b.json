@@ -57,7 +57,6 @@
   "Kod kuralı adımı engelledi (kullanıcı reddi değil; pencere değişince yeniden denenebilir)": "Code rule blocked the step (not a user rejection; can be retried once the window changes)",
   "Model geçerli bir eylem döndürmedi": "Model did not return a valid action",
   "Oturum hata ile bitti": "Session ended with an error",
-  "Bilgisayar kullanımı kapalı: computer_use.enabled: true gerekir.": "Computer use is disabled: computer_use.enabled: true is required.",
   "Bilgisayar kullanımı yalnız masaüstü uygulamasında (ve içinde çalışan Telegram kanalında) çalışır; durdurma ve adım onayı burada yok.": "Computer use only works in the desktop app (and the Telegram channel running inside it); stop and step approval are not available here.",
   "Ekran görüntüsü bulut modele gönderilemez: yerel (ollama) model seçin ya da perception.allow_cloud_screen: true yapın.": "Screenshots cannot be sent to a cloud model: select a local (ollama) model or set perception.allow_cloud_screen: true.",
   "Başka bir bilgisayar kullanımı oturumu (masaüstü ya da Telegram) ekranı kullanıyor; o bitince yeniden deneyin.": "Another computer use session (desktop or Telegram) is using the screen; try again after it finishes.",
@@ -83,5 +82,7 @@
   "Pano metni yazıldı.": "Clipboard text written.",
   "Tarayıcı açma isteğini kabul etmedi.": "Browser did not accept the open request.",
   "URL tarayıcıya gönderildi; sayfanın açıldığı doğrulanmadı.": "URL sent to browser; page opening was not verified.",
-  "Kullanıcı doğru uygulama adını söylemeden takma ad öğrenilmez; önce hangi uygulamayı kastettiğini sor.": "An alias is not learned before the user says the correct application name; first ask which application they meant."
+  "Kullanıcı doğru uygulama adını söylemeden takma ad öğrenilmez; önce hangi uygulamayı kastettiğini sor.": "An alias is not learned before the user says the correct application name; first ask which application they meant.",
+  "O ekranda çalışabileceğim açık bir pencere bulamadım. Pencereyi aç ya da adını söyle.": "I could not find an open window I can work in on that screen. Open the window or say its name.",
+  "Bilgisayar kullanımı kapalı. Ayarlar'da Bilgisayar Kullanımı bölümünden açılır.": "Computer use is off. Turn it on under Computer Use in Settings."
 }

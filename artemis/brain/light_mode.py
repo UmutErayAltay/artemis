@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from artemis.brain import prompts_en
 from artemis.brain.models import Completion, Message, ToolCall
 from artemis.brain.tiering import _ACTIONS  # çok adımlı istek eylem fiilleri (tek kaynak)
+from artemis.computer.draw_request import drawing_request
 from artemis.config.settings import EndpointConfig, ModelConfig, Settings
 from artemis.tools.base import BaseTool, Risk, ToolDefinition, ToolResult, normalize_risk
 from artemis.tools.registry import ToolRegistry
@@ -155,7 +156,7 @@ _KEYWORDS: dict[str, str] = {
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
     r"anime\w*|dizi(?:yi|nin|de)?(?!\w)|film(?:i|in|de)?(?!\w)|(?:şimdi|hemen) izle|"
     r"görüntü|whatsapp|discord|sohbet(?:i(?:n[ei])?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)|"
-    r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*",
+    r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*|çiz(?:sene|er|ebilir|in|iver)?(?!\w)",
     # "VS Code" uygulama adıdır; kod ajanı grubunu açıp araç setini taşırıyordu.
     "code_agent": r"kod(?!\w)|kodu|kodla|(?<!vs )(?<!visual studio )code|codex|"
     r"proje|project|ajan|agent|commit|repo|"
@@ -1060,10 +1061,9 @@ def _request_clauses(text: str) -> int:
 
 
 def wants_screen_action(light: LightState, user_text: str) -> bool:
-    if light.screen_forced:
-        return True
     asked = f"{light.retried_text} {user_text}"
-    return any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(asked))
+    drawing = drawing_request(light.retried_text or user_text) is not None
+    return light.screen_forced or drawing or any(map(_SCREEN_ACTION_INTENT.search, _texts(asked)))
 
 
 _ADMITS_UNDONE = re.compile(
@@ -1094,7 +1094,7 @@ _NAMES_SCREEN_TOOL = (
     r"(?:computer[\s_-]?use(?: ile| kullan(?:arak|ıp))|bilgisayar\w* kullan(?:arak|ıp))"
 )
 _EXPLICIT_REQUEST = re.compile(
-    rf"(?<!\w)(?:(?:{_VERB}|al)"
+    rf"(?<!\w)(?:(?:{_VERB}|al|draw|çiz(?:ebilir misin(?:iz)?)?)"
     r"(?:sana|sene|[ıi]ver(?:sene)?|[ıi]n|[ıiae]?r m[ıi]s[ıi]n(?:[ıi]z)?)?|"
     rf"{_NAMES_SCREEN_TOOL})(?!\w)",
     re.IGNORECASE,

@@ -27,6 +27,8 @@ from artemis.brain.models import Completion, Message
 from artemis.brain.providers import Provider
 from artemis.brain.router import ProviderRouter
 from artemis.brain.strict_rules import strict_rules_on
+from artemis.computer.drawing import draw_in_paint, wanted_drawing
+from artemis.computer.planner import monitor_index_for_rect
 from artemis.computer.session import (
     ComputerSession,
     ScreenBusyError,
@@ -71,6 +73,7 @@ class ComputerUse(BaseTool):
         "Ekranı görüp fareyle ve klavyeyle verilen hedefi yapar (yalnız masaüstü uygulaması). "
         "Ön planda Artemis varken başka bir uygulamayla (ör. tarayıcı, oynatıcı) etkileşecekse "
         "önce window_list ve window_control ile hedef pencereyi öne getir. "
+        "Paint'te çizim de yapar; o zaman hedef yalnız konuyu söyler: \"Paint'te kedi çiz\". "
         "Hassas adımlar ayrıca sorulur, Esc'e iki kez basmak durdurur."
     )
     args_model = ComputerUseArguments
@@ -98,7 +101,10 @@ class ComputerUse(BaseTool):
         config = settings.computer_use
         if not config.enabled:
             return ToolResult(
-                message=t("Bilgisayar kullanımı kapalı: computer_use.enabled: true gerekir.")
+                message=t(
+                    "Bilgisayar kullanımı kapalı. Ayarlar'da Bilgisayar Kullanımı bölümünden "
+                    "açılır."
+                )
             )
         host = context.services.get("computer_host")
         if host is None:
@@ -108,6 +114,18 @@ class ComputerUse(BaseTool):
                     "Telegram kanalında) çalışır; durdurma ve adım onayı burada yok."
                 )
             )
+        backend = context.services.get("computer_backend")
+        if backend is None:
+            from artemis.computer import windows  # yalnız Windows'ta işe yarar; geç yüklenir
+
+            backend = windows
+        drawing = wanted_drawing(args.goal, context)
+        if drawing is not None:  # ekran görüntüsü modele gitmez, görsel model gerekmez
+            try:
+                with host.session() as (stop, on_step, _):
+                    return await draw_in_paint(drawing, context, backend, stop, on_step)
+            except ScreenBusyError:
+                return _screen_busy()
         names = vision_models(settings)
         # Görüntüyü yakalamadan ÖNCE reddedilir: gizli profilde ve izinsiz bulut kullanımında
         # yalnız yerel (ollama) model kalır.
@@ -138,11 +156,6 @@ class ComputerUse(BaseTool):
                 planner = provider
             elif p_names:
                 planner = _build_chain(p_names, settings, context.audit)
-        backend = context.services.get("computer_backend")
-        if backend is None:
-            from artemis.computer import windows  # yalnız Windows'ta işe yarar; geç yüklenir
-
-            backend = windows
 
         # Eylem belleği yalnız AYNI kullanıcı mesajı (turn_id) içinde çağrılar arasında taşınır;
         # yeni mesajda taze başlar (kullanıcı kararı). Yalnız RAM'de, services dict'inde durur.
@@ -155,17 +168,20 @@ class ComputerUse(BaseTool):
 
         sink = context.services.get("computer_frame_sink")
         frame_sink = cast(Callable[[tuple[bytes, ...]], None] | None, sink)
-        window = await _named_window(args.goal, context)
+        try:
+            window = await _named_window(args.goal, context, backend)
+        except LookupError:  # öndeki pencerede sürdürmek yanlış ekranda tıklamak olurdu
+            return ToolResult(
+                message=t(
+                    "O ekranda çalışabileceğim açık bir pencere bulamadım. Pencereyi aç ya da "
+                    "adını söyle."
+                )
+            )
         stack = ExitStack()
         try:
             stop, on_step, approve = stack.enter_context(host.session())
         except ScreenBusyError:
-            return ToolResult(
-                message=t(
-                    "Başka bir bilgisayar kullanımı oturumu (masaüstü ya da Telegram) "
-                    "ekranı kullanıyor; o bitince yeniden deneyin."
-                )
-            )
+            return _screen_busy()
         with stack:
             await _focus_window(window, context)
             session = ComputerSession(
@@ -192,7 +208,7 @@ class ComputerUse(BaseTool):
             watcher = asyncio.create_task(_relay_cancel(context.cancelled, stop))
             try:
                 result = await session.run(
-                    args.goal,
+                    _goal_in_front(args.goal) if window else args.goal,
                     context.turn_id,
                     context.deadline,
                     user_text=context.user_text,
@@ -201,6 +217,15 @@ class ComputerUse(BaseTool):
             finally:
                 watcher.cancel()
         return _to_tool_result(result)
+
+
+def _screen_busy() -> ToolResult:
+    return ToolResult(
+        message=t(
+            "Başka bir bilgisayar kullanımı oturumu (masaüstü ya da Telegram) "
+            "ekranı kullanıyor; o bitince yeniden deneyin."
+        )
+    )
 
 
 _BROWSERS = frozenset({"brave", "chrome", "msedge", "firefox", "opera", "vivaldi"})
@@ -239,6 +264,65 @@ def pick_window(goal: str, windows: Sequence[WindowInfo]) -> WindowInfo | None:
     return max(found, key=lambda w: len(words & set(re.findall(r"\w{3,}", w.title.casefold()))))
 
 
+_ON_SCREEN = re.compile(
+    r"(?<!\w)(?:(?P<other>diğer|öbür|öteki|other)|(?P<right>sağ(?:daki)?|right)|"
+    r"(?P<left>sol(?:daki)?|left)|"
+    r"(?:(?P<n1>1|ilk|birinci|first)|(?P<n2>2|ikinci|second)|(?P<n3>3|üçüncü|third))\.?)\s+"
+    # "Diğer ekrana taşı" yer değil hedeftir; o cümlede öndeki pencere kalır.
+    r"(?:(?:ekran|monitör)(?:[dt][ae](?P<suffix>\w*)|[ae]\s+(?:geç|bak|dön)\w*)|"
+    r"(?:screen|monitor)(?!\w))"
+)
+
+
+def _said_screen(goal: str) -> re.Match[str] | None:
+    # Uzunluk değişmez: eşleşme yeri özgün cümlede de geçerlidir.
+    return _ON_SCREEN.search(goal.replace("İ", "i").replace("I", "ı").lower())
+
+
+def _goal_in_front(goal: str) -> str:
+    """Pencere öne alındıktan sonra "diğer ekran" artık öbür taraftır; model geri dönmesin."""
+    said = _said_screen(goal)
+    if said is None:
+        return goal
+    suffix = said["suffix"]  # None: "ekrana geç"
+    front = "öndeki pencereye geç" if suffix is None else "öndeki pencerede" + suffix
+    if said.group().endswith(("screen", "monitor")):
+        front = "front window"
+    return goal[: said.start()] + front + goal[said.end() :]
+
+
+def pick_on_screen(
+    goal: str, windows: Sequence[Any], monitors: list[tuple[int, int, int, int]], own_pid: int
+) -> WindowInfo | None:
+    """"Diğer ekranda ...": o ekranın en üstteki penceresi; adı geçen uygulama varsa o.
+
+    İki ekranın öğeleri tek listede verilmez: 200 öğe yerel modelin bağlamını tek başına
+    dolduruyor. Pencere burada seçilir, model yine tek pencere görür."""
+    said = _said_screen(goal)
+    others = [w for w in windows if w.pid != own_pid]  # EnumWindows: üstteki önce
+    if said is None or len(monitors) < 2 or not others:
+        return None
+    if said["other"]:
+        if len(monitors) != 2:
+            return None  # hangisi olduğu belirsiz
+        index = 3 - monitor_index_for_rect(others[0].rect, monitors)
+    elif said["right"] or said["left"]:
+        edge = (max if said["right"] else min)(monitors, key=lambda m: m[0])
+        index = monitors.index(edge) + 1
+    else:
+        index = next(n for n in (1, 2, 3) if said[f"n{n}"])
+    there = [w for w in others if monitor_index_for_rect(w.rect, monitors) == index]
+    words = re.findall(r"\w+", goal.casefold())
+
+    def app(window: Any) -> str:
+        return str(window.exe).replace("\\", "/").rsplit("/", 1)[-1].split(".")[0].casefold()
+
+    there.sort(key=lambda w: not (len(app(w)) > 3 and any(x.startswith(app(w)) for x in words)))
+    if not there or index > len(monitors):
+        return None
+    return WindowInfo(id=there[0].hwnd, title=there[0].title, process=app(there[0]), active=False)
+
+
 def _window_control(context: ToolContext) -> SystemControl | None:
     service = context.services.get("system_control")
     if service is None and "computer_backend" not in context.services:
@@ -246,12 +330,18 @@ def _window_control(context: ToolContext) -> SystemControl | None:
     return cast(SystemControl | None, service)  # None: sahte ekranlı ölçüm gerçek pencere görmez
 
 
-async def _named_window(goal: str, context: ToolContext) -> WindowInfo | None:
-    """Hedefte adı geçen pencere; oturum Artemis'i gizlemeden önce aranır (ön plan değişir)."""
+async def _named_window(goal: str, context: ToolContext, backend: Any) -> WindowInfo | None:
+    """Hedefte adı ya da ekranı geçen pencere; oturum Artemis'i gizlemeden önce aranır."""
     control = _window_control(context)
     if control is None:
         return None
     try:
+        if _said_screen(goal) and len(screens := await run_blocking(backend.monitors)) > 1:
+            seen = await run_blocking(backend.visible_windows)
+            found = pick_on_screen(goal, seen, screens, os.getpid())
+            if found is None:
+                raise LookupError(goal)
+            return found
         return pick_window(goal, (await run_blocking(control.list_windows)).windows)
     except (AttributeError, OSError, RuntimeError, ValueError):
         return None

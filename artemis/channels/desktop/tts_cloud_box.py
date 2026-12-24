@@ -469,7 +469,7 @@ class TtsCloudBox(_HeightForWidthBox):
             parts.append(
                 t(
                     "Bu sunucu için anahtar kayıtlı değil; "
-                    "Ayarlar > Model ve Bağlantılar bölümünden kaydet."
+                    "Ayarlar > Modeller bölümünden kaydet."
                 )
             )
         saved_alias = str(panel.tts_cloud_saved.currentData() or "")
@@ -505,7 +505,7 @@ class TtsCloudBox(_HeightForWidthBox):
             parts.append(
                 t(
                     "Ses modeli eklemek için "
-                    "Ayarlar > Model ve Bağlantılar > Model Ekle ve Bağlantılar'da türü Ses seç."
+                    "Ayarlar > Modeller > Model Ekle ve Bağlantılar'da türü Ses seç."
                 )
             )
         panel.tts_cloud_hint.setText(" ".join(parts))

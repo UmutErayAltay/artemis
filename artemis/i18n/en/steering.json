@@ -11,6 +11,6 @@
   "Bilgisayar kipi": "Computer mode",
   "Bilgisayar kipi açık. Ne yapayım?": "Computer mode is on. What should I do?",
   "Bilgisayar kipi kapandı.": "Computer mode is off.",
-  "Açılamadı: bilgisayar kullanımı kapalı.": "Could not start: computer use is off.",
-  "Pete yaz": "Type to the pet"
+  "Pete yaz": "Type to the pet",
+  "Açılamadı: Ayarlar'dan Bilgisayar Kullanımı'nı aç.": "Could not start: turn on Computer Use in Settings."
 }

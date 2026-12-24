@@ -546,7 +546,7 @@ onaysız çalışır, dış içerik okunduktan sonraki turda kullanıcı onayı 
 
 ## Bilgisayar kullanımı ve otomatik onay
 
-`computer_use.enabled: true` iken `computer_use` aracı tek onayla bir oturum başlatır: her adımda
+Ayarlar > Bilgisayar Kullanımı'ndan açılır (`computer_use.enabled: true`). Açıkken `computer_use` aracı tek onayla bir oturum başlatır: her adımda
 model ekranın gözlemini alır, fare/klavye eylemi döner, bitişte sonuç ekrandan doğrulanır.
 Gözlem `computer_use.observation` ile seçilir: `uia` (varsayılan) yalnız pencerenin öğe listesini
 metin olarak verir, görsel olmayan model de çalışır; `screen` ekran görüntüsü, `both` ikisini,

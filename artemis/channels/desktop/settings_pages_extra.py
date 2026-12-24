@@ -23,10 +23,12 @@ from artemis.channels.desktop.about_section import AboutSection
 from artemis.channels.desktop.calendar_mail_section import CalendarMailSection
 from artemis.channels.desktop.file_search_section import FileSearchSection
 from artemis.channels.desktop.form_kit import (
+    SHORT_WIDTH,
     _DoubleSpinBox,
     _HeightForWidthBox,
     _SpinBox,
     button_row,
+    check_hint,
     field,
     group,
     meta_label,
@@ -46,7 +48,6 @@ from artemis.i18n import t
 if TYPE_CHECKING:
     from artemis.channels.desktop.settings_panel import SettingsPanel
 
-_HINT_MAX_WIDTH = 640
 
 
 def default_repos_dir() -> str:
@@ -66,13 +67,6 @@ def _indent(box: QCheckBox, help: str = "") -> QHBoxLayout:  # noqa: A002
     return row
 
 
-def _check_hint(text: str) -> QLabel:
-    label = meta_label(text)
-    label.setContentsMargins(24, 0, 0, 0)
-    label.setMaximumWidth(_HINT_MAX_WIDTH)
-    return label
-
-
 def _make_subtab(tabs: QTabWidget, title: str) -> QVBoxLayout:
     page = _HeightForWidthBox()
     layout = QVBoxLayout(page)
@@ -83,7 +77,7 @@ def _make_subtab(tabs: QTabWidget, title: str) -> QVBoxLayout:
 
 
 def build_automation_page(panel: SettingsPanel) -> None:
-    """5. sayfa: Otomasyon Kuralları (Rutinler | Tetikleyiciler | Gün özeti | Araştırma)."""
+    """6. sayfa: Otomasyon Kuralları (Rutinler | Tetikleyiciler | Gün özeti | Araştırma)."""
     from artemis.channels.desktop.settings_pages import add_page
 
     config_path = panel.config_path
@@ -96,14 +90,10 @@ def build_automation_page(panel: SettingsPanel) -> None:
     )
     panel.proactive_enabled = QCheckBox(t("Zamanlı işler"))
     page.addWidget(panel.proactive_enabled)
-    page.addWidget(
-        _check_hint(
-            t(
-                "Hatırlatmalar, rutin saatleri, tetikleyiciler ve gün özeti "
-                "bunun açık olmasını ister."
-            )
-        )
-    )
+    check_hint(page, t(
+        "Hatırlatmalar, rutin saatleri, tetikleyiciler ve gün özeti "
+        "bunun açık olmasını ister."
+    ))
 
     tabs = SettingsTabWidget()
     panel.automation_tabs = tabs
@@ -114,14 +104,10 @@ def build_automation_page(panel: SettingsPanel) -> None:
     routines_tab = _make_subtab(tabs, t("Rutinler"))
     panel.routines_enabled = QCheckBox(t("Rutinleri kullan"))
     routines_tab.addWidget(panel.routines_enabled)
-    routines_tab.addWidget(
-        _check_hint(
-            t(
-                "Sesle, yazıyla veya Otomasyon sayfasından çalıştırılır. Her adım kendi onay "
-                "kurallarıyla yürür; onaylanmayan ya da başarısız ilk adımda durur."
-            )
-        )
-    )
+    check_hint(routines_tab, t(
+        "Sesle, yazıyla veya Otomasyon sayfasından çalıştırılır. Her adım kendi onay "
+        "kurallarıyla yürür; onaylanmayan ya da başarısız ilk adımda durur."
+    ))
     panel.routines = RoutinesSection(config_path, demo=demo)
     routines_tab.addWidget(panel.routines)
     routines_tab.addStretch(1)
@@ -130,15 +116,11 @@ def build_automation_page(panel: SettingsPanel) -> None:
     triggers_tab = _make_subtab(tabs, t("Tetikleyiciler"))
     panel.triggers_enabled = QCheckBox(t("Tetikleyicileri kullan"))
     triggers_tab.addWidget(panel.triggers_enabled)
-    triggers_tab.addWidget(
-        _check_hint(
-            t(
-                "Klasör, uygulama açılışı, yaklaşan toplantı, sistem uyanışı ve koşullu "
-                "öneri zincirleri yalnız yerel bildirim gösterir; tıklamadan hiçbir şey "
-                "çalışmaz ve bildirimler Telegram'a gitmez. Zamanlı işler açık olmalı."
-            )
-        )
-    )
+    check_hint(triggers_tab, t(
+        "Klasör, uygulama açılışı, yaklaşan toplantı, sistem uyanışı ve koşullu "
+        "öneri zincirleri yalnız yerel bildirim gösterir; tıklamadan hiçbir şey "
+        "çalışmaz ve bildirimler Telegram'a gitmez. Zamanlı işler açık olmalı."
+    ))
     panel.triggers = TriggersSection(config_path, demo=demo)
     triggers_tab.addWidget(panel.triggers)
     triggers_tab.addStretch(1)
@@ -158,17 +140,14 @@ def build_automation_page(panel: SettingsPanel) -> None:
             ),
         )
     )
-    summary_tab.addWidget(
-        _check_hint(
-            t(
-                "Konuşma metni okunmaz; yalnız bugünün araç, dosya, iş ve hatırlatma sayıları "
-                "Artemis'in veri klasöründeki günlük klasörüne yazılır. Telegram'a gitmez. Vault'a "
-                "ekleme yalnız bildirimdeki düğmeyle ve onayla olur. Zamanlı işler açık olmalı."
-            )
-        )
-    )
+    check_hint(summary_tab, t(
+        "Konuşma metni okunmaz; yalnız bugünün araç, dosya, iş ve hatırlatma sayıları "
+        "Artemis'in veri klasöründeki günlük klasörüne yazılır. Telegram'a gitmez. Vault'a "
+        "ekleme yalnız bildirimdeki düğmeyle ve onayla olur. Zamanlı işler açık olmalı."
+    ))
     panel.daily_summary_at = QLineEdit()
     panel.daily_summary_at.setMaxLength(5)
+    panel.daily_summary_at.setMaximumWidth(SHORT_WIDTH)
     panel.daily_summary_at.setAccessibleName(t("Özet saati"))
     panel.daily_summary_at.setPlaceholderText("22:30")
     field(summary_tab, t("Özet saati (SS:DD)"), panel.daily_summary_at)
@@ -187,21 +166,17 @@ def build_automation_page(panel: SettingsPanel) -> None:
             ),
         )
     )
-    research_tab.addWidget(
-        _check_hint(
-            t(
-                "Her araştırma başlamadan önce onay sorulur; onay en fazla 12 web araması içindir. "
-                "İş sohbet geçmişini, hafızayı ve notlarını görmez. Rapor Artemis'in veri "
-                "klasöründeki araştırma klasörüne yazılır, kasaya kendiliğinden eklenmez."
-            )
-        )
-    )
+    check_hint(research_tab, t(
+        "Her araştırma başlamadan önce onay sorulur; onay en fazla 12 web araması içindir. "
+        "İş sohbet geçmişini, hafızayı ve notlarını görmez. Rapor Artemis'in veri "
+        "klasöründeki araştırma klasörüne yazılır, kasaya kendiliğinden eklenmez."
+    ))
     research_tab.addStretch(1)
     page.addStretch(1)
 
 
 def build_knowledge_page(panel: SettingsPanel) -> None:
-    """6. sayfa: Bilgi ve Beceriler (Beceriler | Dosya araması)."""
+    """7. sayfa: Bilgi ve Beceriler (Beceriler | Dosya araması)."""
     from artemis.channels.desktop.settings_pages import add_page
 
     config_path = panel.config_path
@@ -229,19 +204,10 @@ def build_knowledge_page(panel: SettingsPanel) -> None:
             ),
         )
     )
-    skills_tab.addWidget(
-        _check_hint(
-            t(
-                "Dosyalar varsayılan olarak Artemis'in kullanıcı verisi klasöründeki beceriler "
-                "klasöründe durur; Klasör seç ile başka bir klasör seçebilirsin. Açılışta ve "
-                "Yenile'de okunur. Beceriler Artemis içinde eklenir, düzenlenir ve silinir; "
-                "dosyayı başka bir düzenleyicide açmana gerek yok. Artemis kendi başına beceri "
-                "yazamaz; beceri izin de vermez, her adım normal onaydan geçer. Beceri metni bulut "
-                "modele gidebilir, kişisel veri yazma. Mesajı /beceri-adı ile başlatarak da "
-                "çağırabilirsin."
-            )
-        )
-    )
+    check_hint(skills_tab, t(
+        "Artemis'e bir işi nasıl yapacağını anlatan kısa metinler. Mesajı /beceri-adı ile "
+        "başlatarak çağırabilirsin. Metin bulut modele gidebilir, kişisel veri yazma."
+    ))
     panel.skills = SkillsSection(config_path, demo=demo)
     skills_tab.addWidget(panel.skills)
     skills_tab.addStretch(1)
@@ -259,16 +225,12 @@ def build_knowledge_page(panel: SettingsPanel) -> None:
             ),
         )
     )
-    files_tab.addWidget(
-        _check_hint(
-            t(
-                "Metin, kod ve docx dosyalarının içeriği; PDF'lerin yalnız adı aranır. Sonuçta "
-                "yol ve kısa alıntı gelir, dosyanın tamamı gelmez. Bulut izni verilmediği sürece "
-                "dosya içeriği yalnız yerel modele gider; izin Uygulamalar ve Güvenlik bölümünden "
-                "açılır."
-            )
-        )
-    )
+    check_hint(files_tab, t(
+        "Metin, kod ve docx dosyalarının içeriği; PDF'lerin yalnız adı aranır. Sonuçta "
+        "yol ve kısa alıntı gelir, dosyanın tamamı gelmez. Bulut izni verilmediği sürece "
+        "dosya içeriği yalnız yerel modele gider; izin Uygulamalar ve Güvenlik bölümünden "
+        "açılır."
+    ))
     panel.file_search = FileSearchSection(config_path, demo=demo)
     panel.file_search_roots = panel.file_search.roots_list
     files_tab.addWidget(panel.file_search)
@@ -298,29 +260,35 @@ def _build_telegram_tab(panel: SettingsPanel, tabs: QTabWidget) -> None:
     )
     telegram_tab.addWidget(panel.telegram_photo)
     telegram_tab.addWidget(panel.telegram_files)
-    telegram_tab.addWidget(
-        _check_hint(
-            t(
-                "Ses yazıya çevrilir ve komut olarak çalışır "
-                "(en çok 1 MB, 60 sn); fotoğraftaki metin yerel OCR ile okunur ve gizli sayılır; "
-                "dosyalar çalışma alanındaki Telegram klasörüne kaydedilir, açılmaz. İletilmiş "
-                "mesajlar yine çalışmaz."
-            )
-        )
-    )
+    check_hint(telegram_tab, t(
+        "Ses yazıya çevrilir ve komut olarak çalışır "
+        "(en çok 1 MB, 60 sn); fotoğraftaki metin yerel OCR ile okunur ve gizli sayılır; "
+        "dosyalar çalışma alanındaki Telegram klasörüne kaydedilir, açılmaz. İletilmiş "
+        "mesajlar yine çalışmaz."
+    ))
     panel.telegram_send_computer_screenshot = QCheckBox(
         t("Bilgisayar kullanımı ekran görüntüsünü Telegram'a gönder")
     )
     telegram_tab.addWidget(panel.telegram_send_computer_screenshot)
-    telegram_tab.addWidget(
-        _check_hint(
-            t(
-                "Varsayılan kapalıdır. Ekran görüntüsü Telegram'a (bulut) gider; gizli turda ve "
-                "bulut ekran izni kapalıyken gönderilmez."
-            )
-        )
-    )
+    check_hint(telegram_tab, t(
+        "Varsayılan kapalıdır. Ekran görüntüsü Telegram'a (bulut) gider; gizli turda ve "
+        "bulut ekran izni kapalıyken gönderilmez."
+    ))
     telegram_tab.addStretch(1)
+
+
+def _details_of(box: QCheckBox | None, parent: QVBoxLayout) -> QVBoxLayout:
+    """`box` kapalıyken gizlenen alt alan (None: hep görünür); kapalı özelliğin adres ve parola
+    kutuları sayfayı doldurmasın."""
+    details = _HeightForWidthBox()
+    layout = QVBoxLayout(details)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(12)
+    parent.addWidget(details)
+    if box is not None:
+        box.toggled.connect(details.setVisible)
+        details.setVisible(box.isChecked())
+    return layout
 
 
 def _build_calendar_mail_tab(panel: SettingsPanel, tabs: QTabWidget) -> None:
@@ -329,8 +297,9 @@ def _build_calendar_mail_tab(panel: SettingsPanel, tabs: QTabWidget) -> None:
     cal_tab.addWidget(takvim_box)
     panel.calendar_enabled = QCheckBox(t("Takvimi kullan"))
     takvim.addWidget(panel.calendar_enabled)
+    calendar = _details_of(panel.calendar_enabled, takvim)
     panel.calendar_cloud = QCheckBox(t("Takvim içeriği bulut modele ve Telegram'a gidebilsin"))
-    takvim.addLayout(
+    calendar.addLayout(
         _indent(
             panel.calendar_cloud,
             t(
@@ -348,32 +317,31 @@ def _build_calendar_mail_tab(panel: SettingsPanel, tabs: QTabWidget) -> None:
             "onay penceresiyle sorulur."
         )
     )
-    takvim.addLayout(_indent(panel.calendar_allow_write))
-    takvim.addWidget(
-        _check_hint(
-            t(
-                "Kapalıyken yalnız takvim okunur. Açıkken yeni etkinlikler her seferinde "
-                "ayrıntılı önizlemeyle onay ister."
-            )
-        )
-    )
+    calendar.addLayout(_indent(panel.calendar_allow_write))
+    check_hint(calendar, t(
+        "Kapalıyken yalnız takvim okunur. Açıkken yeni etkinlikler her seferinde "
+        "ayrıntılı önizlemeyle onay ister."
+    ))
     panel.calendar_enabled.toggled.connect(panel.calendar_allow_write.setEnabled)
     panel.calendar_allow_write.setEnabled(panel.calendar_enabled.isChecked())
+    ics = _details_of(None, calendar)
+    caldav = _details_of(panel.calendar_allow_write, calendar)
     panel.calendar_caldav_url = QLineEdit()
     panel.calendar_caldav_url.setAccessibleName(t("CalDAV adresi"))
     panel.calendar_caldav_url.setPlaceholderText("https://caldav.example.com/calendars/user/default/")
     panel.calendar_caldav_url.textEdited.connect(panel._mark_dirty)
-    field(takvim, t("CalDAV adresi"), panel.calendar_caldav_url)
+    field(caldav, t("CalDAV adresi"), panel.calendar_caldav_url)
     panel.calendar_caldav_username = QLineEdit()
     panel.calendar_caldav_username.setAccessibleName(t("CalDAV kullanıcı adı"))
     panel.calendar_caldav_username.textEdited.connect(panel._mark_dirty)
-    field(takvim, t("CalDAV kullanıcı adı"), panel.calendar_caldav_username)
+    field(caldav, t("CalDAV kullanıcı adı"), panel.calendar_caldav_username)
     posta_box, posta = group(t("Posta"))
     cal_tab.addWidget(posta_box)
     panel.mail_enabled = QCheckBox(t("Postayı kullan"))
     posta.addWidget(panel.mail_enabled)
+    mail = _details_of(panel.mail_enabled, posta)
     panel.mail_cloud = QCheckBox(t("Posta içeriği bulut modele ve Telegram'a gidebilsin"))
-    posta.addLayout(
+    mail.addLayout(
         _indent(
             panel.mail_cloud,
             t(
@@ -391,46 +359,46 @@ def _build_calendar_mail_tab(panel: SettingsPanel, tabs: QTabWidget) -> None:
             "gövdesiyle onay penceresinde sorulur."
         )
     )
-    posta.addLayout(_indent(panel.mail_allow_send))
+    mail.addLayout(_indent(panel.mail_allow_send))
     panel.mail_enabled.toggled.connect(panel.mail_allow_send.setEnabled)
     panel.mail_allow_send.setEnabled(panel.mail_enabled.isChecked())
-    posta.addWidget(
-        _check_hint(
-            t(
-                "Kapalıyken içerik yalnız yerel modele gider. Posta okundu işaretlenmez, hiçbir "
-                "ileti silinmez ya da taşınmaz. Eki indirilmez. Gönderme yalnız açıkken ve "
-                "onayla çalışır."
-            )
-        )
-    )
+    check_hint(mail, t(
+        "Kapalıyken içerik yalnız yerel modele gider. Posta okundu işaretlenmez, hiçbir "
+        "ileti silinmez ya da taşınmaz. Eki indirilmez. Gönderme yalnız açıkken ve "
+        "onayla çalışır."
+    ))
+    imap = _details_of(None, mail)
+    smtp = _details_of(panel.mail_allow_send, mail)
     panel.mail_host = QLineEdit()
     panel.mail_host.setAccessibleName(t("IMAP sunucusu"))
     panel.mail_host.setPlaceholderText("imap.gmail.com")
-    field(posta, t("IMAP sunucusu"), panel.mail_host)
+    field(imap, t("IMAP sunucusu"), panel.mail_host)
     panel.mail_port = QLineEdit()
+    panel.mail_port.setMaximumWidth(SHORT_WIDTH)
     panel.mail_port.setAccessibleName(t("IMAP portu"))
-    field(posta, t("Port"), panel.mail_port)
+    field(imap, t("Port"), panel.mail_port)
     panel.mail_username = QLineEdit()
     panel.mail_username.setAccessibleName(t("Posta kullanıcı adı"))
-    field(posta, t("Kullanıcı adı"), panel.mail_username)
+    field(imap, t("Kullanıcı adı"), panel.mail_username)
     panel.mail_folder = QLineEdit()
     panel.mail_folder.setAccessibleName(t("Posta klasörü"))
-    field(posta, t("Klasör"), panel.mail_folder)
+    field(imap, t("Klasör"), panel.mail_folder)
     panel.mail_smtp_host = QLineEdit()
     panel.mail_smtp_host.setAccessibleName(t("SMTP sunucusu"))
     panel.mail_smtp_host.setPlaceholderText("smtp.gmail.com")
     panel.mail_smtp_host.textEdited.connect(panel._mark_dirty)
-    field(posta, t("SMTP sunucusu"), panel.mail_smtp_host)
+    field(smtp, t("SMTP sunucusu"), panel.mail_smtp_host)
     panel.mail_smtp_port = QLineEdit()
+    panel.mail_smtp_port.setMaximumWidth(SHORT_WIDTH)
     panel.mail_smtp_port.setAccessibleName(t("SMTP portu"))
     panel.mail_smtp_port.textEdited.connect(panel._mark_dirty)
-    field(posta, t("SMTP portu"), panel.mail_smtp_port)
+    field(smtp, t("SMTP portu"), panel.mail_smtp_port)
     panel.mail_smtp_username = QLineEdit()
     panel.mail_smtp_username.setAccessibleName(t("SMTP kullanıcı adı"))
     panel.mail_smtp_username.textEdited.connect(panel._mark_dirty)
-    field(posta, t("SMTP kullanıcı adı"), panel.mail_smtp_username)
+    field(smtp, t("SMTP kullanıcı adı"), panel.mail_smtp_username)
     panel.calendar_mail = CalendarMailSection(
-        panel.config_path, demo=panel._demo, calendar=takvim, mail=posta
+        panel.config_path, demo=panel._demo, calendar=ics, caldav=caldav, mail=imap, smtp=smtp
     )
     cal_tab.addWidget(panel.calendar_mail)
     cal_tab.addStretch(1)
@@ -514,7 +482,7 @@ def _build_mcp_tab(panel: SettingsPanel, tabs: QTabWidget) -> None:
 
 
 def build_connections_page(panel: SettingsPanel) -> None:
-    """7. sayfa: Bağlantılar (Telegram | Takvim ve posta | GitHub ve kod ajanları | MCP)."""
+    """8. sayfa: Bağlantılar (Telegram | Takvim ve posta | GitHub ve kod ajanları | MCP)."""
     from artemis.channels.desktop.settings_pages import add_page
 
     page = add_page(
@@ -534,69 +502,73 @@ def build_connections_page(panel: SettingsPanel) -> None:
     page.addStretch(1)
 
 
-def build_apps_page(panel: SettingsPanel) -> None:
-    """8. sayfa: Uygulamalar ve Güvenlik."""
+def build_computer_page(panel: SettingsPanel) -> None:
+    """4. sayfa: Bilgisayar Kullanımı (açma, ekranı okuma, çizim, sınırlar)."""
     from artemis.channels.desktop.settings_pages import add_page
 
-    apps = add_page(
+    page = add_page(
         panel,
-        t("Uygulamalar ve Güvenlik"),
-        t("Açılacak uygulamalar, bilgisayar kullanımı, bulut gizliliği ve şifreleme."),
+        t("Bilgisayar Kullanımı"),
+        t("Artemis'in ekranda fare ve klavyeyle iş yapması."),
     )
-    access_box, access = group(t("Erişim"), divided=False)
-    apps.addWidget(access_box)
-    panel.all_applications = QCheckBox(t("Bütün kurulu uygulamalara erişim"))
-    panel.all_applications.toggled.connect(panel._sync_application_access)
-    access.addWidget(panel.all_applications)
+    use_box, use = group(t("Kullanım"), divided=False)
+    page.addWidget(use_box)
+    panel.computer_enabled = QCheckBox(t("Bilgisayar kullanımını aç"))
+    use.addWidget(panel.computer_enabled)
+    check_hint(use, t(
+        "Kapalıyken Artemis ekrana dokunamaz ve bilgisayar kipi açılmaz. Çalışacak model "
+        "Modeller bölümünde seçilir; seçilmezse beyin modeli kullanılır."
+    ))
     panel.computer_auto = QCheckBox(t("Otomatik bilgisayar kullanımı"))
-    panel.computer_auto.setToolTip(
-        t(
-            "Hassas adımlar ve temiz turda başlangıç sorulmaz; Esc'e iki kez basmak her an "
-            "durdurur. Terminal, Artemis ve parola yöneticisi engeli ile dış içerikten sonraki "
-            "onay yine geçerlidir."
-        )
-    )
-    access.addLayout(
+    use.addLayout(
         with_help(
             panel.computer_auto,
             t(
-                "Adımları sormadan yapar; Esc'e iki kez basmak her an durdurur. Terminal, Artemis "
-                "ve parola yöneticisi engeli ile dış içerikten sonraki onay yine geçerlidir. "
-                "Üst çubuktaki düğmeyle aynı ayar."
+                "Hassas adımları da sormadan yapar. Terminal, Artemis ve parola yöneticisi engeli "
+                "ile dış içerikten sonraki onay yine geçerlidir. Üst çubuktaki otomatik onay "
+                "düğmesiyle aynı ayardır."
             ),
         )
     )
-    access.addWidget(
-        _check_hint(
-            t(
-                "Adımları sormadan yapar; Esc'e iki kez basmak her an durdurur. Üst çubuktaki "
-                "otomatik onay düğmesiyle aynı ayardır."
-            )
-        )
-    )
+    check_hint(use, t(
+        "Adım adım onay istemez; Esc'e iki kez basmak her an durdurur."
+    ))
     panel.computer_observation = QComboBox()
+    panel.computer_observation.setSizeAdjustPolicy(
+        QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+    )  # uzun seçenek dar pencerede sayfayı yana taşırmasın
+    panel.computer_observation.setMinimumContentsLength(20)
     panel.computer_observation.setAccessibleName(t("Bilgisayar kullanımı gözlemi"))
     for label, key in (
-        (t("Ekran öğeleri (UIA) · hızlı, metin modeli de çalışır"), "uia"),
-        (t("Karma (UIA, takılınca görüntü) · hızlı ve esnek"), "hybrid"),
-        (t("Ekran görüntüsü · görsel model gerekir"), "screen"),
+        (t("Düğme ve yazıları okuyarak · hızlı, metin modeli de çalışır"), "uia"),
+        (t("Karma · önce okur, takılınca ekran görüntüsü alır"), "hybrid"),
+        (t("Ekran görüntüsüyle · görsel model gerekir"), "screen"),
         (t("İkisi birden · en sağlam, en yavaş"), "both"),
     ):
         panel.computer_observation.addItem(label, key)
     field(
-        access,
-        t("Gözlem"),
+        use,
+        t("Ekranı nasıl okusun"),
         panel.computer_observation,
         help=t(
-            "UIA pencerenin düğme ve alanlarını adlarıyla okur; Karma normalde UIA kullanır, "
-            "liste boşsa veya takılırsa tek adımlık ekran görüntüsü alır."
+            "Okuma, pencerenin düğme ve alanlarını adlarıyla Windows'tan (UIA) alır. Karma, "
+            "liste boşsa veya takılırsa tek adımlık ekran görüntüsü ekler."
         ),
     )
+    draw_box, draw = group(t("Çizim"))
+    page.addWidget(draw_box)
+    panel.draw_web_images = QCheckBox(t("Çizim için internetten resim ara"))
+    draw.addWidget(panel.draw_web_images)
+    check_hint(draw, t(
+        "\"Paint'te kedi çiz\" dediğinde hazır çizimi olmayan konu Wikimedia'da aranır; "
+        "yalnız çizilecek konunun adı internete gider. Kapalıyken küçük model hazır "
+        "çizimleri kullanır, büyük bulut modeli kendisi çizer."
+    ))
     limits_box, limits = group(
-        t("Tur ve oturum sınırları"),
+        t("Süre ve adım sınırları"),
         t("Değişiklikler kaydedilip uygulandığında sonraki turlarda geçerli olur."),
     )
-    apps.addWidget(limits_box)
+    page.addWidget(limits_box)
     panel.turn_max_seconds = _SpinBox()
     panel.turn_max_seconds.setRange(1, 3600)
     panel.turn_max_seconds.setValue(60)
@@ -631,6 +603,23 @@ def build_apps_page(panel: SettingsPanel) -> None:
         t("Tek bir bilgisayar kullanımı oturumunda izin verilen en fazla adım (1–100).")
     )
     field(limits, t("Bilgisayar kullanımı adım sınırı"), panel.computer_max_steps)
+    page.addStretch(1)
+
+
+def build_apps_page(panel: SettingsPanel) -> None:
+    """9. sayfa: Uygulamalar ve Güvenlik."""
+    from artemis.channels.desktop.settings_pages import add_page
+
+    apps = add_page(
+        panel,
+        t("Uygulamalar ve Güvenlik"),
+        t("Artemis'in açabileceği uygulamalar, bulut gizliliği ve şifreleme."),
+    )
+    access_box, access = group(t("Erişim"), divided=False)
+    apps.addWidget(access_box)
+    panel.all_applications = QCheckBox(t("Bütün kurulu uygulamalara erişim"))
+    panel.all_applications.toggled.connect(panel._sync_application_access)
+    access.addWidget(panel.all_applications)
     list_box, listing = group(
         t("İzinli uygulamalar"),
         help=t(
@@ -660,21 +649,17 @@ def build_apps_page(panel: SettingsPanel) -> None:
     panel.close_without_confirmation_list.setMaximumHeight(120)
     panel.close_without_confirmation_list.setAccessibleName(t("Onaysız kapatılacak uygulamalar"))
     listing.addWidget(panel.close_without_confirmation_list)
-    listing.addWidget(
-        _check_hint(
-            t(
-                "İşaretli uygulamalar dış içerik okunmamış temiz turda yeniden onay sormadan "
-                "kapatılabilir."
-            )
-        )
-    )
+    check_hint(listing, t(
+        "İşaretli uygulamalar dış içerik okunmamış temiz turda yeniden onay sormadan "
+        "kapatılabilir."
+    ))
 
     build_privacy_security_group(panel, apps)
     apps.addStretch(1)
 
 
 def build_about_page(panel: SettingsPanel) -> None:
-    """9. sayfa: Hakkında ve Güncelleme."""
+    """10. sayfa: Hakkında ve Güncelleme."""
     from artemis.channels.desktop.settings_pages import add_page
 
     about = add_page(

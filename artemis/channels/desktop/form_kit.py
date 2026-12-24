@@ -12,10 +12,13 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QBoxLayout,
     QDoubleSpinBox,
     QFrame,
     QLabel,
     QLayout,
+    QLineEdit,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -98,7 +101,7 @@ class _WrapLabel(QLabel):
 
     Neden: Qt'nin `QLabel.minimumSizeHint()` metodu kelime sarmalı etiketlerde mevcut genişlikteki
     satır sayısını hesaba katmaz; ayrıca `QBoxLayout.totalHeightForWidth(w)` çağrısı çocuğun
-    `maximumWidth()` sınırını (ör. `_check_hint` için 640px) dikkate almadan `w` genişliğini
+    `maximumWidth()` sınırını (ör. `check_hint` için 640px) dikkate almadan `w` genişliğini
     doğrudan `heightForWidth(w)`'ye iletir. Etiket `heightForWidth` içinde kendi `maximumWidth`
     ve mevcut genişlik sınırını uygularsa üst yerleşim her zaman gerçek sarma yüksekliğini alır.
     """
@@ -178,6 +181,32 @@ def meta_label(text: str) -> QLabel:
     return label
 
 
+_HINT_MAX_WIDTH = 640
+SHORT_WIDTH = 200  # saat, port, kısayol, sayı: içeriği kısa alan sayfa boyunca uzamaz
+
+
+def check_hint(parent: QBoxLayout, text: str) -> QLabel:
+    """Son eklenen kutunun hemen altına (4px) açıklama koyar.
+
+    Ayrı satır olarak eklenince grup aralığı (12px) iki yanda eşit kalıyor, açıklamanın hangi
+    kutuya ait olduğu belli olmuyordu."""
+    label = meta_label(text)
+    label.setContentsMargins(24, 0, 0, 0)
+    label.setMaximumWidth(_HINT_MAX_WIDTH)
+    pair = QVBoxLayout()
+    pair.setSpacing(4)
+    above = parent.takeAt(parent.count() - 1) if parent.count() else None
+    if above is not None:
+        layout, widget = above.layout(), above.widget()
+        if layout is not None:
+            pair.addLayout(layout)
+        elif widget is not None:
+            pair.addWidget(widget)
+    pair.addWidget(label)
+    parent.addLayout(pair)
+    return label
+
+
 def field(
     parent: QVBoxLayout, label: str, control: QWidget | QLayout, hint: str | None = None,
     *, help: str = "",  # noqa: A002 - çağrı yerlerinde en okunur ad
@@ -199,6 +228,11 @@ def field(
         group.addWidget(caption)
     if isinstance(control, QWidget):
         caption.setBuddy(control)
+        if isinstance(control, QAbstractSpinBox):
+            control.setMaximumWidth(SHORT_WIDTH)
+            edit = control.findChild(QLineEdit)
+            if edit is not None:  # QSS dolgusu sayacın iç metin kutusuna işlemiyor
+                edit.setTextMargins(8, 0, 0, 0)
         group.addWidget(control)
     else:
         group.addLayout(control)

@@ -140,7 +140,7 @@ def toggle_steering(window: DesktopWindow) -> None:
     """Pet tıkı ve menüsü: kipi değiştirir; açarken ses kapalıysa mikrofonu da açar."""
     on = not window._steering
     if not window.bridge.set_steering(on):
-        window.pet.say(t("Açılamadı: bilgisayar kullanımı kapalı."))
+        window.pet.say(t("Açılamadı: Ayarlar'dan Bilgisayar Kullanımı'nı aç."))
         return
     if on and window._voice_state in {"off", "error"}:
         window.voice_button_click()

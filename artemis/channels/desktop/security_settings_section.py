@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QLabel, QListWidgetItem, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QListWidgetItem, QVBoxLayout
 
-from artemis.channels.desktop.form_kit import group, meta_label
+from artemis.channels.desktop.form_kit import check_hint, group
 from artemis.i18n import t
 
 if TYPE_CHECKING:
@@ -22,13 +22,6 @@ _FRIENDLY_APPS = {
 }
 
 
-def _hint_label(text: str) -> QLabel:
-    label = meta_label(text)
-    label.setContentsMargins(24, 0, 0, 0)
-    label.setMaximumWidth(640)
-    return label
-
-
 def build_privacy_security_group(panel: SettingsPanel, parent_layout: QVBoxLayout) -> None:
     """Gizlilik ve güvenlik ayar kartını kurar ve panel özniteliklerine bağlar."""
     privacy_box, privacy = group(t("Gizlilik ve güvenlik"))
@@ -41,9 +34,7 @@ def build_privacy_security_group(panel: SettingsPanel, parent_layout: QVBoxLayou
         t("Dosya ve not içeriğinin bulut modele gitmesine izin ver")
     )
     privacy.addWidget(panel.allow_cloud_file_content)
-    privacy.addWidget(
-        _hint_label(t("Kapalıyken dosya araması ve kasa notları yalnız yerel modele gider."))
-    )
+    check_hint(privacy, t("Kapalıyken dosya araması ve kasa notları yalnız yerel modele gider."))
 
     panel.allow_cloud_clipboard = QCheckBox(
         t("Pano içeriğinin bulut modele gitmesine izin ver")
@@ -52,10 +43,8 @@ def build_privacy_security_group(panel: SettingsPanel, parent_layout: QVBoxLayou
         t("Pano içeriğinin bulut modele gitmesine izin ver")
     )
     privacy.addWidget(panel.allow_cloud_clipboard)
-    privacy.addWidget(
-        _hint_label(
-            t("Kapalıyken seçili metin eylemleri pano içeriğini yalnız yerel modele gönderir.")
-        )
+    check_hint(
+        privacy, t("Kapalıyken seçili metin eylemleri pano içeriğini yalnız yerel modele gönderir.")
     )
 
     panel.memory_encrypt_at_rest = QCheckBox(
@@ -65,26 +54,18 @@ def build_privacy_security_group(panel: SettingsPanel, parent_layout: QVBoxLayou
         t("Konuşma hafızasını diskte şifrele (Windows DPAPI)")
     )
     privacy.addWidget(panel.memory_encrypt_at_rest)
-    privacy.addWidget(
-        _hint_label(
-            t(
-                "Açıkken yeni kalıcı hafıza kayıtları Windows kullanıcı hesabına bağlı "
-                "şifrelenir; değişiklik yeniden başlatmada uygulanır."
-            )
-        )
-    )
+    check_hint(privacy, t(
+        "Açıkken yeni kalıcı hafıza kayıtları Windows kullanıcı hesabına bağlı "
+        "şifrelenir; değişiklik yeniden başlatmada uygulanır."
+    ))
 
     panel.memory_hide_history = QCheckBox(t("Modele sohbet geçmişini gösterme"))
     panel.memory_hide_history.setAccessibleName(t("Modele sohbet geçmişini gösterme"))
     privacy.addWidget(panel.memory_hide_history)
-    privacy.addWidget(
-        _hint_label(
-            t(
-                "Açıkken her komut modele geçmiş olmadan gider; yerel modellerde bağlam "
-                "dolmasını ve önceki turlardan karışmayı önler. Sohbet ekranı yine kayıtlı kalır."
-            )
-        )
-    )
+    check_hint(privacy, t(
+        "Açıkken her komut modele geçmiş olmadan gider; yerel modellerde bağlam "
+        "dolmasını ve önceki turlardan karışmayı önler. Sohbet ekranı yine kayıtlı kalır."
+    ))
 
 
 def refresh_close_without_confirmation(panel: SettingsPanel) -> None:

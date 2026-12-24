@@ -296,7 +296,7 @@ def test_settings_panel_mcp_dirty_save_roundtrip_and_discard(
         # Henüz diske yazılmadı; Bağlantılar (satır 6) kirli işaretlendi
         assert panel.has_unsaved is True
         assert path.read_bytes() == baseline
-        assert panel.sections.item(6).data(_DIRTY_ROLE) is True
+        assert panel.sections.item(7).data(_DIRTY_ROLE) is True
         assert panel.sections.item(0).data(_DIRTY_ROLE) is not True
         assert not panel.save_button.isHidden()
         assert not panel.revert_button.isHidden()
@@ -579,7 +579,7 @@ def test_routing_search_retranslate_no_squeeze_and_no_signal_cycles(
 
         for route in ("MCP", "MCP sunucuları", "MCP Sunucuları", "MCP Servers"):
             assert panel.select_section(route), route
-            assert panel.sections.currentRow() == 6
+            assert panel.sections.currentRow() == 7
             assert panel.connections_tabs.currentIndex() == 3
 
         panel.show()

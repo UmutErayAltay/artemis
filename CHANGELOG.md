@@ -3,6 +3,12 @@
 Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır.
 
+## Yayımlanmadı
+
+- Çizim: "Paint'te kedi çiz" deyince Artemis Paint'i açıp fareyle çizer. Büyük bulut modeli resmi kendisi tasarlar, yerel küçük model hazır çizimleri kullanır. İnternetten resim arama Ayarlar'dan açılır, varsayılan kapalıdır; açıkken çizilecek konunun adı (ve istemci kimliği olarak projenin GitHub adresi) Wikimedia'ya gider.
+- Ayarlar: bilgisayar kullanımı kendi sayfasına taşındı ve aç/kapat düğmesi eklendi (önceden yalnız ayar dosyasından açılıyordu). Takvim, posta ve beceri ayrıntıları özellik kapalıyken gizlenir, "Model ve Bağlantılar" sayfasının adı "Modeller" oldu, açıklamalar kısaldı.
+- Bilgisayar kullanımı: "diğer ekranda", "2. ekranda", "soldaki ekranda" deyince o ekranın en üstteki penceresi öne alınır ve iş orada yapılır; o ekranda pencere yoksa hiçbir şeye tıklanmaz, söylenir.
+
 ## 0.2.20 (2026-12-24)
 
 - Ollama: açılışta yalnız beyin, zor işler, bilgisayar ya da yedek rolünde yerel bir model varsa başlar; listede duran ama rolü olmayan model artık Ollama'yı açtırmaz. Artemis'in başlattığı Ollama'nın açtırdığı cmd pencereleri giderildi.

@@ -509,7 +509,7 @@ def test_settings_panel_voice_models_subtab_single_mount_and_demo_mode(
     panel = SettingsPanel(cfg)
     try:
         names = panel.section_names()
-        assert len(names) == 9
+        assert len(names) == 10
         assert panel.voice_tabs.count() == 4
         assert panel.voice_tabs.tabText(3) == "Modeller ve ölçüm"
 

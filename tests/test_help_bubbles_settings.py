@@ -25,22 +25,24 @@ MAX_HELP = 260
 MAX_PER_PAGE = {
     "Ses": 6,
     "Dikte ve Kısayollar": 5,
-    "Model ve Bağlantılar": 6,
+    "Modeller": 6,
     "Görünüm": 5,
     "Otomasyon Kuralları": 5,
     "Bilgi ve Beceriler": 5,
     "Bağlantılar": 5,
+    "Bilgisayar Kullanımı": 5,
     "Uygulamalar ve Güvenlik": 5,
     "Hakkında ve Güncelleme": 5,
 }
 # Sayfa adı -> metinlerinde bulunması gereken ayırt edici sözcükler (her biri ayrı bir baloncukta).
 MUST_KEEP = {
     "Ses": ["VRAM", "float16", "gizlilik bedeli", "Edge", "Karma tanıma açıksa"],
-    "Model ve Bağlantılar": ["Beyin:", "tahmini tutarı", "aynı anda", "kimlik kasasına"],
+    "Modeller": ["Beyin:", "tahmini tutarı", "aynı anda", "kimlik kasasına"],
     "Otomasyon Kuralları": ["Telegram'a gitmez", "onay sorulur"],
     "Bilgi ve Beceriler": ["bulut modele", "dizinlenmez"],
     "Bağlantılar": ["kimlik kasasına", "fotoğraf"],
-    "Uygulamalar ve Güvenlik": ["Onaysız kapatma", "sormadan"],
+    "Bilgisayar Kullanımı": ["sormadan"],
+    "Uygulamalar ve Güvenlik": ["Onaysız kapatma"],
 }
 
 

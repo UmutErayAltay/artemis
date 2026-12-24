@@ -81,6 +81,7 @@ from artemis.channels.desktop.settings_pages_extra import (
     build_about_page,
     build_apps_page,
     build_automation_page,
+    build_computer_page,
     build_connections_page,
     build_knowledge_page,
 )
@@ -333,7 +334,9 @@ class SettingsPanel(QWidget):
     file_search: FileSearchSection
     file_search_roots: QListWidget
     all_applications: QCheckBox
+    computer_enabled: QCheckBox
     computer_auto: QCheckBox
+    draw_web_images: QCheckBox
     computer_observation: QComboBox
     turn_max_seconds: QSpinBox
     turn_max_steps: QSpinBox
@@ -403,6 +406,7 @@ class SettingsPanel(QWidget):
         build_shortcuts_page(self)
         self._sync_voice_conditional_boxes()
         build_model_page(self, pets_dir, codex_pets_dir)
+        build_computer_page(self)
         build_look_page(self)
         build_automation_page(self)
         build_knowledge_page(self)

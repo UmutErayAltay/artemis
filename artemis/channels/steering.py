@@ -63,7 +63,7 @@ _VERBS = (
     "aç|başlat|oynat|izle|izlet|durdur|duraklat|sürdür|kapat|tıkla|bas|gir|geç|geçir|git|gid|getir|"
     "dön|döndür|bul|ara|arat|yaz|seç|kaydır|in|çık|sar|al|büyüt|küçült|indir|yükselt|artır|azalt|"
     "kıs|yenile|kaydet|gönder|işaretle|doldur|sürükle|kopyala|yapıştır|göster|gizle|atla|çal|"
-    "değiştir|sil|devam (?:et|ed)"
+    "değiştir|sil|çiz|çizdir|devam (?:et|ed)"
 )
 _FORMS = (
     r"(?:sana|sene|y?[ıiuü]n(?:[ıiuü]z)?|y?[ıiuü]ver(?:sene)?|y?[ae]l[ıi]m|"
@@ -76,7 +76,7 @@ _COMMAND = re.compile(
 )
 _NEGATED = re.compile(
     r"(?<!\w)(?:ac|baslat|oynat|izle|kapat|tikla|bas|gir|gec|git|yaz|sec|kaydir|al|gonder|sil|indir|"
-    r"kaydet|degistir)m[ae](?:yin(?:iz)?|sana|sene)?(?=\W*$)"
+    r"kaydet|degistir|ciz)m[ae](?:yin(?:iz)?|sana|sene)?(?=\W*$)"
 )
 # Güvenlik kuralları izni kullanıcının sözünden okur; hoparlördeki ses bu izni veremez.
 # `grants_…` o kuralların kendisidir, bu liste onların bakmadığı ödeme/onay düğmelerini ekler.

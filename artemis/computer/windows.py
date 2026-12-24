@@ -18,7 +18,7 @@ import functools
 import logging
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any
@@ -548,6 +548,36 @@ def hover(x: int, y: int) -> None:
     """Fare imlecini tıklamadan belirtilen piksele taşır (otomatik gizlenen kontroller için)."""
     _require_windows()
     _send([_move_event(x, y)])
+
+
+# Fare olayları birleştirilir: uygulama yavaşsa arada kalan noktalar düşer ve köşeler yuvarlanır.
+_DRAG_STEP_SECONDS = 0.008
+
+
+def drag(
+    points: Sequence[tuple[int, int]], should_continue: Callable[[], bool] | None = None
+) -> bool:
+    """Sol düğme basılı, noktaları sırayla gezer (Paint kalemi; ADR 0102). Kesilirse False.
+
+    Düğme her durumda bırakılır; aksi hâlde kullanıcının faresi basılı kalırdı."""
+    _require_windows()
+    down, up = _BUTTON_FLAGS["left"]
+    _send([_move_event(*points[0])])
+    time.sleep(_DRAG_STEP_SECONDS)
+    if should_continue is not None and not should_continue():
+        return False
+    try:
+        _send([_mouse(0, 0, 0, down)])
+        for point in points[1:]:
+            time.sleep(_DRAG_STEP_SECONDS)
+            if should_continue is not None and not should_continue():
+                return False
+            _send([_move_event(*point)])
+        time.sleep(_DRAG_STEP_SECONDS)
+        return True
+    finally:
+        _send([_mouse(0, 0, 0, up)])
+        time.sleep(_DRAG_STEP_SECONDS)
 
 
 def scroll(x: int, y: int, notches: int) -> None:

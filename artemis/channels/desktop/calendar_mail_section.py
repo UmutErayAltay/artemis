@@ -112,11 +112,11 @@ class _Job(QThread):
 
 
 class CalendarMailSection(QWidget):
-    """Gizli alanlar; kutuları (Takvim, Posta) ayar sayfası kurar ve bu bölüme verir."""
+    """Gizli alanlar; düzenleri (okuma ve yazma ayrı) ayar sayfası kurar ve bu bölüme verir."""
 
     def __init__(
         self, config_path: Path, *, demo: bool = False,
-        calendar: QVBoxLayout, mail: QVBoxLayout,
+        calendar: QVBoxLayout, caldav: QVBoxLayout, mail: QVBoxLayout, smtp: QVBoxLayout,
     ) -> None:
         super().__init__()
         self.config_path = config_path
@@ -144,14 +144,14 @@ class CalendarMailSection(QWidget):
         self.caldav_password.setEchoMode(QLineEdit.EchoMode.Password)
         self.caldav_password.setAccessibleName(t("CalDAV parolası"))
         field(
-            calendar, t("CalDAV parolası"), self.caldav_password,
+            caldav, t("CalDAV parolası"), self.caldav_password,
             t("İsteğe bağlı; yalnız kimlik kasasına yazılır."),
         )
         self.caldav_save = QPushButton(t("CalDAV parolasını kaydet ve dene"))
         self.caldav_save.clicked.connect(self._save_caldav)
         self.caldav_delete = QPushButton(t("CalDAV kaydını sil"))
         self.caldav_delete.clicked.connect(self._delete_caldav)
-        calendar.addLayout(button_row(self.caldav_delete, self.caldav_save))
+        caldav.addLayout(button_row(self.caldav_delete, self.caldav_save))
         self.mail_password = QLineEdit()
         self.mail_password.setEchoMode(QLineEdit.EchoMode.Password)
         self.mail_password.setAccessibleName(t("Posta uygulama parolası"))
@@ -171,7 +171,7 @@ class CalendarMailSection(QWidget):
         self.smtp_password.setEchoMode(QLineEdit.EchoMode.Password)
         self.smtp_password.setAccessibleName(t("SMTP parolası"))
         field(
-            mail, t("SMTP parolası"), self.smtp_password,
+            smtp, t("SMTP parolası"), self.smtp_password,
             t(
                 "Boş bırakılırsa yukarıdaki uygulama parolası kullanılır; "
                 "yalnız kimlik kasasına yazılır."
@@ -181,7 +181,7 @@ class CalendarMailSection(QWidget):
         self.smtp_save.clicked.connect(self._save_smtp)
         self.smtp_delete = QPushButton(t("SMTP kaydını sil"))
         self.smtp_delete.clicked.connect(self._delete_smtp)
-        mail.addLayout(button_row(self.smtp_delete, self.smtp_save))
+        smtp.addLayout(button_row(self.smtp_delete, self.smtp_save))
         self.message = meta_label("")
         self.message.setAccessibleName(t("Takvim ve posta işlem sonucu"))
         layout.addWidget(self.message)

@@ -750,6 +750,8 @@ class ComputerUseConfig(BaseModel):
     # Doğrulama başarısız olunca modele kanıtı verip bir düzeltme turu açar; bench
     # karşılaştırması için kapatılabilir.
     verify_retry: bool = True
+    # ADR 0102: hafif kipte çizim için internetten resim arar; çizilecek konu dışarı gider.
+    draw_web_images: bool = False
 
 
 _HOTKEY_MODIFIERS = frozenset({"alt", "ctrl", "shift", "win"})
