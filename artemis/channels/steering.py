@@ -85,9 +85,10 @@ _RISKY = re.compile(
     r"bosalt|bicimlendir|onayla|kabul et|abone ol|hesa[pb]|temizle|sifirla)"
 )
 # "Arama kutusuna One Piece yaz", "YouTube'da ara": yazı kişiye değil aramaya gider.
+_SPAN = r"(?:(?!görüntülü|sesli|tıkla|(?<!\w)bas|['’]y?[ea](?!\w))[^.,;:!?…])*?(?<!\w)"
 _SEARCH = re.compile(
-    r"(?<!\w)(?:arama (?:kutu|çubu|yer)|google|youtube|[iİ]nternet|sitede|sayfada)"
-    r"(?:(?!görüntülü|sesli)[^.,;:!?…])*?(?<!\w)(?:yaz|ara)(?!\w)",
+    rf"(?<!\w)(?:arama (?:kutu|çubu|yer){_SPAN}yaz|"
+    rf"(?:google|youtube|[iİ]nternet|sitede|sayfada){_SPAN}ara)(?!\w)",
     re.IGNORECASE,
 )
 _QUESTION = re.compile(
