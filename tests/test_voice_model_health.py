@@ -962,7 +962,7 @@ def test_trigger_verify_all_hashes_ema_tree_once_and_surfaces_tamper(
     tree_calls: list[Path] = []
     real_tree_digest = ema_pin.tree_digest
 
-    def spy_tree_digest(root: Path) -> str:
+    def spy_tree_digest(root: Path, _stop: object = None) -> str:
         tree_calls.append(root)
         return real_tree_digest(root)
 
