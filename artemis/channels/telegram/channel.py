@@ -15,7 +15,7 @@ import secrets
 import tempfile
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,7 @@ from artemis.channels.telegram.api import (
     TelegramError,
     build_telegram_client,
 )
+from artemis.channels.telegram.frames import FrameSender
 from artemis.channels.telegram.media import (
     VOICE_SAMPLE_RATE,
     decode_voice,
@@ -43,7 +44,7 @@ from artemis.channels.telegram.media import (
 )
 from artemis.channels.voice.core import MAX_DIRECT_AUDIO_BYTES, SpeechRecognizer, pcm_to_wav
 from artemis.channels.voice.factory import build_dictation_recognizer
-from artemis.config.settings import load_settings
+from artemis.config.settings import Settings, load_settings
 from artemis.config.work_profile import effective_settings_for_profile, is_local_only_profile
 from artemis.i18n import t
 from artemis.perception.screen import ScreenOutcome, read_image
@@ -79,13 +80,15 @@ _FOOTER_TITLES = {
 }
 _HELP_TEXT = (
     "Artemis Telegram kanalı. Komutunuzu yazın; yan etkili işlemler için düğmeyle onay "
-    "sorulur ve varsayılan cevap hayırdır. /yeni yeni sohbet başlatır; /dur çalışan "
-    "bilgisayar kullanımı oturumunu durdurur."
+    "sorulur ve varsayılan cevap hayırdır. /yeni yeni sohbet başlatır; /dur veya /iptal "
+    "çalışan bilgisayar kullanımı oturumunu durdurur."
 )
+_STOP_COMMANDS = frozenset({"/dur", "/iptal", "/ıptal", "/i\u0307ptal"})
+_SESSION_STARTED = "Bilgisayar kullanımı başladı. Durdurmak için /iptal yazabilirsiniz."
 _STOPPING = "Bilgisayar kullanımı oturumu durduruluyor."
 _NO_SESSION = "Çalışan bir bilgisayar kullanımı oturumu yok."
 _PRIVATE_PROFILE_BLOCKED = "Gizli profil etkin: Telegram kanalı kapalı."
-# /dur turu bloklayan döngüde dinlenir: bu aralıkla, yalnız bilgisayar oturumu sürerken yoklanır.
+# /dur ve /iptal turu bloklayan döngüde dinlenir: oturum ya da kare gönderimi sürerken yoklanır.
 _STOP_POLL_SECONDS = 1.0
 _REJECTION_NOTICES = {
     "forwarded": "İletilen mesajlar komut olarak çalıştırılmaz.",
@@ -114,7 +117,6 @@ _TOO_BIG = "Dosya çok büyük; işlenmedi."
 # Boş poll'larda CPU'yu yakmamak için kısa bekleme (yalnız zaman aşımı 0 ise gerekir).
 _IDLE_SLEEP = 0.1
 _MAX_BACKOFF = 30.0
-_MAX_FRAMES = 4  # tek turda en çok bu kadar monitör karesi gönderilir
 
 
 @dataclass(frozen=True)
@@ -236,8 +238,12 @@ class TelegramChannel:
         self._config_path: Path | None = None
         # Yoklamada görülen /dur güncellemeleri (onaylanmadı): sonra normal akışta atlanır.
         self._stop_seen: set[int] = set()
-        # Son ekran karesi: yalnız RAM, tur başında ve gönderimden sonra atılır.
-        self._frame: tuple[bytes, ...] | None = None
+        # Ekran kareleri yalnız RAM'de, adım sonunda arka planda gönderilip atılır.
+        self._frame_sender = FrameSender(
+            can_send=self._can_send_current_frame,
+            upload=self._upload_frame,
+            stop_flag=self.stop_flag,
+        )
         # Medya girdisi (ADR 0064): değiştirilebilir bağlantı noktaları (testler sahtesini koyar).
         self.audio_decoder: Callable[[bytes, int], bytes] = decode_voice
         self.image_reader: Callable[..., ScreenOutcome] = read_image
@@ -303,15 +309,24 @@ class TelegramChannel:
             return
         self._config_path = config_path
         self.computer_host = ComputerHost(
-            self.approve, lambda _text: None, on_escape=self.cancel_turn
+            self.approve,
+            lambda _text: None,
+            on_escape=self.cancel_turn,
+            on_session_start=self._on_session_start,
         )
         runtime.context.services["computer_host"] = self.computer_host
 
+    def _on_session_start(self) -> None:
+        """Bilgisayar kullanımı oturumu başlayınca kullanıcıya `/iptal` bilgisini yollar."""
+        self._frame_sender.schedule_notice(lambda: self._notify(t(_SESSION_STARTED)))
+
     def remember_frame(self, pngs: tuple[bytes, ...]) -> None:
-        self._frame = pngs
+        """Her adımda taze kareyi kuyruğa alır; olay döngüsünü ve oturumu bloklamaz."""
+        self._frame_sender.enqueue(pngs)
 
     def cancel_turn(self) -> None:
-        """Her iş parçacığından çağrılabilir: yürüyen turu iptal ettirir (Esc ve /dur)."""
+        """Her iş parçacığından çağrılabilir: yürüyen turu iptal ettirir (Esc, /dur, /iptal)."""
+        self._frame_sender.cancel()
         loop, runtime = self._loop, self.runtime
         if loop is None or runtime is None:
             return
@@ -509,7 +524,7 @@ class TelegramChannel:
             rejection = check_message(message, self.chat_id, self.clock(), self.max_message_age)
             if rejection is not None and rejection.reason in {"unauthorized_chat", "not_private"}:
                 self._audit_rejected(message, rejection.reason)
-            elif rejection is None and _command(message) == "/dur":
+            elif rejection is None and _command(message) in _STOP_COMMANDS:
                 # Onay beklerken durdurma: bekleyen adım reddedilir, oturum da durur.
                 self._stop_session()
                 self._finish_approval(message_id, text, "\n\n" + t("Karar: Durduruldu"))
@@ -536,13 +551,22 @@ class TelegramChannel:
 
     def _stop_session(self) -> None:
         host = self.computer_host
-        self._notify(t(_STOPPING if host is not None and host.stop_active() else _NO_SESSION))
+        uploading = self._frame_sender.uploading
+        if host is not None and host.stop_active():
+            self._frame_sender.cancel()
+            self._notify(t(_STOPPING))
+        elif uploading:
+            self._frame_sender.cancel()
+            self.cancel_turn()
+            self._notify(t(_STOPPING))
+        else:
+            self._notify(t(_NO_SESSION))
 
     def _peek_stop(self) -> list[int]:
-        """Onaylamadan (offset ilerletmeden) bekleyen yetkili `/dur` güncellemelerinin kimlikleri.
+        """Onaylamadan (offset ilerletmeden) bekleyen yetkili `/dur` veya `/iptal` kimlikleri.
 
         Tur sürerken ana döngü bloklu olduğundan komutu bu yoklama duyar. Kilit meşgulse (onay
-        yoklaması sürüyor) atlanır: onay yolu `/dur`'u kendisi işler. Reddedilen mesajlar burada
+        yoklaması sürüyor) atlanır: onay yolu durdurmayı kendisi işler. Reddedilen mesajlar burada
         denetlenmez; asıl akış onlara sonra bakar.
         """
         if not self._poll_lock.acquire(blocking=False):
@@ -562,7 +586,7 @@ class TelegramChannel:
                 and isinstance(update_id, int)
                 and update_id not in self._stop_seen
                 and check_message(message, self.chat_id, self.clock(), self.max_message_age) is None
-                and _command(message) == "/dur"
+                and _command(message) in _STOP_COMMANDS
             ):
                 found.append(update_id)
         return found
@@ -571,7 +595,7 @@ class TelegramChannel:
         while True:
             await asyncio.sleep(self._stop_poll_seconds)
             host = self.computer_host
-            if host is None or not host.active:
+            if not ((host is not None and host.active) or self._frame_sender.uploading):
                 continue
             for update_id in await asyncio.to_thread(self._peek_stop):
                 self._stop_seen.add(update_id)
@@ -623,7 +647,7 @@ class TelegramChannel:
             else:
                 self._notify(t("Aktif işlem sürerken sıfırlanamaz."))
             return
-        if command == "/dur":
+        if command in _STOP_COMMANDS:
             self._stop_session()
             return
         await self._run_turn(runtime, text)
@@ -640,8 +664,14 @@ class TelegramChannel:
         if self._is_private_profile(runtime):
             self.audit.emit("telegram_blocked_private")
             return
-        self._frame = None
-        watcher = asyncio.create_task(self._watch_stop()) if self.computer_host else None
+        send_shots = runtime.context.settings.telegram.send_computer_screenshot
+        self._frame_sender.reset_turn(enabled=send_shots)
+        watcher = (
+            asyncio.create_task(self._watch_stop())
+            if (self.computer_host is not None or send_shots)
+            else None
+        )
+        result: Any = None
         try:
             kwargs: dict[str, Any] = {}
             if attachment is not None:
@@ -649,16 +679,20 @@ class TelegramChannel:
             if audio_wav is not None:
                 kwargs["audio_wav"] = audio_wav
             result = await runtime.runner.run(text, **kwargs)
+            if (
+                (result.record is not None and result.record.answer_private)
+                or self.stop_flag.is_set()
+            ):
+                self._frame_sender.cancel()
         finally:
-            if watcher is not None:
-                watcher.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await watcher
-        frame, self._frame = self._frame, None
-        answer_private = result.record is not None and result.record.answer_private
+            try:
+                await self._frame_sender.finish_turn(drain=result is not None)
+            finally:
+                if watcher is not None:
+                    watcher.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await watcher
         self._reply(result, withheld)
-        # Kare yanıt metninden bağımsız karar verilir; kapılar `_send_frame` içindedir.
-        self._send_frame(runtime, frame, answer_private)
 
     # ------------------------------------------------------------------ ses/fotoğraf/dosya
 
@@ -936,26 +970,36 @@ class TelegramChannel:
                     # Tur gerçekleşti ve denetimde; yanıt iletilemese de döngü sürer.
                     break
 
-    def _send_frame(
-        self, runtime: Runtime, frames: tuple[bytes, ...] | None, answer_private: bool
-    ) -> None:
-        """Son ekran karesi (ADR 0053): üç kapı da açık olmadıkça HİÇ gönderilmez.
+    def _can_send_current_frame(self) -> bool:
+        # Adım karesi tur bitmeden gider: cevabın gizliliği henüz belli değil, turun o ana
+        # kadar gizli bir sonuç görüp görmediğine bakılır.
+        runtime = self.runtime
+        if runtime is None or runtime.context.turn_private:
+            return False
+        # Ekran karesi (ADR 0053): bayrak, `allow_cloud_screen` (Telegram buluttur) ve
+        # tur/geçmiş gizliliği kapılarının hepsi açık olmadıkça HİÇ gönderilmez.
+        return self._private_reason(runtime) is None and all(
+            settings.telegram.send_computer_screenshot
+            and settings.perception.allow_cloud_screen
+            and not is_local_only_profile(settings.work_profile)
+            for settings in self._frame_settings(runtime)
+        )
 
-        Bayrak, `perception.allow_cloud_screen` (Telegram buluttur) ve tur/geçmiş gizliliği.
-        Kare yalnız RAM'de durdu; denetime baytlar değil yalnız `telegram_out` olayı yazılır.
-        """
-        if not frames:
-            return
-        settings = runtime.context.settings
-        allowed = settings.telegram.send_computer_screenshot
-        if not (allowed and settings.perception.allow_cloud_screen):
-            return
-        if answer_private or self._private_reason(runtime) is not None:
-            return
-        # Her monitör ayrı fotoğraf (en çok _MAX_FRAMES); biri başarısız olsa diğerleri gider.
-        for frame in frames[:_MAX_FRAMES]:
-            with contextlib.suppress(TelegramError, ValueError):
-                self.client.send_photo(self.chat_id, frame, kind="photo")
+    def _frame_settings(self, runtime: Runtime) -> Iterator[Settings]:
+        """Tur başındaki ayar ile diskteki güncel ayar: ikisi de izin vermeli. Kullanıcı tur
+        ortasında izni kapatmış ya da Gizli'ye geçmiş olabilir; değişiklik yalnız sıkılaştırır.
+        Okunamayan config'te varsayılan ayar (izinler kapalı) döner."""
+        yield runtime.context.settings
+        if self._config_path is not None:
+            try:
+                yield load_settings(self._config_path)
+            except (OSError, ValueError, yaml.YAMLError):
+                yield Settings()
+
+    def _upload_frame(self, frame: bytes) -> None:
+        # Her monitör ayrı fotoğraftır; biri başarısız olsa diğerleri gider.
+        with contextlib.suppress(TelegramError, ValueError):
+            self.client.send_photo(self.chat_id, frame, kind="photo")
 
     async def _handle_or_stop(
         self, update: Mapping[str, Any], stop: asyncio.Event, stopper: asyncio.Future[Any]

@@ -218,9 +218,9 @@ memory:
 #   poll_timeout_seconds: 25
 #   approval_timeout_seconds: 120
 #   max_message_age_seconds: 120
-#   # computer_use Telegram'dan da çalışır (yalnız run_in_desktop; ADR 0053). Bitince son ekran
-#   # karesini sohbete yollar. Kare buluta (Telegram) gider: gizli turda ve
-#   # perception.allow_cloud_screen kapalıyken ASLA gönderilmez. /dur oturumu durdurur.
+#   # computer_use Telegram'dan da çalışır (yalnız run_in_desktop; ADR 0053). Her adımdan sonra
+#   # taze ekran karesini sohbete yollar. Kare buluta (Telegram) gider: gizli turda ve
+#   # perception.allow_cloud_screen kapalıyken ASLA gönderilmez. /dur veya /iptal oturumu durdurur.
 #   send_computer_screenshot: false
 #   # Telegram'dan ses/fotoğraf/dosya (ADR 0064). Üçü ayrı ve KAPALI. Ses: <=1 MB/60 sn, ayarlı
 #   # STT ile yazıya çevrilir ("Şunu duydum: ..." sonra komut olarak çalışır; sesli "evet" onay
