@@ -212,6 +212,18 @@ def wants_fullscreen(goal: str) -> bool:
     return _asks(goal, _FULLSCREEN_REQUEST)
 
 
+_PLAYBACK_REQUEST = re.compile(
+    rf"(?=.*(?<!\w)(?:anime|dizi|film|video|b[öo]l[üu]m|fragman|klip|movie|episode))"
+    rf".*(?<!\w)(?:ba[şs]lat{_NOT}|oynat{_NOT}|izlet{_NOT}|play(?!list))",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def wants_playback(goal: str) -> bool:
+    """Hedef bir videoyu/animeyi başlatmak mı ("animeyi başlat", "bölümü oynat")."""
+    return _asks(goal, _PLAYBACK_REQUEST)
+
+
 def is_minimize_name(name: str) -> bool:
     return _MINIMIZE_NAME.search(name.strip()) is not None
 

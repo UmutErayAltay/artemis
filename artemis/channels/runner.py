@@ -3,7 +3,7 @@
 import asyncio
 import dataclasses
 from time import monotonic
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
@@ -17,6 +17,9 @@ from artemis.i18n import t
 from artemis.safety.gate import TurnState
 from artemis.tools.base import ToolResult
 
+if TYPE_CHECKING:
+    from artemis.channels.steering import Steering
+
 
 class CommandRunner:
     def __init__(self, loop: AgentLoop, context: ConversationContext | None = None) -> None:
@@ -27,6 +30,8 @@ class CommandRunner:
             context = ConversationContext(settings.context_turns, settings.context_token_budget)
         self.conversation = context
         self._lock = asyncio.Lock()
+        # Bilgisayar kipi; yalnız masaüstü köprüsü kurar (CLI, Telegram ve rutinlerde None).
+        self.steering: Steering | None = None
         self._active_task: asyncio.Task[Any] | None = None
 
     def cancel_current(self) -> bool:
@@ -54,6 +59,15 @@ class CommandRunner:
     ) -> RunResult:
         hide = self.loop.context.settings.memory.hide_history_from_model
         window = None if hide else self.conversation.render()
+        # Dış içerikten gelen ya da gözetimsiz metin ekranı yönlendiremez.
+        if self.steering is not None and not (unattended or tainted or attachment):
+            steered = await self.steering.handle(
+                text, history_external=window is not None and window.external
+            )
+            if steered is not None:
+                if steered.record is not None:
+                    self.conversation.record(steered.record)
+                return steered
         kwargs: dict[str, Any] = {}
         if stream is not None:
             kwargs["stream"] = stream
@@ -116,9 +130,18 @@ class CommandRunner:
             finally:
                 if self._active_task is task:
                     self._active_task = None
-                await unload_local_models(self.loop.context.settings)
+                if self.steering is None or not self.steering.active:
+                    await unload_local_models(self.loop.context.settings)
                 if not self.loop.cleanup_pending:
                     self.loop.context.cancelled.clear()
+
+    async def set_steering(self, on: bool) -> None:
+        """Kipi arayüzden açar/kapatır; kapanınca yüklü kalan görsel model boşaltılır."""
+        if self.steering is None:
+            return
+        self.steering.set_active(on)
+        if not on and not self._lock.locked():
+            await unload_local_models(self.loop.context.settings)
 
     async def dispatch_tool(self, name: str, arguments: BaseModel) -> ToolResult:
         """UI'nin tipli çağrısı: LLM olmadan, aynı kilit ve SafetyGate ile yeni tur."""

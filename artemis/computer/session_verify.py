@@ -16,7 +16,7 @@ from artemis.brain.errors import ProviderError
 from artemis.brain.models import Message
 from artemis.brain.ollama_options import OLLAMA_CALL_OPTIONS
 from artemis.brain.providers import Provider
-from artemis.brain.strict_rules import wants_fullscreen
+from artemis.brain.strict_rules import wants_fullscreen, wants_playback
 from artemis.computer.actions import (
     Action,
     action_schema,
@@ -62,6 +62,7 @@ class VerifyMixin(ObservationMixin):
     _initial_title: str | None
     _goal: str
     _fullscreen_tried: bool
+    _playing_read: tuple[int, bool | None] | None
     _toggles_first: dict[str, str]
     _toggles_last: dict[str, str]
     _clock: Callable[[], float]
@@ -101,6 +102,24 @@ class VerifyMixin(ObservationMixin):
             for x, y, w, h in monitors
         )
 
+    async def _playing_state(self) -> bool | None:
+        """Tarayıcıda başlatılması istenen video oynuyor mu; istenmediyse/okunamazsa None.
+
+        Model sekmeyi açıp "başlattım" diyor, doğrulama modeli de kabul ediyordu (2026-12-24).
+        Kanıt Windows'un medya oturumudur; aynı adımda bir kez okunur."""
+        reader = getattr(self._backend, "media_playing", None)
+        if not callable(reader) or not wants_playback(self._goal):
+            return None
+        if self._playing_read is None or self._playing_read[0] != self._steps:
+            try:
+                exe, _ = await asyncio.to_thread(self._backend.foreground_process)
+                browser = exe.replace("\\", "/").rsplit("/", 1)[-1].casefold() in BROWSER_PROCESSES
+                state = await asyncio.to_thread(reader) if browser else None
+            except (OSError, RuntimeError):
+                state = None
+            self._playing_read = (self._steps, state)
+        return self._playing_read[1]
+
     async def _fullscreen_step(self) -> Action | None:
         """Model bitti derken tam ekran açık değilse oynatıcının "f" kısayolu (oturumda bir kez).
 
@@ -108,6 +127,8 @@ class VerifyMixin(ObservationMixin):
         typing = any(e.focused and e.kind in ("Edit", "ComboBox") for e in self._elements.values())
         if self._fullscreen_tried or typing or await self._fullscreen_state() is not False:
             return None
+        if await self._playing_state() is False:
+            return None  # önce video başlamalı; "f" oynatıcı açılmadan boşa gider
         self._fullscreen_tried = True
         return Action(type="key", keys="f", reason="Videoyu tam ekran yapıyorum")
 
@@ -117,6 +138,14 @@ class VerifyMixin(ObservationMixin):
         Doğrulama çalışamazsa (sağlayıcı hatası, süre, Esc) oturum nedeni "error" olmaz: iş
         zaten yapılmış olabilir, yalnız doğrulanamamıştır.
         """
+        if await self._playing_state() is False:
+            evidence = "video oynamıyor; oynat ya da izle düğmesine basılmalı"
+            self._audit.emit(
+                "computer_verify", turn_id=turn_id, verified=False, evidence=evidence,
+                os_check="contradiction",
+            )
+            note = mask_screen_secrets(done_text)
+            return SessionResult("done", note, self._steps, False, evidence)
         verdict, elements, verify_title = await self._verify_with_model(
             goal, done_text, limit
         )

@@ -193,6 +193,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         # Doğrulama başarısızlığı sonrası düzeltme turu: oturum başına en çok bir.
         self._retry_used = False
         self._fullscreen_tried = False
+        self._playing_read: tuple[int, bool | None] | None = None  # (adım, video oynuyor mu)
         # Uygulanan adımlardan biri hassassa düzeltme turu açılmaz (yan etki tekrarlanmasın).
         self._sensitive_applied = False
 
@@ -276,6 +277,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._retry_used = False
         self._sensitive_applied = False
         self._fullscreen_tried = False
+        self._playing_read = None
         prev_snapshot: ObservationSnapshot | None = None
         last_applied_action: Action | None = None
         while True:

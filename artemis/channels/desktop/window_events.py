@@ -153,6 +153,13 @@ def _ready_model(message: str) -> str | None:
     return None
 
 
+def _restore_after_computer(window: DesktopWindow) -> None:
+    if getattr(window, "_minimized_for_computer", False):
+        window._minimized_for_computer = False
+        window.showNormal()
+        window.raise_()
+
+
 def handle_state(window: DesktopWindow, event: State) -> None:
     if event.request_id is not None and event.request_id != window._active_request:
         return
@@ -204,10 +211,12 @@ def handle_state(window: DesktopWindow, event: State) -> None:
             ack = getattr(window.bridge, "ack_computer_session", None)
             if callable(ack):
                 ack()
-        elif event.message == "end" and getattr(window, "_minimized_for_computer", False):
-            window._minimized_for_computer = False
-            window.showNormal()
-            window.raise_()
+        elif event.message == "end" and not getattr(window, "_steering", False):
+            _restore_after_computer(window)
+    elif event.state == "steering":
+        window._show_steering(event.message == "on")
+        if not window._steering:
+            _restore_after_computer(window)
     elif event.state.startswith("selection_"):
         window._show_selection(event.state.removeprefix("selection_"), event.message)
     elif event.state.startswith("dictation_"):

@@ -162,6 +162,7 @@ class PetWidget(QWidget):
         on_approval: Callable[[], None],
         on_quit: Callable[[], None],
         on_submit: Callable[[str], bool],
+        on_steer: Callable[[], None],
         settings: QSettings | None = None,
         reduced_motion: bool | None = None,
         pets_dir: Path | None = None,
@@ -179,6 +180,7 @@ class PetWidget(QWidget):
         self._on_quick = on_quick
         self._on_approval = on_approval
         self._on_quit = on_quit
+        self._on_steer = on_steer
         self._settings = settings if settings is not None else QSettings(
             # Ini biçimi: testler setPath ile tmp'ye yönlendirebilir; kayıt defteri kirlenmez.
             QSettings.Format.IniFormat, QSettings.Scope.UserScope, "Artemis", "pet"
@@ -204,6 +206,7 @@ class PetWidget(QWidget):
         # Dış durum (DesktopWindow besler)
         self._voice = "off"
         self._busy = False
+        self._steering = False  # bilgisayar kipi: komutlar ekrana gider
         self._approval = False
         self._level_raw = 0.0
         # job_id -> (proje, "running" | "waiting"); biten iş balonda bir kez gösterilip düşer.
@@ -331,6 +334,15 @@ class PetWidget(QWidget):
         self._busy = busy
         self._refresh_access()
 
+    def set_steering(self, on: bool) -> None:
+        if on != self._steering:
+            self._steering = on
+            self.say(
+                t("Bilgisayar kipi açık. Ne yapayım?") if on else t("Bilgisayar kipi kapandı.")
+            )
+        self._refresh_access()
+        self.update()
+
     def set_approval(self, pending: bool) -> None:
         self._approval = pending
         self._refresh_access()
@@ -406,6 +418,8 @@ class PetWidget(QWidget):
 
     def _refresh_access(self) -> None:
         text = t(DESCRIPTIONS[self.state])
+        if self._steering:
+            text += " · " + t("Bilgisayar kipi")
         if self._jobs:
             text += t("; {count} kod işi çalışıyor").format(count=len(self._jobs))
         self.setAccessibleDescription(text)
@@ -541,7 +555,12 @@ class PetWidget(QWidget):
     def build_menu(self) -> QMenu:
         menu = QMenu(self)
         menu.addAction(t("Paneli aç")).triggered.connect(self._on_show_panel)
+        steer = menu.addAction(t("Bilgisayar kipi"))
+        steer.setCheckable(True)
+        steer.setChecked(self._steering)
+        steer.triggered.connect(lambda _checked: self._on_steer())
         menu.addAction(t("Hızlı komut")).triggered.connect(self._on_quick)
+        menu.addAction(t("Pete yaz")).triggered.connect(self._open_quick)
         voice_on = self._voice != "off"
         menu.addAction(t("Sesi kapat") if voice_on else t("Sesi aç")).triggered.connect(
             self._on_toggle_voice
@@ -624,7 +643,7 @@ class PetWidget(QWidget):
         self.mousePressEvent(event)
 
     def _clicked(self) -> None:
-        """Tık sayacı (ADR 0048): 1 hızlı kutu, 2 ses, 3 menü; onayda tık hemen onaya gider."""
+        """Tık sayacı (ADR 0048): 1 bilgisayar kipi, 2 ses, 3 menü; onayda tık onaya gider."""
         if self._approval:
             self._clicks = 0
             self._dismissed_quick = False
@@ -645,12 +664,15 @@ class PetWidget(QWidget):
             if self._quick.isVisible():
                 self._quick.hide()
             elif not dismissed:
-                self._quick.open()
-                self._place_quick()
+                self._on_steer()
         elif count == 2:
             self._on_toggle_voice()
         elif count >= 3:
             self._open_menu(QCursor.pos())
+
+    def _open_quick(self) -> None:
+        self._quick.open()
+        self._place_quick()
 
     def _open_menu(self, pos: QPoint) -> None:
         menu = self.build_menu()
@@ -869,6 +891,10 @@ class PetWidget(QWidget):
         self._paint_body(painter, body.left() + BODY / 2)
         if self._bubble_text and self._bubble_alpha > 0.01:
             self._paint_bubble(painter, body)
+        if self._steering:  # kip açıkken mikrofon çağrılmadan dinler: her zaman görünür olmalı
+            painter.setPen(QPen(self._col("surface"), 2))
+            painter.setBrush(self._col("warning"))
+            painter.drawEllipse(QPointF(body.right() - 14, body.top() + 14), 7, 7)
         painter.end()
 
     def _offsets(self, state: str) -> tuple[float, float, float, float]:

@@ -16,7 +16,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from artemis.brain import prompts_en
-from artemis.brain.models import Message, ToolCall
+from artemis.brain.models import Completion, Message, ToolCall
 from artemis.brain.tiering import _ACTIONS  # çok adımlı istek eylem fiilleri (tek kaynak)
 from artemis.config.settings import EndpointConfig, ModelConfig, Settings
 from artemis.tools.base import BaseTool, Risk, ToolDefinition, ToolResult, normalize_risk
@@ -1094,7 +1094,8 @@ _NAMES_SCREEN_TOOL = (
     r"(?:computer[\s_-]?use(?: ile| kullan(?:arak|ıp))|bilgisayar\w* kullan(?:arak|ıp))"
 )
 _EXPLICIT_REQUEST = re.compile(
-    rf"(?<!\w)(?:{_VERB}(?:sana|sene|[ıi]ver(?:sene)?|[ıi]n|[ıiae]?r m[ıi]s[ıi]n(?:[ıi]z)?)?|"
+    rf"(?<!\w)(?:(?:{_VERB}|al)"
+    r"(?:sana|sene|[ıi]ver(?:sene)?|[ıi]n|[ıiae]?r m[ıi]s[ıi]n(?:[ıi]z)?)?|"
     rf"{_NAMES_SCREEN_TOOL})(?!\w)",
     re.IGNORECASE,
 )
@@ -1156,6 +1157,42 @@ def forced_screen_call(
     light.screen_forced = True
     goal = (light.retried_text or user_text).strip()[:500]
     return [ToolCall(id=_new_call_id(), name="computer_use", arguments={"goal": goal})]
+
+
+# Yalnız işaret eden istek ("onu başlat") önceki konuşmayı gerektirir; modelin hedefi kalır.
+_POINTS_BACK = re.compile(
+    r"(?<!\w)(?:onu|bunu|şunu|onları|bunları|şunları|aynısını|it|that|them)(?!\w)", re.IGNORECASE
+)
+
+
+def keep_own_words(
+    light: LightState | None, user_text: str, turn: _TurnSoFar, completion: Completion
+) -> Completion:
+    """Modelin ilk `computer_use` hedefini kullanıcının kendi cümlesiyle değiştirir.
+
+    `artemis-4b` "animeyi başlatır mısın?" isteğini "Anime oynatıcısını aç ve etkin pencereyi…"
+    diye yazdı ve başka sekmedeki dizi açıldı (2026-12-24). Sonraki çağrılar modelindir."""
+    if (
+        light is None
+        or not any(c.name == "computer_use" for c in completion.tool_calls)
+        or any(
+            c.name == "computer_use"
+            for s in turn.record_steps
+            for c in getattr(s, "tool_calls", ())
+        )
+        or not wants_screen_action(light, user_text)
+        or (not light.retried_text and names_only_screen_tool(user_text))
+        or not _EXPLICIT_REQUEST.search(f"{light.retried_text} {user_text}")
+        or _NOT_A_REQUEST.search(f"{light.retried_text} {user_text}")
+        or _POINTS_BACK.search(light.retried_text or user_text)
+    ):
+        return completion
+    goal = (light.retried_text or user_text).strip()[:500]
+    calls = [
+        c.model_copy(update={"arguments": {"goal": goal}}) if c.name == "computer_use" else c
+        for c in completion.tool_calls
+    ]
+    return completion.model_copy(update={"tool_calls": calls})
 
 
 def screen_unverified_note() -> str:

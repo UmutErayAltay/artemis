@@ -23,9 +23,10 @@ from artemis.brain.light_mode import (
     _wants_destructive,
     names_only_screen_tool,
 )
+from artemis.brain.local_model_installer import is_local_ollama_url
 from artemis.brain.models import Completion, Message, ToolCall
 from artemis.brain.ollama_options import OLLAMA_CALL_OPTIONS
-from artemis.brain.providers import Provider, ProviderError
+from artemis.brain.providers import OllamaProvider, Provider, ProviderError
 from artemis.tools.base import ToolContext
 from artemis.tools.open_targets import about_a_page
 
@@ -113,6 +114,7 @@ def screen_question_due(turn: _Turn, request: str, answer: str) -> bool:
     light = turn.light
     calls = [c for s in turn.record_steps for c in getattr(s, "tool_calls", ())]
     results = [s.result for s in turn.record_steps if hasattr(s, "result")]
+    failed = bool(results) and not (results[-1].success or results[-1].status == "sent")
     return not (
         light is None
         or light.screen_forced
@@ -127,18 +129,38 @@ def screen_question_due(turn: _Turn, request: str, answer: str) -> bool:
         or any(c.name not in _PREPARES_SCREEN for c in calls)
         # "One Piece" uygulama sanılıp açılamadıysa ya da pencere numarası uydurulduysa iş sayfada
         # sürer; uygulama işinde ("photoshop'u aç") başarısızlık kullanıcıya söylenir.
-        or (
-            results
-            and not (results[-1].success or results[-1].status == "sent")
-            and not about_a_page(request)
-        )
+        or (failed and not about_a_page(request))
         or (not light.retried_text and names_only_screen_tool(request))
-        or _CONSENT.search(answer)
-        or _ASKS_FIRST.search(_folded(answer))
+        # "Uygulama yok, tarayıcıda açayım mı?": kullanıcı işi zaten istedi, izin yeniden sorulmaz.
+        or (not failed and (_CONSENT.search(answer) or _ASKS_FIRST.search(_folded(answer))))
         # "Tekrar deneme" önceki isteği hedef yapar; vazgeçme sözü bu turun metnindedir.
         or any(_DECLINED.search(_DICTATED.sub(r"\1", _folded(t))) for t in (request, turn.text))
         or _only_opened(request, calls)
     )
+
+
+def _question_provider(
+    provider: Provider, turn: _Turn, completion: Completion, context: ToolContext
+) -> tuple[Provider, dict[str, Any]] | None:
+    """Soruyu yanıtlayacak yerel model; bulut modelinde None (ek ücretli çağrı olurdu).
+
+    Yerel Ollama `openai_compatible` uç noktası olarak da eklenebiliyor. O yol `think` ve
+    `num_predict` taşımaz, yanıt boş döner (2026-12-24); soru doğrudan `/api/chat`'e gider."""
+    settings = context.settings
+    route: dict[str, Any] = {"model": turn.route["model"]} if turn.route else {}
+    if completion.local_model:
+        return provider, route
+    model = settings.models.get(route.get("model") or settings.primary_model or "")
+    endpoint = settings.endpoints.get(model.endpoint or "") if model is not None else None
+    if (
+        model is None
+        or endpoint is None
+        or completion.model != model.model  # yanıt yedek modelden geldi
+        or not is_local_ollama_url(endpoint.base_url)
+    ):
+        return None
+    origin = endpoint.base_url.split("/v1")[0].rstrip("/")
+    return OllamaProvider(settings.model_copy(update={"ollama_base_url": origin}), model), {}
 
 
 async def asked_screen_call(
@@ -146,9 +168,10 @@ async def asked_screen_call(
 ) -> list[ToolCall]:
     """Model işi yapmadan bitiriyorsa sorar; yanıt "evet" ise tek `computer_use` çağrısı döner."""
     light = turn.light
-    # Yalnız yerel model: ölçüm onunla yapıldı, bulutta ek ücretli çağrı olurdu.
-    enabled = completion.local_model and context.settings.computer_use.enabled
-    if light is None or not enabled:
+    if light is None or not context.settings.computer_use.enabled:
+        return []
+    asked = _question_provider(provider, turn, completion, context)
+    if asked is None:
         return []
     request = (light.retried_text or turn.text).strip()[:500]
     if not request or not screen_question_due(turn, request, completion.content):
@@ -160,9 +183,9 @@ async def asked_screen_call(
     light.screen_asked = True
     # Düşünme kapatılmazsa dört token görünmeyen düşünceye gider ve yanıt boş döner.
     options = OLLAMA_CALL_OPTIONS.set({"num_predict": 4, "think": False})
-    route: dict[str, Any] = {"model": turn.route["model"]} if turn.route else {}
+    local, route = asked
     try:
-        reply = await provider.complete(
+        reply = await local.complete(
             messages, [], timeout=min(turn.remaining(), QUESTION_TIMEOUT), **route
         )
     except ProviderError:

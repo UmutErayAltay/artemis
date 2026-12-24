@@ -34,6 +34,7 @@ from artemis.channels.desktop.bridge import Activity, Finished, State, VoiceComm
 from artemis.channels.desktop.chat_widgets import StepBlock
 from artemis.channels.desktop.demo import DemoReadTool, DemoWriteTool
 from artemis.channels.desktop.themes import THEMES
+from artemis.channels.desktop.window_events import handle_state
 from artemis.channels.runtime import Runtime
 from artemis.tools.plugins.routines import RoutineNameArguments
 
@@ -1938,3 +1939,33 @@ def test_tainted_proactive_suggest_write_and_submit_triggers_taint_approval(
     finally:
         _close_cleanly(app, window)
 
+
+
+def test_pet_click_opens_computer_mode_and_the_microphone(
+    app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = _window(app, tmp_path)
+    try:
+        asked: list[bool] = []
+        voice: list[str] = []
+        real = window.bridge.set_steering
+        monkeypatch.setattr(window.bridge, "set_steering", lambda on: asked.append(on) or True)
+        monkeypatch.setattr(window, "voice_button_click", lambda: voice.append("tık"))
+        window.pet._on_steer()
+        assert asked == [True] and voice == ["tık"]
+
+        handle_state(window, State("steering", "on"))
+        assert window._steering and "Bilgisayar kipi" in window.voice_state.text()
+        # Kip boyunca pencere her adımdan sonra öne gelip ekranı örtmez; kapanınca döner.
+        handle_state(window, State("computer_session", "start"))
+        handle_state(window, State("computer_session", "end"))
+        assert window.isMinimized()
+        window._show_voice_state("listening")
+        window.pet._on_steer()
+        assert asked == [True, False] and voice == ["tık"]
+        handle_state(window, State("steering", "off"))
+        assert not window._steering and not window.isMinimized()
+        # Bilgisayar kullanımı kapalıyken kip açılmaz.
+        assert real(True) is window.bridge._runtime.context.settings.computer_use.enabled  # type: ignore[union-attr]
+    finally:
+        _close_cleanly(app, window)

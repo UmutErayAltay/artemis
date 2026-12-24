@@ -12,6 +12,7 @@ from time import monotonic
 
 from artemis.brain.agent_loop import RunResult
 from artemis.channels.runner import CommandRunner
+from artemis.channels.steering import is_command
 from artemis.channels.voice.audio_routing import (
     MAX_DIRECT_AUDIO_BYTES as MAX_DIRECT_AUDIO_BYTES,
 )
@@ -224,6 +225,12 @@ class VoiceController(LiveStepsMixin):
         self._profile_getter = profile_getter
         self._capture_screen = capture_screen
 
+    @property
+    def _steered(self) -> bool:
+        """Bilgisayar kipi açık mı: komutlar uyandırma sözcüğü istemez."""
+        steering = getattr(getattr(self, "runner", None), "steering", None)
+        return steering is not None and steering.active is True
+
     async def run(self) -> None:
         """Mikrofon yalnız bu açıkça çağrılan döngü süresince tüketilir."""
         self._decoder = asyncio.create_task(self._decode_segments())
@@ -335,6 +342,7 @@ class VoiceController(LiveStepsMixin):
         if (
             self._wake_spotter is None
             or self.continuous
+            or self._steered
             or self._awaiting_followup
             or self.clock() <= self._followup_until
             or (self.config.barge_in_without_wake and self._output_active)
@@ -558,6 +566,7 @@ class VoiceController(LiveStepsMixin):
             not is_ptt
             and self.config.require_wake_during_output
             and self._output_requires_wake
+            and not self._steered
             and self._spoken_text
             and segment.speech_start <= self._spoken_until
             and find_wake_word(transcript, self.config.wake_word) is None
@@ -587,6 +596,12 @@ class VoiceController(LiveStepsMixin):
             return
         self.on_transcript(transcript)
         self.on_timing("stt_final", self.clock())
+        # Bilgisayar kipinde çağrılmadan gelen söz yalnız emir biçimindeyse komuttur.
+        overheard = (
+            self._steered and not (is_ptt or self.continuous)
+            and self.clock() > self._followup_until
+            and find_wake_word(transcript, self.config.wake_word) is None
+        )
         toggle = None if is_ptt else self._continuous_toggle(transcript)
         if is_ptt:
             command: str | None = self._ptt_command(transcript)
@@ -615,6 +630,10 @@ class VoiceController(LiveStepsMixin):
             # Karar yerel metinle bir kez verildi (_wake_command takip durumunu değiştirir);
             # burada yalnız komut metni bulut sürümüyle değişir.
             command = await self._cloud_command(uid, segment, command)
+        if overheard and command and not is_command(command):
+            self.on_transcript(t("Komut gibi değil, yok sayıldı."))
+            self._event(uid, "terminal", outcome="rejected", reason="no_wake")
+            return
         # Geçersizleşen yakalama, ekrandaki yeni onayı/çıktıyı kesmemeli: epoch önce (K12 S1).
         if self._closed or self._stop.is_set() or epoch != self._capture_epoch:
             self._event(uid, "terminal", outcome="cancelled", reason="capture_invalidated")
@@ -813,7 +832,7 @@ class VoiceController(LiveStepsMixin):
         self._clear_followup()
         # Kesintisiz kipte wake word'süz nihai söz komuttur (çıktı sırasında
         # _handle_utterance zaten wake word ister; yankı da öncesinde elenir).
-        return transcript if self.continuous else None
+        return transcript if self.continuous or self._steered else None
 
     @staticmethod
     def _is_private_result(result: RunResult) -> bool:

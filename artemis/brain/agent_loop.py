@@ -40,6 +40,7 @@ from artemis.brain.light_mode import (
     forced_screen_call,
     inherit_groups,
     intercept,
+    keep_own_words,
     light_head,
     narrowed_definitions,
     needs_completion_check,
@@ -1164,11 +1165,10 @@ class AgentLoop:
     ) -> Completion:
         """Hafif kip: içerik onarılabilir araç çağrısıysa ToolCall listesine çevirir (ADR 0092).
 
-        Çağrı yine `_call_tool` ve SafetyGate'ten geçer. Tur başına en çok `MAX_REPAIRS`; akıtılan
-        metin onarılmaz. Çağrı yoksa ekran işi bir kez başlatılır (kalıp ya da soru)."""
+        SafetyGate'ten yine geçer; akıtılan metin onarılmaz. Çağrı yoksa ekran işi başlatılır."""
         light, offered, ctx = turn.light, {d.name for d in definitions}, self.context
         if light is None or completion.tool_calls:
-            return completion
+            return keep_own_words(light, turn.text, turn, completion)
         can_repair = not streamed and light.repairs < MAX_REPAIRS
         fixed = can_repair and repair_tool_calls(completion.content, self.gate.registry, offered)
         light.repairs += bool(fixed)

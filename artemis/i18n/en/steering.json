@@ -1,0 +1,15 @@
+{
+  "Bilgisayar bende. Ne yapayım?": "I have the computer. What should I do?",
+  "Bilgisayarı bıraktım.": "I let go of the computer.",
+  "Durdum.": "Stopped.",
+  "Önceki adım hâlâ duruyor; birazdan yeniden söyle.": "The previous step is still stopping; say it again in a moment.",
+  "Süre doldu; adım yarıda kaldı.": "Time ran out; the step was not finished.",
+  "Tamam.": "Done.",
+  "Yaptım ama ekranda doğrulayamadım.": "I did it, but could not confirm it on screen.",
+  "Komut gibi değil, yok sayıldı.": "Not a command; ignored.",
+  "Bilgisayar kipi": "Computer mode",
+  "Bilgisayar kipi açık. Ne yapayım?": "Computer mode is on. What should I do?",
+  "Bilgisayar kipi kapandı.": "Computer mode is off.",
+  "Açılamadı: bilgisayar kullanımı kapalı.": "Could not start: computer use is off.",
+  "Pete yaz": "Type to the pet"
+}

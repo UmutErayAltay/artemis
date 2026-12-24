@@ -129,6 +129,23 @@ def show_continuous(window: DesktopWindow, on: bool) -> None:
     window._show_voice_state(window._voice_state)
 
 
+def show_steering(window: DesktopWindow, on: bool) -> None:
+    """Bilgisayar kipi: pet rozeti ve ses durumu; pencere kip boyunca ekranı örtmez."""
+    window._steering = on
+    window.pet.set_steering(on)
+    window._show_voice_state(window._voice_state)
+
+
+def toggle_steering(window: DesktopWindow) -> None:
+    """Pet tıkı ve menüsü: kipi değiştirir; açarken ses kapalıysa mikrofonu da açar."""
+    on = not window._steering
+    if not window.bridge.set_steering(on):
+        window.pet.say(t("Açılamadı: bilgisayar kullanımı kapalı."))
+        return
+    if on and window._voice_state in {"off", "error"}:
+        window.voice_button_click()
+
+
 def set_status(window: DesktopWindow, text: str, tone: str) -> None:
     # Durum düz metindir; ton yalnız yanındaki noktanın rengini belirler.
     window._status_full = text
@@ -146,6 +163,8 @@ def show_voice_state(window: DesktopWindow, state: str) -> None:
     text = t(_VOICE_LABELS.get(state, _VOICE_LABELS["off"]))
     if window._continuous:
         text += " · " + t("Kesintisiz")
+    if window._steering:
+        text += " · " + t("Bilgisayar kipi")
     window.voice_state.setText(text)
     window.overlay.voice_state.setText(text)
     on = state in {"preparing", "listening", "awaiting_command", "thinking", "speaking"}

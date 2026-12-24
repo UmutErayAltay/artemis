@@ -3,7 +3,7 @@
 - Tarih: 2026-10-27
 - Durum: Kabul edildi (kullanıcı: küre varsayılan kalsın; Codex uyumlu pet'ler, ayarlarda
   seçme/yükleme, model seçilen bir sohbetle pet üretme; ücretsiz metin modeli ve ücretli resim
-  modeli ikisi de; 1 tık hızlı kutu, 2 tık ses, 3 tık menü)
+  modeli ikisi de; 1 tık hızlı kutu (ADR 0101: artık bilgisayar kipi, kutu menüde), 2 tık ses, 3 tık menü)
 - ADR 0023'ü (pet yalnız QPainter, tık = ses) genişletir.
 
 **Bağlam:** ChatGPT/Codex masaüstü pet'leri açık bir biçim kullanıyor: klasörde `pet.json`

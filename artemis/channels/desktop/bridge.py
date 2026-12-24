@@ -77,6 +77,7 @@ from artemis.channels.runtime import (
     Runtime,
     create_runtime,
 )
+from artemis.channels.steering import Steering
 from artemis.channels.telegram.api import TelegramClient, build_telegram_client
 from artemis.channels.voice.adapters import SoundDeviceMicrophone as SoundDeviceMicrophone
 from artemis.channels.voice.contracts import VoiceConfigError
@@ -715,6 +716,10 @@ class DesktopBridge:
                 on_session_start=self._on_computer_session_start,
                 on_session_end=self._on_computer_session_end,
             )
+            self._runtime.runner.steering = Steering(
+                self._runtime.agent,
+                lambda on: self._events.put(State("steering", "on" if on else "off")),
+            )
         except Exception as error:  # noqa: BLE001 - İşçi sınırında traceback/sır sızdırmadan arızayı GUI'ye taşır.
             self._events.put(
                 Failed(
@@ -1174,6 +1179,22 @@ class DesktopBridge:
             return False
         try:
             loop.call_soon_threadsafe(self._set_continuous_on_worker, enabled)
+        except RuntimeError:
+            return False
+        return True
+
+    def set_steering(self, on: bool) -> bool:
+        """Bilgisayar kipini açar/kapatır (GUI thread'i); kapatmak süren ekran adımını da keser."""
+        runtime, loop = self._runtime, self._loop
+        if runtime is None or loop is None or not self._ready.is_set() or self._shutdown:
+            return False
+        if on and not runtime.context.settings.computer_use.enabled:
+            return False
+        host = runtime.context.services.get("computer_host")
+        if not on and isinstance(host, ComputerHost) and host.active:
+            self.cancel_active()
+        try:
+            asyncio.run_coroutine_threadsafe(runtime.runner.set_steering(on), loop)
         except RuntimeError:
             return False
         return True

@@ -719,6 +719,13 @@ def focused_name(
     timeout: float, runner: Callable[..., Any] | None = None
 ) -> str | None:
     """Odaktaki denetimin UI Automation adını döndürür; okunamazsa veya boşsa None (ADR 0078)."""
+    return _powershell_line(_FOCUS_NAME_SCRIPT, timeout, runner)
+
+
+def _powershell_line(
+    script: str, timeout: float, runner: Callable[..., Any] | None
+) -> str | None:
+    """Sabit betiği gizli PowerShell'de çalıştırır; tek satır çıktı, hata/boşta None."""
     if sys.platform != "win32":
         return None
     import base64
@@ -726,7 +733,7 @@ def focused_name(
 
     from artemis.tools.platform import child_environment
 
-    encoded = base64.b64encode(_FOCUS_NAME_SCRIPT.encode("utf-16-le")).decode("ascii")
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     command = [
         "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
         "-EncodedCommand", encoded,
@@ -743,6 +750,35 @@ def focused_name(
         return None
     name = (completed.stdout or "").replace("\r", " ").replace("\n", " ").strip()[:200].strip()
     return name or None
+
+
+# Müzik çalarlar sayılmaz: Spotify çalarken "video oynuyor" denmesin.
+# ponytail: başka sekmedeki video da "oynuyor" sayılır; o durumda karar yine modeldedir.
+_PLAYING_SCRIPT = r"""$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
+  $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+$mgr = [type]('Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager' +
+  ', Windows.Media.Control, ContentType=WindowsRuntime')
+$task = $asTask.MakeGenericMethod($mgr).Invoke($null, @($mgr::RequestAsync()))
+if (-not $task.Wait(3000)) { exit 4 }
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
+do {
+  foreach ($s in $task.Result.GetSessions()) {
+    if ($s.SourceAppUserModelId -notmatch 'spotify|music|deezer|tidal|itunes|winamp|foobar' -and
+      "$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing') { 'playing'; exit 0 }
+  }
+  Start-Sleep -Milliseconds 300
+} while ($clock.ElapsedMilliseconds -lt 4000)
+'idle'
+"""
+
+
+def media_playing(runner: Callable[..., Any] | None = None) -> bool | None:
+    """Müzik dışı bir medya oturumu oynuyor mu; başlaması ~4 sn beklenir, okunamazsa None."""
+    out = _powershell_line(_PLAYING_SCRIPT, 10.0, runner)
+    return {"playing": True, "idle": False}.get(out or "")
 
 
 @dataclass(frozen=True)
