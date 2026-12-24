@@ -272,6 +272,61 @@ async def test_sidecar_cancel_mid_stream_kills_and_restarts_lazily(tmp_path: Pat
         await asyncio.wait_for(synth.close(), timeout=5.0)
 
 
+async def test_kept_warm_sidecar_is_ready_before_and_after_an_interrupted_answer(
+    tmp_path: Path,
+) -> None:
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    synth = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(script), str(log_dir)),
+    )
+
+    def pids() -> list[str]:
+        return (log_dir / "pids.log").read_text(encoding="utf-8").splitlines()
+
+    async def warmed() -> None:
+        task = synth._warm_task
+        assert task is not None
+        await asyncio.wait_for(asyncio.shield(task), timeout=10.0)
+
+    try:
+        synth.keep_warm()
+        await warmed()
+        assert len(pids()) == 1  # hiç istek gelmeden açıldı
+        await asyncio.wait_for(_collect_chunks(synth, "Merhaba"), timeout=10.0)
+        assert len(pids()) == 1
+
+        cancelled = asyncio.Event()
+        async for _ in synth.stream("SLOW", cancelled):
+            cancelled.set()
+        await warmed()
+        assert len(pids()) == 2  # söz kesildikten sonra kendiliğinden hazır
+    finally:
+        await asyncio.wait_for(synth.close(), timeout=5.0)
+    assert synth._warm_task is None and synth._proc is None
+
+
+async def test_failing_warm_up_is_tried_once_and_close_stops_it(tmp_path: Path) -> None:
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    broken = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"), sidecar_cmd=(sys.executable, "-c", "raise SystemExit(1)")
+    )
+    broken.keep_warm()
+    task = broken._warm_task
+    assert task is not None
+    await asyncio.wait_for(asyncio.shield(task), timeout=10.0)  # hata dışarı sızmaz
+    assert broken._warm_task is task  # kendini yeniden kurup döngüye girmez
+    await broken.close()
+
+    closing = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(script), str(log_dir)),
+    )
+    closing.keep_warm()
+    await asyncio.wait_for(closing.close(), timeout=5.0)
+    assert closing._warm_task is None and closing._proc is None
+
+
 async def test_sidecar_unexpected_exit_raises_without_hanging(tmp_path: Path) -> None:
     script, log_dir = _write_fake_sidecar(tmp_path)
     synth = EmaSynthesizer(

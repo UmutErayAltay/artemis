@@ -485,3 +485,24 @@ def test_app_version_bump_with_unchanged_ema_addon_version_stays_ok(
     synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=addon)
     assert synth._resolve_sidecar_cmd() == (str(addon / EXE),)
 
+
+
+def test_tree_digest_format_is_unchanged_and_links_are_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ema"
+    (root / "b" / "c").mkdir(parents=True)
+    for rel in ("z.txt", "b/a.dll", "b/c/ş.bin", "b.txt"):
+        (root / rel).write_bytes(rel.encode())
+    # Yayımlanmış eklentinin gömülü özeti bu biçimle hesaplandı; değişirse eklenti açılmaz.
+    lines = "".join(
+        f"{rel}\0{hashlib.sha256(rel.encode()).hexdigest()}\n"
+        for rel in sorted(("z.txt", "b/a.dll", "b/c/ş.bin", "b.txt"))
+    )
+    assert ema_pin.tree_digest(root) == hashlib.sha256(lines.encode()).hexdigest()
+
+    monkeypatch.setattr(ema_pin.os.path, "isjunction", lambda path: path.endswith("c"))
+    with pytest.raises(RuntimeError):
+        ema_pin.verify_ema_tree(root, "0" * 64)
+    with pytest.raises(OSError):
+        ema_pin.tree_digest(root)

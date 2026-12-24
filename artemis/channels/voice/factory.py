@@ -423,6 +423,7 @@ async def _build_synthesizer(
             cleanup.push_async_callback(_close_optional, local_tts)
             return local_tts, local_tts
         cleanup.push_async_callback(_close_optional, primary_tts)
+        primary_tts.keep_warm()
         if has_piper_fallback:
             with _voice_stage("tts_piper"):
                 local_tts = PiperSynthesizer(settings.voice)

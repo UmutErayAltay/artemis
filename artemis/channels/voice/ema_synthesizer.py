@@ -98,6 +98,8 @@ class EmaSynthesizer:
         self._sidecar_errors: dict[int, str] = {}
         self._sidecar_lock = asyncio.Lock()
         self._req_id = 0
+        self._keep_warm = False
+        self._warm_task: asyncio.Task[None] | None = None
 
     def _load(self) -> Any:
         if self._tts is None:
@@ -137,6 +139,27 @@ class EmaSynthesizer:
             raise RuntimeError(EMA_NOT_INSTALLED_MSG) from error
         with self._inference_lock:
             self._tts.say(t("Merhaba."))
+
+    def keep_warm(self) -> None:
+        """Sesli oturumda yan süreci önden yükler; söz kesilip kapanınca yeniden hazırlar.
+
+        İlk isteğe kalınca eklentinin özet denetimi (soğukta 89 sn) ve PyTorch açılışı (2,6 sn)
+        ilk yanıtı geciktiriyordu; hazırken ilk ses 0,2 sn'de geliyor (2026-12-24).
+        """
+        self._keep_warm = True
+        self._schedule_warm()
+
+    def _schedule_warm(self) -> None:
+        if self._keep_warm and (self._warm_task is None or self._warm_task.done()):
+            self._warm_task = asyncio.create_task(self._warm())
+
+    async def _warm(self) -> None:
+        try:
+            async for _ in self.stream(t("Merhaba."), asyncio.Event()):
+                pass
+        except (OSError, RuntimeError) as error:
+            # Aynı hatayı ilk gerçek istek kullanıcıya bildirir.
+            logger.warning("EMA önden hazırlanamadı (%s).", type(error).__name__)
 
     async def stream(self, text: str, cancelled: asyncio.Event) -> AsyncIterator[PCMChunk]:
         if not text.strip():
@@ -389,8 +412,16 @@ class EmaSynthesizer:
                 if not completed and self._proc is proc:
                     # İstek bitmeden çıkıldı (iptal veya erken durdurma): yan süreç yeniden kurulur.
                     await self._kill_sidecar()
+                if not completed:
+                    self._schedule_warm()
 
     async def close(self) -> None:
+        self._keep_warm = False
+        warm, self._warm_task = self._warm_task, None
+        if warm is not None and not warm.done():
+            warm.cancel()
+            with suppress(asyncio.CancelledError):
+                await warm
         proc = self._proc
         if proc is None:
             return

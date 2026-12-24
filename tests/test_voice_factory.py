@@ -158,6 +158,9 @@ async def test_ema_backend_uses_ema_synthesizer(monkeypatch):
         def prepare(self):
             self.prepared = True
 
+        def keep_warm(self):
+            self.warm = True
+
     monkeypatch.setattr(factory, "EmaSynthesizer", FakeEma)
     config = VoiceConfig(tts_backend="ema")
     controller = await factory.build_voice_controller(
@@ -165,12 +168,12 @@ async def test_ema_backend_uses_ema_synthesizer(monkeypatch):
     )
 
     assert controller.synthesizer is created[0]
-    assert created[0].prepared
+    assert created[0].prepared and created[0].warm
 
 
 async def test_ema_backend_uses_piper_fallback_when_model_is_set(monkeypatch, tmp_path):
     _patch_voice_deps(monkeypatch, object())
-    ema = SimpleNamespace(prepare=lambda: None)
+    ema = SimpleNamespace(prepare=lambda: None, keep_warm=lambda: None)
     piper = SimpleNamespace(prepare=lambda: None)
     monkeypatch.setattr(factory, "EmaSynthesizer", lambda _config: ema)
     monkeypatch.setattr(factory, "PiperSynthesizer", lambda _config: piper)
