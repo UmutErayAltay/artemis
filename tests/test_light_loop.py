@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1179,10 +1180,77 @@ async def test_screen_task_is_not_forced_without_an_explicit_request(tmp_path: P
     ("sakın sekmeyi açma", False), ("neden sekmeyi kapattın", False), ("sekmeyi açtın mı", False),
     ("az önce sekmeyi kapattım", False), ("sekmeyi kapatırsan ne olur", False),
     ("görüntülü ara dedim neden yapmadın", False), ("tıklama", False),
+    # Umut'un 2026-12-24 turları: araç adı söylendi, fiil yanlış yazıldı.
+    ("computer use kullanarak tarayıcıda açık olan en sağdan 4. sekmeye tıkal", True),
+    ("bilgisayarı kullanarak tarayıcıda açık olan en sağdan 4. sekmeye tıkla", True),
+    ("computer use ile ypa", False), ("computer use nedir", False),
+    ("computer use ile neler yapabilirsin", False), ("computer use ile sakın tıklama", False),
 ])
 def test_code_starts_screen_work_only_for_an_explicit_request(text: str, forced: bool) -> None:
     from artemis.brain.light_mode import LightState, forced_screen_call
 
     light = LightState(groups=("screen_computer",), names=None)
-    assert bool(forced_screen_call(light, text, {"computer_use"}, [])) is forced
-    assert not forced_screen_call(light, text, {"computer_use"}, [])
+    turn = SimpleNamespace(record_steps=[], denied=set())
+    assert bool(forced_screen_call(light, text, {"computer_use"}, turn)) is forced
+    assert not forced_screen_call(light, text, {"computer_use"}, turn)
+
+
+_TAB_REQUEST = "brave de açık olan en sağdan 4. sekmeyi aç"
+
+
+def _screen_calls(tmp_path: Path) -> list[str]:
+    return [e["arguments"]["goal"] for e in audit_events(tmp_path)
+            if e["event"] == "light_mode_repair" and e["tool"] == "computer_use"]
+
+
+def test_reading_the_screen_first_does_not_stop_the_forced_screen_call() -> None:
+    from artemis.brain.light_mode import LightState, forced_screen_call
+
+    def forced(*names: str, denied: bool = False) -> bool:
+        step = SimpleNamespace(tool_calls=[SimpleNamespace(name=n) for n in names])
+        light = LightState(groups=["screen_computer"], names=None)
+        turn = SimpleNamespace(record_steps=[step], denied={"x"} if denied else set())
+        return bool(forced_screen_call(light, _TAB_REQUEST, {"computer_use"}, turn))
+
+    assert forced("window_list", "window_control", "screen_read")
+    assert not forced("window_control", denied=True)
+    assert not forced("computer_use") and not forced("screen_read", "read_file")
+
+
+@pytest.mark.parametrize("follow_up", ["computer use ile ypa", "bilgisayarı kullanarak yap"])
+async def test_naming_only_the_tool_continues_the_previous_request(
+    tmp_path: Path, follow_up: str
+) -> None:
+    from artemis.brain.conversation import ContextWindow
+
+    past = [Message(role="user", content=_TAB_REQUEST),
+            Message(role="assistant", content="Önce pencere listesine bakmam gerekiyor.")]
+    window = ContextWindow(messages=past, turns=1, shortened_outputs=0, dropped_turns=0,
+                           estimated_tokens=1)
+    loop, _provider, _ = make(tmp_path, [Completion(content="YPA penceresini açtım.")] * 4)
+    await loop.run(follow_up, window)
+    assert _screen_calls(tmp_path) == [_TAB_REQUEST]
+
+
+async def test_naming_only_the_tool_without_history_starts_nothing(tmp_path: Path) -> None:
+    loop, _provider, _ = make(tmp_path, [Completion(content="Ne yapayım?")] * 4)
+    await loop.run("computer use ile yap")
+    assert _screen_calls(tmp_path) == []
+
+
+async def test_code_starts_screen_work_even_when_the_budget_dropped_the_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from artemis.brain import agent_loop
+    from artemis.brain.context_budget import BudgetFit
+
+    def drop_all(_messages: Any, definitions: Any, *_a: Any, **_k: Any) -> BudgetFit:
+        kept = [d for d in definitions if d.name == "current_time"]
+        return BudgetFit(tools=kept, trimmed=True, estimated_before=6000, estimated_after=4000,
+                         window=6144)
+
+    monkeypatch.setattr(agent_loop, "fit_tools_to_context", drop_all)
+    loop, provider, _ = make(tmp_path, [Completion(content="Sekmeyi açtım.")] * 4)
+    await loop.run(_TAB_REQUEST)
+    assert "computer_use" not in {d.name for d in provider.requests[0][1]}
+    assert _screen_calls(tmp_path) == [_TAB_REQUEST]

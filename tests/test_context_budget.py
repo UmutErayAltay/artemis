@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from pydantic import BaseModel, ConfigDict
 
 from artemis.brain.agent_loop import AgentLoop
@@ -426,3 +427,26 @@ def test_old_tool_outputs_are_dropped_whole_until_the_request_fits() -> None:
     before = [m.content for m in messages]
     assert drop_old_tool_outputs(messages, [], model, max_output_tokens=1024) == 0
     assert [m.content for m in messages] == before
+
+
+@pytest.mark.parametrize("history", [2100, 2400])
+def test_screen_request_keeps_computer_use_when_tools_are_trimmed(history: int) -> None:
+    # 2026-12-24: `screen_computer` öncelikte sonda olduğu için ilk giden `computer_use` oluyordu.
+    from artemis.brain.light_mode import LightState, names_for_groups, route_groups
+
+    def kept(text: str) -> set[str]:
+        groups = route_groups(text)
+        names = names_for_groups(groups, text)
+        light = LightState(groups=groups, names=names)
+        definitions = [d for d in discover_tools().definitions() if names and d.name in names]
+        messages = [Message(role="system", content="x" * 3600),
+                    Message(role="user", content="y" * 4 * history)]
+        fit = fit_tools_to_context(
+            messages, definitions, _local_6k(), max_output_tokens=1024, user_text=text,
+            history_texts=[], light=light,
+        )
+        assert fit.trimmed
+        return {tool.name for tool in fit.tools}
+
+    assert "computer_use" in kept("brave de açık olan en sağdan 4. sekmeyi aç")
+    assert "computer_use" not in kept("ekranda ne yazıyor, uygulamaları listele, brave aç")

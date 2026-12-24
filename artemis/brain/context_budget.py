@@ -16,6 +16,7 @@ from artemis.brain.light_mode import (
     TOOL_GROUPS,
     LightState,
     route_groups,
+    wants_screen_action,
 )
 from artemis.brain.models import Message
 from artemis.config.settings import ModelConfig
@@ -274,6 +275,13 @@ def fit_tools_to_context(
             return
         if allow_partial:
             for tool in additions:
+                _try_add_tool(tool)
+
+    # `screen_computer` öncelikte sonda; pencere içi iş istendiğinde ilk kırpılan `computer_use`
+    # oluyor ve iş hiç yapılamıyordu (2026-12-24). Tek başına sığıyorsa önce o alınır.
+    if light is not None and wants_screen_action(light, user_text):
+        for tool in definitions:
+            if tool.name == "computer_use":
                 _try_add_tool(tool)
 
     # Niyet eşleşen gruplar bütün olarak sığmazsa, ilgisiz gruplara geçmeden önce kendi

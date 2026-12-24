@@ -9,7 +9,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -1041,7 +1041,7 @@ def _request_clauses(text: str) -> int:
     return sum(1 for part in _CLAUSE_SPLIT.split(text) if part and _CLAUSE_VERB.search(part))
 
 
-def _wants_screen_action(light: LightState, user_text: str) -> bool:
+def wants_screen_action(light: LightState, user_text: str) -> bool:
     asked = f"{light.retried_text} {user_text}"
     return any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(asked))
 
@@ -1054,8 +1054,12 @@ _ADMITS_UNDONE = re.compile(
 
 
 def inherit_groups(light: LightState, text: str, previous: str, *, retry: bool) -> None:
-    """Hiçbir gruba uymayan takip mesajı önceki isteğin gruplarını devralır."""
-    inherited = route_groups(previous)
+    """Kendi işini anlatmayan takip mesajı önceki isteğin gruplarını devralır."""
+    tool_only = names_only_screen_tool(text)
+    if light.groups and not tool_only:
+        return
+    retry = retry or tool_only
+    inherited = list(dict.fromkeys([*route_groups(previous), *light.groups]))
     if inherited:
         light.groups = inherited
         light.retried_text = previous if retry else ""
@@ -1065,34 +1069,66 @@ def inherit_groups(light: LightState, text: str, previous: str, *, retry: bool) 
 # Kodun kendiliğinden başlatması için emir ya da rica şart: "açma", "neden kapattın", "açtın mı"
 # niyet kalıbına uyar ama iş istemez.
 _VERB = r"(?:aç|gir|geç|git|getir|dön|kapat|tıkla|ara|click|open|close)"
+# Kullanıcı aracı kendisi söylüyorsa fiil yanlış yazılmış olabilir ("... sekmeye tıkal").
+_NAMES_SCREEN_TOOL = (
+    r"(?:computer[\s_-]?use(?: ile| kullan(?:arak|ıp))|bilgisayar\w* kullan(?:arak|ıp))"
+)
 _EXPLICIT_REQUEST = re.compile(
-    rf"(?<!\w){_VERB}(?:sana|sene|[ıi]ver(?:sene)?|[ıi]n|[ıiae]?r m[ıi]s[ıi]n(?:[ıi]z)?)?(?!\w)",
+    rf"(?<!\w)(?:{_VERB}(?:sana|sene|[ıi]ver(?:sene)?|[ıi]n|[ıiae]?r m[ıi]s[ıi]n(?:[ıi]z)?)?|"
+    rf"{_NAMES_SCREEN_TOOL})(?!\w)",
     re.IGNORECASE,
 )
+_ONLY_SCREEN_TOOL = re.compile(
+    rf"\s*(?:tamam |hayır |o zaman )?{_NAMES_SCREEN_TOOL}(?: \w+)?[\s.!]*", re.IGNORECASE
+)
+
+
+def names_only_screen_tool(text: str) -> bool:
+    """"computer use ile yap": yolu söyler ama işi söylemez, iş önceki istektedir."""
+    return any(_ONLY_SCREEN_TOOL.fullmatch(v) for v in _texts(text))
+
+
 _NOT_A_REQUEST = re.compile(
-    rf"(?<!\w)(?:{_VERB}m[ae]\w*|deneme|yapma|sakın|neden|niye|niçin|nasıl|nedir|ne ol\w*|"
+    rf"(?<!\w)(?:{_VERB}m[ae]\w*|deneme|yapma|sakın|neden|niye|niçin|nasıl|nedir|neler|ne ol\w*|"
     r"don't|do not|why|how|what|hatırlat\w*|html|python|javascript|css|event|fonksiyon\w*|"
     r"yazan (?:bir )?(?:buton|düğme)\w*)(?!\w)",
     re.IGNORECASE,
 )
 # Yalnız pencere hazırlayan araçlar; başka bir araç çalıştıysa iş ekran işi değildi.
-_PREPARES_SCREEN = frozenset({"open_application", "open_url", "window_list", "window_control"})
+# `screen_read` de hazırlıktır: model ekranı okuyup tıklamadan "tıkladım" diyordu (2026-12-24).
+_PREPARES_SCREEN = frozenset(
+    {"open_application", "open_url", "window_list", "window_control", "screen_read"}
+)
+
+
+class _TurnSoFar(Protocol):
+    @property
+    def record_steps(self) -> Sequence[object]: ...
+
+    @property
+    def denied(self) -> set[str]: ...
 
 
 def forced_screen_call(
-    light: LightState, user_text: str, offered: set[str], steps: Sequence[object]
+    light: LightState, user_text: str, offered: set[str], turn: _TurnSoFar
 ) -> list[ToolCall]:
     """Açıkça istenen pencere içi işi model başlatmadan turu bitiriyorsa `computer_use` çağrısı.
 
     `gercek_hayat` ölçümü (2026-12-23): `artemis-4b` 32 koşunun yalnız birinde aracı kendisi
-    çağırdı; uygulamayı açıp "yaptım" dedi. Çağrı yine SafetyGate'ten geçer, tur başına birdir."""
+    çağırdı; uygulamayı açıp "yaptım" dedi. Çağrı yine SafetyGate'ten geçer, tur başına birdir.
+    Kullanıcı bu turda bir çağrıyı reddettiyse kod kendiliğinden başlatmaz. `offered` bütçe
+    kırpmasından önceki listedir: uzun geçmişte modele sunulmayan aracı kod yine çağırabilir."""
     if (
         light.screen_forced
+        or turn.denied
         or "computer_use" not in offered
         or any(
-            c.name not in _PREPARES_SCREEN for s in steps for c in getattr(s, "tool_calls", ())
+            c.name not in _PREPARES_SCREEN
+            for s in turn.record_steps
+            for c in getattr(s, "tool_calls", ())
         )
-        or not _wants_screen_action(light, user_text)
+        or not wants_screen_action(light, user_text)
+        or (not light.retried_text and names_only_screen_tool(user_text))
         or not _EXPLICIT_REQUEST.search(f"{light.retried_text} {user_text}")
         or _NOT_A_REQUEST.search(f"{light.retried_text} {user_text}")
     ):
@@ -1119,7 +1155,7 @@ def screen_task_unverified(
         light is not None
         and "screen_computer" in light.groups
         and "computer_use" not in succeeded_tools
-        and _wants_screen_action(light, user_text)
+        and wants_screen_action(light, user_text)
         and not _is_clarification(answer)
         and "?" not in answer
         and not _ADMITS_UNDONE.search(answer)
@@ -1159,7 +1195,7 @@ def needs_completion_check(
         "screen_computer" in light.groups
         and "computer_use" not in succeeded_tools
         and not _is_clarification(answer)
-        and _wants_screen_action(light, user_text)
+        and wants_screen_action(light, user_text)
     ):
         light.check_kind = "screen"
         return True

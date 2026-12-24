@@ -858,8 +858,7 @@ class AgentLoop:
             light.ambiguous_target = False
             # "Onu oku" hiçbir gruba uymaz; yalnız saat aracı sunulunca küçük model işi yapamıyordu
             # (heldout2 h2_cok_tur_c). Grup çıkmazsa önceki isteğin grupları devralınır.
-            if not light.groups:
-                inherit_groups(light, text, history_texts[-1], retry=is_retry_request(text))
+            inherit_groups(light, text, history_texts[-1], retry=is_retry_request(text))
         messages, history_private, started_at = self._opening_messages(
             text,
             attachment,
@@ -1172,7 +1171,8 @@ class AgentLoop:
         can_repair = not streamed and light.repairs < MAX_REPAIRS
         fixed = can_repair and repair_tool_calls(completion.content, self.gate.registry, offered)
         light.repairs += bool(fixed)
-        repaired = fixed or forced_screen_call(light, turn.text, offered, turn.record_steps)
+        names = {d.name for d in narrowed_definitions(light, self.gate.registry.definitions())}
+        repaired = fixed or forced_screen_call(light, turn.text, names, turn)
         if not repaired:
             return completion
         for call in repaired:
