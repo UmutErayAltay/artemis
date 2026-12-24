@@ -174,7 +174,10 @@ def install_crash_diagnostics(
         except OSError:
             return None
         try:
-            faulthandler.enable(file=writer.handle, all_threads=True)
+            # Windows, COM'un kendi yakaladığı hatalarda da (0x80010108) bu kaydı tetikler. Çalışan
+            # öbür iş parçacıklarının yığınını kilitsiz okumak uygulamayı çökertiyordu (2026-12-24:
+            # dört dökümün dördü `_Py_DumpTraceback` içinde); yalnız hatayı veren yazılır.
+            faulthandler.enable(file=writer.handle, all_threads=False)
         except (OSError, RuntimeError, ValueError):
             writer.close()
             return None

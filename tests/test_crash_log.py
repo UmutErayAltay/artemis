@@ -108,6 +108,22 @@ def test_format_qt_message_levels_context_and_redaction(
     )
 
 
+def test_only_the_faulting_thread_is_dumped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Bütün iş parçacıklarını yazmak, zararsız COM hatasında uygulamayı çökertiyordu (2026-12-24).
+    asked: list[bool] = []
+    monkeypatch.setattr(
+        faulthandler, "enable", lambda file, all_threads: asked.append(all_threads)
+    )
+    uninstall_crash_diagnostics()
+    try:
+        install_crash_diagnostics(tmp_path)
+        assert asked == [False]
+    finally:
+        uninstall_crash_diagnostics()
+
+
 def test_install_crash_diagnostics_once_and_captures_qt_warning(tmp_path: Path) -> None:
     uninstall_crash_diagnostics()
     first_dir = tmp_path / "state1"
