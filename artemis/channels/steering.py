@@ -24,6 +24,7 @@ from artemis.brain.agent_loop import (
 from artemis.brain.conversation import ToolExchange, TurnRecord
 from artemis.brain.models import Message, ToolCall
 from artemis.brain.ollama_options import unload_local_models
+from artemis.brain.strict_rules import grants_risk
 from artemis.computer.planner import SessionMemory, StepRecord
 from artemis.computer.session_verify import VIDEO_IDLE
 from artemis.config.work_profile import effective_settings_for_profile
@@ -78,10 +79,13 @@ _NEGATED = re.compile(
     r"kaydet|degistir)m[ae](?:yin(?:iz)?|sana|sene)?(?=\W*$)"
 )
 # Güvenlik kuralları izni kullanıcının sözünden okur; hoparlördeki ses bu izni veremez.
+# `grants_risk` o kuralların kendisidir, bu liste onların bakmadığı ödeme/onay düğmelerini ekler.
 _RISKY = re.compile(
     r"(?<!\w)(?:gonder|paylas|yayinla|satin al|siparis|ode(?!v)|mesaj|yorum|sil(?!eg)|kaldir|"
-    r"bosalt|bicimlendir|onayla|kabul et|abone ol)"
+    r"bosalt|bicimlendir|onayla|kabul et|abone ol|hesap)"
 )
+# "Arama kutusuna One Piece yaz", "YouTube'da ara": yazı kişiye değil aramaya gider.
+_SEARCHES = re.compile(r"(?<!\w)(?:arama (?:kutu|cubu|yer)|google|youtube|internet|sitede|sayfada)")
 _QUESTION = re.compile(
     r"\?\s*$|(?<!\w)(?:nedir|neden|niye|nicin|nasil|kac|kim|ne zaman|hava|hatirlat\w*)(?!\w)"
 )
@@ -103,13 +107,13 @@ def is_command(text: str) -> bool:
     """Kısa ve emir biçiminde mi. Uyandırma sözcüğü olmadan yalnız bunlar kabul edilir:
     hoparlördeki dizinin sesi de mikrofona gelir."""
     folded = _fold(text)
-    if len(re.findall(r"\w+", folded)) > MAX_COMMAND_WORDS or _RISKY.search(folded):
+    if len(re.findall(r"\w+", folded)) > MAX_COMMAND_WORDS:
         return False
     bare = folded.strip(_EDGES)
-    return bool(
-        _OFF.fullmatch(bare) or _STOP.fullmatch(bare)
-        or _NEGATED.search(folded) or _commands(text)
-    )
+    if _OFF.fullmatch(bare) or _STOP.fullmatch(bare) or _NEGATED.search(folded):
+        return True
+    risky = _RISKY.search(folded) or (grants_risk(text) and not _SEARCHES.search(folded))
+    return _commands(text) and not risky
 
 
 def read_command(text: str, active: bool) -> tuple[Kind, str] | None:

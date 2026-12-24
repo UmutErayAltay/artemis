@@ -21,13 +21,15 @@ ACT = (
     "sonraki bölüm", "videoyu durdur", "geri gel, sonra ayarları açar mısın?",
     "arama kutusuna tıkla", "videoyu kapatabilir misin", "filmi izleyelim", "bölümü atlayalım",
     "One Piece sekmesini açabilir misin?", "şarkıyı çal", "sayfayı değiştir", "İzle'ye bas",
-    "biraz geri", "sesi kıs", "Arama kutusuna yaz: dondurma aç",
+    "biraz geri", "sesi kıs", "sekmeyi kapat",
+    "Arama kutusuna One Piece yaz", "YouTube'da ara", "Arama kutusuna yaz: dondurma aç",
 )
 NOISE = (
     "Bu kış çok soğuk", "Baş ağrısı çekiyorum", "Geç kaldık hadi gidelim dedi", "bir ara konuşuruz",
     "bu yaz tatile gidiyoruz", "sonraki hafta görüşürüz", "kapıyı aç dedi",
     # Riskli iş çağrılmadan duyulan sözle başlamaz; "Artemis" diyerek istenir.
     "yazdığımı sil", "Ayşe'ye mesaj gönder", "siparişi onayla", "hemen abone ol",
+    "annemi ara", "Ahmet'e geliyorum yaz", "sohbeti temizle", "hesaptan çık",
     "Nakama o mamoru tame ni tatakau", "ben de öyle düşünmüştüm aslında", "teşekkürler",
     "dün akşam arkadaşlarla oturduk uzun uzun konuştuk sonra eve gelip film açtık işte öyle",
 )
