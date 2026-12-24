@@ -64,6 +64,8 @@
   "Ekranda doğrulandı: {evidence}": "Verified on screen: {evidence}",
   "Model bitirdi ama ekranda doğrulanamadı: {evidence}": "Model finished, but could not verify on screen: {evidence}",
   "{text} ({steps} adım).{detail}": "{text} ({steps} step(s)).{detail}",
+  "Bu adda bir uygulama yok. Site, video ya da dizi adıysa işi computer_use ile tarayıcıda yap.": "There is no app with this name. If it is a site, video or show, do the work in the browser with computer_use.",
+  "Uygulama zaten açıktı; penceresi öne getirildi.": "The app was already open; its window was brought to the front.",
   "Uygulama izin listesinde yok.": "Application is not in the allowlist.",
   "'{name}' tam eşleşmedi; olası uygulamalar: {listed}. Tahminle {action}; kullanıcıya hangisini kastettiğini sor ve tam adla yeniden iste.": "'{name}' did not match exactly; possible applications: {listed}. Do not {action} by guessing; ask the user which one they meant and retry with the exact name.",
   "açma": "open",

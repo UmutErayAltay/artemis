@@ -27,6 +27,7 @@ from artemis.brain.models import Completion, Message, ToolCall
 from artemis.brain.ollama_options import OLLAMA_CALL_OPTIONS
 from artemis.brain.providers import Provider, ProviderError
 from artemis.tools.base import ToolContext
+from artemis.tools.open_targets import about_a_page
 
 QUESTION_TIMEOUT = 5.0  # model az önce yanıt verdi, yüklüdür; iptal en çok bu kadar gecikir
 QUESTION_PROMPT = """\
@@ -124,7 +125,13 @@ def screen_question_due(turn: _Turn, request: str, answer: str) -> bool:
         or (light.retried_text and turn.state.history_external)
         or "code_agent" in light.groups  # kod ve depo işinin kendi ajanı var
         or any(c.name not in _PREPARES_SCREEN for c in calls)
-        or (results and not (results[-1].success or results[-1].status == "sent"))
+        # "One Piece" uygulama sanılıp açılamadıysa ya da pencere numarası uydurulduysa iş sayfada
+        # sürer; uygulama işinde ("photoshop'u aç") başarısızlık kullanıcıya söylenir.
+        or (
+            results
+            and not (results[-1].success or results[-1].status == "sent")
+            and not about_a_page(request)
+        )
         or (not light.retried_text and names_only_screen_tool(request))
         or _CONSENT.search(answer)
         or _ASKS_FIRST.search(_folded(answer))
