@@ -441,10 +441,14 @@ class LightState:
     retried_text: str = ""
     # Ekran işini model hiç başlatmadıysa kod bir kez başlatır (`forced_screen_call`).
     screen_forced: bool = False
+    # Evet/hayır sorusu (`screen_question`) tur başına bir kez sorulur.
+    screen_asked: bool = False
+    # Tur dış içerikle başladı (ek dosya, görüntü): kod kendiliğinden ekran işi başlatmaz.
+    external_start: bool = False
 
 
 def start_light(
-    text: str, settings: Settings, model_alias: str | None
+    text: str, settings: Settings, model_alias: str | None, *, tainted: bool = False
 ) -> LightState | None:
     """Turun modeli için kip açıksa yönlendirmeyi yapar; kapalıysa None (bugünkü davranış)."""
     model = settings.models.get(model_alias or settings.primary_model)
@@ -455,6 +459,7 @@ def start_light(
         groups=groups,
         names=names_for_groups(groups, text),
         ambiguous_target=ambiguous_target(text),
+        external_start=tainted,
     )
 
 
@@ -1055,6 +1060,8 @@ def _request_clauses(text: str) -> int:
 
 
 def wants_screen_action(light: LightState, user_text: str) -> bool:
+    if light.screen_forced:
+        return True
     asked = f"{light.retried_text} {user_text}"
     return any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(asked))
 
@@ -1207,6 +1214,8 @@ def needs_completion_check(
     if (
         "screen_computer" in light.groups
         and "computer_use" not in succeeded_tools
+        # Kod aracı zaten başlattıysa durdurulan ya da doğrulanamayan iş ikinci kez istenmez.
+        and not light.screen_forced
         and not _is_clarification(answer)
         and wants_screen_action(light, user_text)
     ):

@@ -57,6 +57,7 @@ from artemis.brain.light_mode import (
 from artemis.brain.models import Completion, Message, ToolCall, Usage
 from artemis.brain.providers import Provider
 from artemis.brain.router import ProviderRouter
+from artemis.brain.screen_question import asked_screen_call
 from artemis.brain.streaming import ResponseStream
 from artemis.brain.strict_rules import STRICT_CHAT_RULES, strict_rules_on
 from artemis.brain.tiering import choose_model
@@ -841,7 +842,7 @@ class AgentLoop:
         past = history.messages if history is not None else []
         # Kademe ve hafif kip tur başında bir kez seçilir; istem ve araç tanımları ona göre kurulur.
         tier = choose_model(text, past, self.context.settings)
-        light = None if isolated else start_light(text, settings, tier[0])
+        light = None if isolated else start_light(text, settings, tier[0], tainted=state.tainted)
         full_past_private = (history is not None and history.private) or any(
             message.private for message in past
         )
@@ -1073,7 +1074,7 @@ class AgentLoop:
         if usage.cost_usd > settings.daily_budget_usd:
             return "budget", "Günlük maliyet tavanı aşıldı; yeni işlem yapılmadı."
         streamed = step_stream is not None and not step_stream.first
-        completion = self._repair_completion(turn, completion, definitions, streamed)
+        completion = await self._repair_completion(turn, completion, definitions, streamed)
         if not completion.tool_calls:
             has_steps_left = turn.steps < settings.max_steps
             if not completion.content.strip() and turn.empty_retries == 0 and has_steps_left:
@@ -1157,15 +1158,15 @@ class AgentLoop:
                 return stop
         return None
 
-    def _repair_completion(
+    async def _repair_completion(
         self, turn: _Turn, completion: Completion, definitions: list[ToolDefinition],
         streamed: bool,
     ) -> Completion:
         """Hafif kip: içerik onarılabilir araç çağrısıysa ToolCall listesine çevirir (ADR 0092).
 
         Çağrı yine `_call_tool` ve SafetyGate'ten geçer. Tur başına en çok `MAX_REPAIRS`; akıtılan
-        metin onarılmaz. Onarılacak çağrı yoksa istenen ekran işi bir kez başlatılır."""
-        light, offered = turn.light, {d.name for d in definitions}
+        metin onarılmaz. Çağrı yoksa ekran işi bir kez başlatılır (kalıp ya da soru)."""
+        light, offered, ctx = turn.light, {d.name for d in definitions}, self.context
         if light is None or completion.tool_calls:
             return completion
         can_repair = not streamed and light.repairs < MAX_REPAIRS
@@ -1173,13 +1174,12 @@ class AgentLoop:
         light.repairs += bool(fixed)
         names = {d.name for d in narrowed_definitions(light, self.gate.registry.definitions())}
         repaired = fixed or forced_screen_call(light, turn.text, names, turn)
+        repaired = repaired or await asked_screen_call(self.provider, turn, completion, ctx)
         if not repaired:
             return completion
         for call in repaired:
-            self.context.audit.emit(
-                "light_mode_repair", turn_id=turn.state.turn_id, tool=call.name,
-                arguments=call.arguments,
-            )
+            ctx.audit.emit("light_mode_repair", turn_id=turn.state.turn_id, tool=call.name,
+                           arguments=call.arguments)
         return completion.model_copy(update={"content": "", "tool_calls": repaired})
 
     async def _call_tool(

@@ -1,4 +1,4 @@
-"""Ollama'ya çağrı başına ek alanlar (`format`, `num_predict`, `keep_alive`; #119).
+"""Ollama'ya çağrı başına ek alanlar (`format`, `num_predict`, `keep_alive`, `think`; #119).
 
 Bilgisayar kullanımı oturumu kurar ve çağrıdan hemen sonra geri alır. Yalnız `OllamaProvider`
 okur; ek alan kurulu değilse (sohbet) tekrar cezası eklenir. `Provider.complete` imzası değişmez.
@@ -22,7 +22,7 @@ OLLAMA_CALL_OPTIONS: ContextVar[dict[str, Any] | None] = ContextVar(
 def apply_call_options(payload: dict[str, Any]) -> None:
     """Kurulu ek alanları isteğe işler; `num_predict` mevcut tavanı yalnız düşürür."""
     extra = OLLAMA_CALL_OPTIONS.get() or {}
-    payload.update({key: extra[key] for key in ("format", "keep_alive") if key in extra})
+    payload.update({key: extra[key] for key in ("format", "keep_alive", "think") if key in extra})
     if "num_predict" in extra:
         options = payload["options"]
         options["num_predict"] = min(options["num_predict"], extra["num_predict"])
