@@ -237,7 +237,7 @@ Varsayılan kapalı. `voice.live_transcript: true` ya da panelde "Canlı yazı (
 konuşurken pet balonunda metin kelime kelime akar. **Yalnız gösterimdir**: komut hâlâ
 large-v3 sonucundan çıkar, canlı metin uyandırma/yankı/söz kesme kararına girmez
 ([ADR 0047](adr/0047-live-transcript.md)). Yerelde, işlemcide çalışır; ses makineden çıkmaz.
-Kurulum: `pip install -e ".[stream]"` ve config'te `live_transcript_model` /
+Kurulum: Windows kurucusunda hazırdır (kaynaktan `pip install -e ".[stream]"`) ve config'te `live_transcript_model` /
 `live_transcript_revision` (örnek: `config/config.example.yaml`).
 
 Model [mihu turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2) olup

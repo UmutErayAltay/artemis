@@ -69,7 +69,8 @@ ticari olarak dağıtacaksanız `[stream]` ekstrasını ve canlı yazı özelli�
 ## sherpa-onnx
 
 - Lisans: Apache-2.0 — <https://github.com/k2-fsa/sherpa-onnx>
-- İsteğe bağlı `[stream]` ekstrasıyla kurulur; canlı yazı için model çalıştırıcıdır.
+- Windows kurucusunda gelir, kaynaktan `[stream]` ekstrasıyla kurulur; canlı yazı için model
+  çalıştırıcıdır. Model ağırlıkları kurucuda yoktur.
 
 ## huggingface-hub
 
