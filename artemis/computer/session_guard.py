@@ -14,6 +14,8 @@ from artemis.brain.strict_rules import (
     contact_unrequested,
     destructive_unrequested,
     is_close_name,
+    is_minimize_name,
+    minimize_unrequested,
 )
 from artemis.computer.actions import (
     Action,
@@ -156,6 +158,10 @@ class InputGuardMixin(SessionCore):
         # ponytail: şerit = listenin en üst öğesinden 90 piksel, ölçekli ekranda ayar gerekebilir.
         top = min((item.rect[1] for item in self._elements.values()), default=0)
         bare = element.name.strip().casefold() in ("kapat", "close")
+        if is_minimize_name(element.name) and element.rect[1] - top < 90:
+            reason = minimize_unrequested(self._goal, self._user_text)
+            if reason is not None:
+                return _Stale(reason)  # pencere yasak değil: model aynı pencerede sürdürür
         if (is_close_name(element.name) and (not bare or element.rect[1] - top < 90)) or (
             element.kind == "TabItem" and action.button == "middle"  # orta tık sekmeyi kapatır
         ):

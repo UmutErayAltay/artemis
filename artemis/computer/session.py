@@ -192,6 +192,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._toggles_last: dict[str, str] = {}
         # Doğrulama başarısızlığı sonrası düzeltme turu: oturum başına en çok bir.
         self._retry_used = False
+        self._fullscreen_tried = False
         # Uygulanan adımlardan biri hassassa düzeltme turu açılmaz (yan etki tekrarlanmasın).
         self._sensitive_applied = False
 
@@ -274,6 +275,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._toggles_last = {}
         self._retry_used = False
         self._sensitive_applied = False
+        self._fullscreen_tried = False
         prev_snapshot: ObservationSnapshot | None = None
         last_applied_action: Action | None = None
         while True:
@@ -307,6 +309,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
                 self._stalled_steps += 1
             elif action.observed:
                 self._stalled_steps = 0
+            if action.type == "done":
+                action = await self._fullscreen_step() or action
             if action.type == "done":
                 result = await self._verify(goal, turn_id, action.text or "", limit)
                 if not self._should_retry_verify(result):

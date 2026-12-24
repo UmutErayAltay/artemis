@@ -193,6 +193,37 @@ def close_unrequested(goal: str, user_text: str | None = None) -> str | None:
     )
 
 
+# "Tam ekrana al" isteğinde görsel model pencereyi simge durumuna küçülttü (2026-12-24).
+_FULLSCREEN_REQUEST = re.compile(
+    r"(?<!\w)tam ekran(?:[ıi]|a|da)?(?: (?:moduna|modunda|olarak))?"
+    rf"(?: (?:al(?!t)|yap|ge[çc]|getir|a[çc]|izle|"
+    rf"oyna(?!y)|[çc]evir|b[üu]y[üu]t|ba[şs]lat|ols){_NOT}|"
+    r" ve |$)|"
+    r"(?<!exit )(?<!leave )(?<!close )full ?screen"
+)
+_MINIMIZE_REQUEST = re.compile(
+    rf"(?<!\w)(?:k[üu][çc][üu]lt{_NOT}|simge|minimi[sz]e|gizle{_NOT}|masa ?[üu]st|"
+    rf"(?:a[şs]a[ğg][ıi]|alta) (?:al|indir|at){_NOT})"
+)
+_MINIMIZE_NAME = re.compile(r"^(?:simge durumuna )?küçült$|^minimi[sz]e$", re.IGNORECASE)
+
+
+def wants_fullscreen(goal: str) -> bool:
+    return _asks(goal, _FULLSCREEN_REQUEST)
+
+
+def is_minimize_name(name: str) -> bool:
+    return _MINIMIZE_NAME.search(name.strip()) is not None
+
+
+def minimize_unrequested(goal: str, user_text: str | None = None) -> str | None:
+    """Pencereyi simge durumuna küçültme istenmediyse atlama nedeni."""
+    if _asks(goal if user_text is None else user_text, _MINIMIZE_REQUEST):
+        return None
+    hint = ' Tam ekran için "key" eylemiyle "f" gönder.' if wants_fullscreen(goal) else ""
+    return "Bu düğme pencereyi simge durumuna küçültür ve kullanıcı bunu istemedi." + hint
+
+
 # Öğe adı -> kullanıcının mesajında aranan izin. "memodolunay yazan sohbete gir" isteğinde model
 # kendiliğinden "merhaba" gönderdi (2026-12-23): "yazan/yazılı" yazma isteği değildir.
 _CONTACT_RULES = (

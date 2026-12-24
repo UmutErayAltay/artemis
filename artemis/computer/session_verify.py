@@ -16,8 +16,16 @@ from artemis.brain.errors import ProviderError
 from artemis.brain.models import Message
 from artemis.brain.ollama_options import OLLAMA_CALL_OPTIONS
 from artemis.brain.providers import Provider
-from artemis.computer.actions import action_schema, mask_screen_secrets, parse_action, parse_verdict
+from artemis.brain.strict_rules import wants_fullscreen
+from artemis.computer.actions import (
+    Action,
+    action_schema,
+    mask_screen_secrets,
+    parse_action,
+    parse_verdict,
+)
 from artemis.computer.navigation import (
+    BROWSER_PROCESSES,
     EpisodeGoal,
     build_verify_context,
     check_episode_goal,
@@ -52,6 +60,8 @@ class VerifyMixin(ObservationMixin):
     _last_typed: tuple[str, int | None] | None
     _episode_goal: EpisodeGoal | None
     _initial_title: str | None
+    _goal: str
+    _fullscreen_tried: bool
     _toggles_first: dict[str, str]
     _toggles_last: dict[str, str]
     _clock: Callable[[], float]
@@ -71,6 +81,35 @@ class VerifyMixin(ObservationMixin):
         for name, state in toggle_states(elements).items():
             self._toggles_first.setdefault(name, state)
             self._toggles_last[name] = state
+
+    async def _fullscreen_state(self) -> bool | None:
+        """Tarayıcıda istenen tam ekran gerçekten açık mı; istenmediyse/okunamazsa None.
+
+        Büyütülmüş pencere ekrandan birkaç piksel taşar, tam ekran olan ekranla birebir aynıdır."""
+        if not wants_fullscreen(self._goal):
+            return None
+        try:
+            _, rect = await asyncio.to_thread(self._backend.foreground_window)
+            exe, _ = await asyncio.to_thread(self._backend.foreground_process)
+            monitors = await asyncio.to_thread(self._backend.monitors)
+        except (OSError, RuntimeError):
+            return None
+        if exe.replace("\\", "/").rsplit("/", 1)[-1].casefold() not in BROWSER_PROCESSES:
+            return None
+        return any(
+            all(abs(a - b) <= 2 for a, b in zip(rect, (x, y, x + w, y + h), strict=True))
+            for x, y, w, h in monitors
+        )
+
+    async def _fullscreen_step(self) -> Action | None:
+        """Model bitti derken tam ekran açık değilse oynatıcının "f" kısayolu (oturumda bir kez).
+
+        Yazı alanı odaktaysa "f" metne yazılırdı: basılmaz, karar doğrulamaya kalır."""
+        typing = any(e.focused and e.kind in ("Edit", "ComboBox") for e in self._elements.values())
+        if self._fullscreen_tried or typing or await self._fullscreen_state() is not False:
+            return None
+        self._fullscreen_tried = True
+        return Action(type="key", keys="f", reason="Videoyu tam ekran yapıyorum")
 
     async def _verify(self, goal: str, turn_id: str, done_text: str, limit: float) -> SessionResult:
         """`done` sonrası taze görüntüyle (ya da `uia` kipinde öğe listesiyle) sonucu doğrular.
@@ -94,9 +133,11 @@ class VerifyMixin(ObservationMixin):
             # Yalnızca doğrulama anında gözlemlenen öğelerdeki onay kutularına bakılır;
             # önceki pencerelerden kalan `_toggles_last` kayıtları veto üretmez.
             toggle_ok, toggle_text = check_toggle_rules(goal, toggle_states(elements))
+        full_ok = await self._fullscreen_state()
+        full_text = "pencere tam ekran değil"
         vetoes = [
             text
-            for ok, text in ((goal_ok, goal_text), (toggle_ok, toggle_text))
+            for ok, text in ((goal_ok, goal_text), (toggle_ok, toggle_text), (full_ok, full_text))
             if ok is False and text
         ]
         combined_ok = verdict[0] and os_ok is not False and not vetoes
