@@ -887,6 +887,26 @@ async def test_repair_caps_at_max_repairs_per_turn(tmp_path: Path) -> None:
         ("bunu sil", True),
         ("su dosyayi sil", True),
         ("bu klasörü temizle", True),
+        ("Şunu sil gitsin.", True),
+        ("Onu kapat.", True),
+        ("Dosyayı oku.", True),
+        ("Dosyanın adını değiştir.", True),
+        ("Dosyayı oraya taşı.", True),
+        ("Şunu klasöre taşı.", True),
+        ("Dosyayı klasöre taşı.", True),
+        ("Dosyaları oraya taşı.", True),
+        ("Onu bir klasöre koy.", True),
+        ("move the file to a folder", True),
+        ("Aç.", True),
+        ("delete it", True),
+        ("close it", True),
+        ("read the file", True),
+        ("duraklat", False),
+        ("Discord'u aç", False),
+        ("yapilacaklar.txt dosyasını oku", False),
+        ("plan.txt'yi yedek klasörüne taşı", False),
+        ("rapor.txt dosyasını arsiv klasörüne taşı", False),
+        ("dosyaları listele", False),
         ("a.txt dosyasını sil", False),
         ("eski logları temizle", False),
         ("bu klasördeki txt dosyalarını sil", False),
@@ -896,6 +916,13 @@ def test_ambiguous_target_patterns(text: str, flagged: bool) -> None:
     from artemis.brain.light_mode import ambiguous_target
 
     assert ambiguous_target(text) is flagged
+
+
+def test_needs_nudge_false_when_ambiguous_target() -> None:
+    from artemis.brain.light_mode import LightState, needs_nudge
+
+    light = LightState(groups=["files"], names={"list_files", "delete_file"}, ambiguous_target=True)
+    assert needs_nudge(light, "bu klasörü temizle", "Hangi klasörü temizleyeyim?", 0) is False
 
 
 async def test_ambiguous_delete_is_not_run_and_model_is_told_to_ask(tmp_path: Path) -> None:
@@ -913,6 +940,54 @@ async def test_ambiguous_delete_is_not_run_and_model_is_told_to_ask(tmp_path: Pa
     assert (tmp_path / "a.txt").exists()
     assert AMBIGUOUS_TARGET_MESSAGE in provider.requests[1][0][-1].content
     assert any(e.get("event") == "light_mode_ambiguous_target" for e in audit_events(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("text", "tool", "args"),
+    [
+        ("Onu kapat.", "close_application", {"name": "Brave"}),
+        ("Dosyayı oku.", "read_file", {"path": "a.txt"}),
+        ("Dosyayı oku.", "list_files", {}),
+        ("Dosyayı klasöre taşı.", "create_directory", {"path": "arsiv"}),
+    ],
+)
+async def test_ambiguous_non_destructive_calls_are_blocked_before_gate(
+    tmp_path: Path, text: str, tool: str, args: dict[str, Any]
+) -> None:
+    from artemis.brain.light_mode import AMBIGUOUS_TARGET_MESSAGE
+
+    (tmp_path / "a.txt").write_text("birinci\n", encoding="utf-8")
+    loop, provider, approvals = make(
+        tmp_path,
+        [
+            Completion(tool_calls=[ToolCall(id="c1", name=tool, arguments=args)]),
+            Completion(content="Hangisi?"),
+        ],
+    )
+    result = await loop.run(text)
+    assert result.text == "Hangisi?"
+    assert approvals == []
+    assert AMBIGUOUS_TARGET_MESSAGE in provider.requests[1][0][-1].content
+    assert any(e.get("event") == "light_mode_ambiguous_target" for e in audit_events(tmp_path))
+
+
+async def test_ambiguous_target_clears_when_history_present(tmp_path: Path) -> None:
+    from artemis.brain.conversation import ContextWindow
+
+    (tmp_path / "a.txt").write_text("birinci\n", encoding="utf-8")
+    past = [
+        Message(role="user", content="a.txt dosyasını oku"),
+        Message(role="assistant", content="İçerik: birinci"),
+    ]
+    window = ContextWindow(
+        messages=past, turns=1, shortened_outputs=0, dropped_turns=0, estimated_tokens=10
+    )
+    loop, _, approvals = make(
+        tmp_path,
+        [tool_call("delete_file", path="a.txt"), Completion(content="Silinmedi.")],
+    )
+    await loop.run("Onu sil", window)
+    assert approvals == [("delete_file", {"path": "a.txt"})]
 
 
 async def test_named_delete_still_reaches_the_gate(tmp_path: Path) -> None:

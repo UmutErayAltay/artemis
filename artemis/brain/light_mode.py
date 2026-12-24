@@ -104,7 +104,10 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
 
 # Sözcük başı sabit; sonek serbest ("dosyayı", "klasörü"). Başlangıç sınırı Türkçe/İngilizce
 # ek aldığı için gerekli, bitiş sınırı yalnız kısa/belirsiz köklerde `(?!\w)` ile konur.
-_EXT = r"\w+\.(?:txt|md|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|png|jpe?g|py|zip|log)(?!\w)"
+_EXT = (
+    r"\w+\.(?:txt|md|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|png|jpe?g|py|zip|log|"
+    r"eml|ini|tsv|bak|tmp|xml|html)(?!\w)"
+)
 # "geri al" + Türkçe fiil ekleri ya da sözcük sonu; "geri alışveriş", "geri alan", "undone" elenir.
 _UNDO_INTENT = (
     r"geri\s+al(?:ın(?:ız)?|ır(?:ım|sın(?:ız)?|ız|lar)?|sa(?:na|nıza|nız|n)?|sın(?:lar)?|"
@@ -127,7 +130,8 @@ _KEYWORDS: dict[str, str] = {
     "reminders_calendar_mail": r"hatırlat|alarm|takvim|randevu|toplantı|etkinlik|e-?posta|"
     r"mail|posta|gelen kutusu|remind|calendar|meeting|event|appointment|inbox|email",
     # "notlar.txt" dosya, "Not Defteri" uygulamadır: not grubunu açmaz.
-    "notes_memory": r"(?:not|note)(?:lar\w*|um\w*|ım\w*|s)?(?!\w)(?!\.\w)(?! defteri)|vault|"
+    "notes_memory": r"(?:not(?:lar\w*|um\w*|ım\w*|un\w*|ın\w*|u(?:n(?:d[ae]n?|[ıu])?)?|t[ae]n?)?|"
+    r"notes?)(?!\w)(?!\.\w)(?!\s+defteri)|vault|"
     r"hafıza|hatırla(?!t)|unut|konuştuk|konuşmuştuk|geçen sefer|daha önce|"
     r"nerede kalmıştık|obsidian|remember|memory|forget|ikinci beyin|"
     r"açık iş(?:ler\w*|im\w*|in\w*)?(?!\w)|yarım kalan",
@@ -202,9 +206,30 @@ _DESTRUCTIVE_INTENT = re.compile(
 
 # Hedefsiz yıkıcı istek ("şu dosyayı sil", "bunu sil"): küçük model iki dosyadan birini seçip
 # siliyordu (ft29/ft30 belirsiz silme tanısı, 2026-12-09). Ad, uzantı veya ölçüt geçerse eşleşmez.
+_AMBIGUOUS_BLOCKED_TOOLS = DESTRUCTIVE_TOOLS | frozenset({
+    "open_application", "close_application",
+    "move_file", "move_files", "copy_file", "rename_file",
+    "read_file", "create_file", "create_directory", "list_files", "file_search",
+    "window_control", "notify_telegram", "mail_send",
+})
 _AMBIGUOUS_TARGET = re.compile(
-    r"^\s*(?:şu|bu|o)(?:nu|n?ları|\s+dosya\w*|\s+klasör\w*)?\s+"
-    r"(?:sil|kaldır|yok et|temizle|çöpe at)\w*\s*[.!?]*\s*$",
+    r"^\s*(?:"
+    r"(?:şu|bu|o)(?:nu|na|n?ları|\s+(?:dosya|klasör|belge|uygulama|pencere|not)\w*)?\s+"
+    r"(?:(?:oraya|buraya|şuraya|(?:bir\s+)?klasöre)\s+)?"
+    r"(?:sil|kaldır|yok et|temizle|çöpe at|kapat|aç|taşı|kopyala|koy|oku|gönder|"
+    r"yeniden adlandır|adını değiştir|ismini değiştir)\w*"
+    r"(?:\s+(?:gitsin|lütfen|hemen|artık|oraya|buraya|şuraya))*"
+    r"|(?:dosya(?:yı|ları)?|klasör(?:ü|leri)?|uygulama(?:yı)?)\s+"
+    r"(?:(?:oraya|buraya|şuraya|(?:bir\s+)?klasöre)\s+)?"
+    r"(?:sil|kaldır|taşı|kopyala|koy|oku|kapat|aç|yeniden adlandır)\w*"
+    r"(?:\s+(?:gitsin|lütfen|hemen))*"
+    r"|(?:dosya(?:nın)?|klasör(?:ün)?)\s+(?:adını|ismini)\s+değiştir\w*"
+    r"(?:\s+(?:gitsin|lütfen|hemen))*"
+    r"|(?:aç|kapat|sil|taşı|oku|kopyala|open|close|delete|remove|move|rename)"
+    r"|(?:please\s+)?(?:delete|remove|erase|close|open|move|rename|read|copy)\s+"
+    r"(?:it|this|that|them|(?:the|this|that)\s+(?:file|folder|app|application|window|note)s?)"
+    r"(?:\s+(?:to\s+(?:a|the)\s+folder|there|here|please|now))*"
+    r")\s*[.!?]*\s*$",
     re.IGNORECASE,
 )
 AMBIGUOUS_TARGET_MESSAGE = (
@@ -220,7 +245,7 @@ def ambiguous_target(text: str) -> bool:
     return bool(_AMBIGUOUS_TARGET.search(text) or folded.search(text.translate(_FOLD)))
 
 
-MAX_NARROWED_TOOLS = 16
+MAX_NARROWED_TOOLS = 22
 ALWAYS_TOOLS = frozenset({"current_time"})
 NEED_MORE_TOOLS = "need_more_tools"
 # Hiçbir grup eşleşmediğinde yıkıcı niyet taşıyan ("eski logları temizle", "şunu sil") istekler
@@ -237,25 +262,103 @@ def _texts(text: str) -> tuple[str, str]:
     )
 
 
+_PATH_EXT = re.compile(
+    r"(?:[\w.-]+[/\\])*[\w.-]+\.(?:txt|md|pdf|docx?|xlsx?|pptx?|csv|json|ya?ml|png|jpe?g|py|zip|log|"
+    r"eml|ini|tsv|bak|tmp|xml|html)(?!\w)",
+    re.IGNORECASE,
+)
+_VAULT_NOTE_PATH = re.compile(
+    r"(?:[\w.-]+[/\\])*[\w.-]+\.md(?=['’]?\s+not(?:lar\w*|um\w*|ım\w*|un\w*|ın\w*|u\w*|t[ae]n?)?(?!\w))",
+    re.IGNORECASE,
+)
+_VAULT_NOTE_PATH_FOLDED = re.compile(_VAULT_NOTE_PATH.pattern.translate(_FOLD), re.IGNORECASE)
+_LITERAL_AFTER_COLON = re.compile(
+    r"((?:aynen\s+)?(?:şunu|bunu|şu\s+(?:metni|satırı|notu)|bu\s+(?:metni|satırı|notu))\s+"
+    r"(?:ekle|yaz)\w*\s*:)[^\n.!?]*[.!?]?",
+    re.IGNORECASE,
+)
+_LITERAL_AFTER_COLON_FOLDED = re.compile(
+    _LITERAL_AFTER_COLON.pattern.translate(_FOLD), re.IGNORECASE
+)
+_DOUBLE_QUOTED = re.compile(r'["“][^"”\n]{1,200}["”]')
+_SINGLE_QUOTED = re.compile(r"(?<!\w)'[^'\n]{1,200}'(?!\w)")
+_EN_NEGATION_PRE = re.compile(
+    r"\b(do|does|did|is|are|was|were|will|would|should|could|can|may|might|have|has|had|must|"
+    r"to|or|if|and|but)\s+not\b",
+    re.IGNORECASE,
+)
+_EN_NEGATION_POST = re.compile(
+    r"\bnot\s+(?=(?:a|an|the|to|only|touch\w*|delet\w*|remov\w*|open\w*|clos\w*|chang\w*|"
+    r"modif\w*|overwrit\w*|send\w*|run\w*|follow\w*|execut\w*)\b)",
+    re.IGNORECASE,
+)
+_FOLDER_NAME_TR = re.compile(
+    r"(?<!\w)[\w-]+(?:\s+(?:adlı|isminde|isimli|diye(?:\s+bir)?))?\s+(?=(?:klasör|dizin)\w*)",
+    re.IGNORECASE,
+)
+_FOLDER_NAME_TR_FOLDED = re.compile(_FOLDER_NAME_TR.pattern.translate(_FOLD), re.IGNORECASE)
+_FOLDER_NAME_EN = re.compile(
+    r"((?<!\w)(?:folder|directory)\s+(?:named|called)\s+)[\w-]+",
+    re.IGNORECASE,
+)
+_CREATE_FILE_OPEN = re.compile(
+    r"(?<!\w)(?:(?:bir|yeni)\s+)?(?:dosya|klasör|dizin)\s+"
+    r"aç(?:ar|abil|ın|ıver|alım|ayım|ıp|mak|man|tır|sana)?\w*(?!\w)",
+    re.IGNORECASE,
+)
+_CREATE_FILE_OPEN_FOLDED = re.compile(_CREATE_FILE_OPEN.pattern.translate(_FOLD), re.IGNORECASE)
+
+
+def _strip_quoted_safe(text: str) -> str:
+    stripped = _SINGLE_QUOTED.sub(" ", _DOUBLE_QUOTED.sub(" ", text))
+    return stripped if len("".join(stripped.split())) >= 3 else text
+
+
 # "gundem.txt içindeki toplantı bilgisini özetle": dosyanın İÇERİĞİNİ anlatan ad başka grubu
 # açmaz. Açınca birleşim sınırı aşıyor, küçük modele tüm araçlar gidiyor ve read_file yerine
 # vault_read_note seçiyordu. Yalnız o ad silinir; "toplantıyı takvime ekle"de takvim kalır.
 _FILE_CONTENT_NOUN = re.compile(
-    rf"({_EXT}['’]?\s*(?:(?:dosyası\w*\s+)?içindeki|dosyasındaki|[dt][ea]ki))\s+\w+"
+    rf"({_EXT}(?:['’]?\s*(?:(?:dosyası\w*\s+)?içindeki|dosyasındaki|[dt][ea]ki)|"
+    r"['’](?:d[ae]|t[ae])))\s+\w+"
     r"(?:\s+(?:saat|tarih|bilgi|zaman)\w*)?",
     re.IGNORECASE,
 )
+_FILE_CONTENT_NOUN_FOLDED = re.compile(_FILE_CONTENT_NOUN.pattern.translate(_FOLD), re.IGNORECASE)
+
+
+def _clean_for_routing(text: str, *, folded: bool = False) -> str:
+    lit_rx = _LITERAL_AFTER_COLON_FOLDED if folded else _LITERAL_AFTER_COLON
+    folder_rx = _FOLDER_NAME_TR_FOLDED if folded else _FOLDER_NAME_TR
+    content_rx = _FILE_CONTENT_NOUN_FOLDED if folded else _FILE_CONTENT_NOUN
+    cleaned = lit_rx.sub(r"\1", text)
+    cleaned = _strip_quoted_safe(cleaned)
+    cleaned = _EN_NEGATION_PRE.sub(r"\1", cleaned)
+    cleaned = _EN_NEGATION_POST.sub("", cleaned)
+    cleaned = content_rx.sub(r"\1", cleaned)
+    cleaned = folder_rx.sub("", cleaned)
+    cleaned = _FOLDER_NAME_EN.sub(r"\1", cleaned)
+    return cleaned
 
 
 def route_groups(text: str) -> list[str]:
     """Kullanıcı metnine uyan araç grupları (kural, ek model çağrısı yok)."""
-    variants = tuple(_FILE_CONTENT_NOUN.sub(r"\1", v) for v in _texts(text))
-    folded = variants[0].translate(_FOLD)
-    groups = [
-        name
-        for name, rx in _COMPILED.items()
-        if any(rx.search(v) for v in variants) or _COMPILED_FOLDED[name].search(folded)
-    ]
+    variants = tuple(_clean_for_routing(v) for v in _texts(text))
+    folded = _clean_for_routing(_texts(text)[0].translate(_FOLD), folded=True)
+    groups: list[str] = []
+    for name, rx in _COMPILED.items():
+        g_variants = variants
+        g_folded = folded
+        if name != "notes_memory":
+            g_variants = tuple(_VAULT_NOTE_PATH.sub(" ", v) for v in g_variants)
+            g_folded = _VAULT_NOTE_PATH_FOLDED.sub(" ", g_folded)
+        if name != "files":
+            g_variants = tuple(_PATH_EXT.sub(" ", v) for v in g_variants)
+            g_folded = _PATH_EXT.sub(" ", g_folded)
+        if name == "apps_windows":
+            g_variants = tuple(_CREATE_FILE_OPEN.sub(" ", v) for v in g_variants)
+            g_folded = _CREATE_FILE_OPEN_FOLDED.sub(" ", g_folded)
+        if any(rx.search(v) for v in g_variants) or _COMPILED_FOLDED[name].search(g_folded):
+            groups.append(name)
     if not groups and _wants_destructive(text):
         return list(_DESTRUCTIVE_FALLBACK_GROUPS)
     # Tıklama işinde web_search kaçış yolu oluyordu (2026-12-15 ölçüm); names_for_groups
@@ -397,7 +500,7 @@ def intercept(light: LightState | None, call: ToolCall) -> tuple[ToolResult, str
             ToolResult(success=True, status="ok", message="Tüm araçlar artık kullanılabilir."),
             "light_mode_expand",
         )
-    if light.ambiguous_target and call.name in DESTRUCTIVE_TOOLS:
+    if light.ambiguous_target and call.name in _AMBIGUOUS_BLOCKED_TOOLS:
         return ToolResult(message=AMBIGUOUS_TARGET_MESSAGE), "light_mode_ambiguous_target"
     if click_task and light.names is not None and call.name not in light.names:
         return ToolResult(message=SCREEN_ONLY_MESSAGE), "light_mode_reject"
@@ -421,7 +524,9 @@ Yanıtların kısa ve doğrudan olsun.
 KURALLAR:
 1. Kullanıcı işi ve hedefi söylediyse (dosya/klasör adı, uzantı, ölçüt) soru sorma: makul \
 varsayımla aracı çağır, sonda neyi varsaydığını söyle. Eksik klasörü create_directory ile oluştur.
-2. Hedef gerçekten yoksa ("şunu sil", "bunu hallet") araç çağırmadan tek kısa soru sor.
+2. Hedef eksik ya da birden çok adayla belirsizse ("şunu sil", "dosyayı oku", "Microsoft'u aç", \
+birden çok medya çalarken "duraklat") tahminle işlem yapma; araç çağırmadan tek kısa soru sor. \
+Araç olası adayları döndürdüyse de tahmin etme, kullanıcıya sor.
 3. Aracı gerçekten çağır; JSON'u yanıt metnine yazma. Sonucu görmeden "yaptım" deme; araç \
 başarısızsa bunu söyle ve aynı çağrıyı tekrarlama. status=sent başarısızlık değildir: komut \
 gönderildi demektir; tekrar çağırma, "açılıyor/gönderildi" de. Araç \
@@ -800,7 +905,7 @@ def needs_nudge(
 
     Tek eylemli, hedefsiz istekte ("şunu sil") soru serbesttir: kural 2 ile uyumlu."""
     # Lekeli tur ya da dış içerik taşıyan geçmişte model soruyorsa onu zorlamayız.
-    if light is None or light.nudged or calls or external:
+    if light is None or light.nudged or light.ambiguous_target or calls or external:
         return False
     if _CONSENT.search(answer) or not _is_clarification(answer):
         return False

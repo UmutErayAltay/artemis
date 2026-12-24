@@ -11,12 +11,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from artemis.i18n import t
 from artemis.safety.paths import safe_join
 from artemis.tools.app_resolver import (
+    CANDIDATE_SCORE,
     UNINSTALL_WORDS,
     AliasStoreError,
     AppMatch,
     alias_store,
     normalize,
     resolve_application,
+    similarity,
 )
 from artemis.tools.base import BaseTool, ContentKind, Risk, ToolContext, ToolResult, run_blocking
 from artemis.tools.platform import UnsupportedPlatformError, WindowsDesktop, desktop_service
@@ -71,7 +73,21 @@ def _misheard(context: ToolContext, match: AppMatch) -> tuple[str, AppMatch] | N
     if match.kind != "exact" or match.name is None or not context.user_text:
         return None
     said = normalize(context.user_text)
-    parts = [match.name, *(word for word in match.name.split() if len(normalize(word)) >= 3)]
+    other_words = {
+        normalize(word)
+        for app_name in context.settings.applications
+        if app_name != match.name and not _uninstaller(app_name)
+        for word in app_name.split()
+        if len(normalize(word)) >= 3
+    }
+    parts = [
+        match.name,
+        *(
+            word
+            for word in match.name.split()
+            if len(normalize(word)) >= 3 and normalize(word) not in other_words
+        ),
+    ]
     # Öğretilmiş takma ad ayrı yazılabilir ("VS kod" -> "vskod"); sözcük sözcük aranmaz.
     parts += [
         alias
@@ -84,7 +100,11 @@ def _misheard(context: ToolContext, match: AppMatch) -> tuple[str, AppMatch] | N
     for word in re.findall(r"[^\W_]{3,}", context.user_text):
         heard = application_match(context, word, fuzzy=True)
         if (heard.kind == "fuzzy" and heard.name == match.name) or (
-            heard.kind == "ambiguous" and match.name in heard.candidates
+            heard.kind == "ambiguous"
+            and (
+                match.name in heard.candidates
+                or similarity(word, match.name) >= CANDIDATE_SCORE
+            )
         ):
             suspect = suspect or (word, heard)
     return suspect
