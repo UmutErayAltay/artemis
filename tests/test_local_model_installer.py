@@ -1045,3 +1045,51 @@ def test_ollama_subprocesses_do_not_inherit_secrets(
     for env in envs:
         assert not {"OPENROUTER_API_KEY", "TELEGRAM_BOT_TOKEN", "OLLAMA_API_KEY"} & set(env)
         assert env["OLLAMA_MODELS"] == str(tmp_path / "models")
+
+
+def test_ollama_serve_keeps_hidden_console(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """DETACHED_PROCESS, CREATE_NO_WINDOW'u geçersiz kılıp açılışta cmd pencereleri açtırıyordu."""
+    spawned: dict[str, int] = {}
+    states = iter([False, False, True])
+    monkeypatch.setattr(installer.os, "name", "nt")
+    monkeypatch.setattr(installer.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(installer.subprocess, "DETACHED_PROCESS", 0x00000008, raising=False)
+    monkeypatch.setattr(installer, "is_ollama_running", lambda _url: next(states))
+    monkeypatch.setattr(installer, "find_ollama_executable", lambda: tmp_path / "ollama.exe")
+    monkeypatch.setattr(installer, "_ollama_environment", dict)
+    monkeypatch.setattr(installer.subprocess, "Popen", lambda _args, **kw: spawned.update(kw))
+    assert ensure_ollama_running(OLLAMA_DEFAULT_BASE_URL, timeout_s=1.0) is True
+    assert spawned["creationflags"] == 0x08000000
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        None,
+        {"primary_model": "yerel"},
+        {"hard_model": "yerel"},
+        {"fallback_model": "yerel"},
+        {"computer_use": {"model": "yerel"}},
+        {"computer_use": {"planner_model": "yerel"}},
+        {"computer_use": {"fallback_models": ["yerel"]}},
+    ],
+)
+@pytest.mark.parametrize("native", [True, False])
+def test_startup_wakes_ollama_only_for_assigned_roles(
+    tmp_path: Path, role: dict[str, Any] | None, native: bool
+) -> None:
+    """Listede duran ama hiçbir rolde olmayan yerel model açılışta Ollama başlatmaz."""
+    cfg = _base_config(tmp_path, primary="bulut-model")
+    raw = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    raw["endpoints"]["ollama"] = {"base_url": "http://127.0.0.1:11434/v1", "api_key": False}
+    raw["models"]["yerel"] = {
+        **({"provider": "ollama"} if native else
+           {"provider": "openai_compatible", "endpoint": "ollama"}),
+        "model": "qwen3:4b",
+        "input_per_million": "0",
+        "output_per_million": "0",
+    }
+    raw.update(role or {})
+    cfg.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    expected = "http://127.0.0.1:11434" + ("" if native else "/v1")
+    assert installer.local_ollama_startup_url(cfg) == (expected if role else None)
