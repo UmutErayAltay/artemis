@@ -22,6 +22,7 @@ from artemis.channels.desktop.profile_bar import refresh_profile_button
 from artemis.channels.desktop.retranslate import retranslate_widgets
 from artemis.channels.desktop.settings_io import save_choices
 from artemis.channels.desktop.thread_shutdown import drain_threads
+from artemis.channels.desktop.window_events import _restore_after_computer
 from artemis.config.settings import load_settings
 from artemis.delta_update_client import PreparedLaunch
 from artemis.i18n import current_language, set_language, t
@@ -435,6 +436,9 @@ def finish_settings_restart(window: DesktopWindow, bridge_cls: type[Any]) -> Non
     window._append_chat("Sistem", t("Ayarlar uygulandı; yeni sohbet başladı."))
     window._show_voice_state("off")
     window.pet.set_busy(False)
+    # Yeni köprüde bilgisayar kipi kapalı başlar; pet ve pencere de öyle görünmeli.
+    window._show_steering(False)
+    _restore_after_computer(window)
     # Demo kipi yeniden kurulumda da demo fabrikasını korur; gerçek runtime açılmaz.
     window.bridge = bridge_cls(window._config_path, window._runtime_factory)
     if not window._demo:

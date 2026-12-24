@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 
 # Doğrulama hiç çalışamadıysa kanıt bu önekle başlar; düzeltme turu (session.py) buna bakar.
 VERIFY_NOT_RUN = "Doğrulama çalışamadı"
+VIDEO_IDLE = "video oynamıyor"
 
 # #119: eylem JSON'u kısadır; model oturum boyunca bellekte sıcak kalır (yalnız Ollama okur).
 _ACTION_NUM_PREDICT = 512
@@ -139,7 +140,7 @@ class VerifyMixin(ObservationMixin):
         zaten yapılmış olabilir, yalnız doğrulanamamıştır.
         """
         if await self._playing_state() is False:
-            evidence = "video oynamıyor; oynat ya da izle düğmesine basılmalı"
+            evidence = f"{VIDEO_IDLE}; oynat ya da izle düğmesine basılmalı"
             self._audit.emit(
                 "computer_verify", turn_id=turn_id, verified=False, evidence=evidence,
                 os_check="contradiction",

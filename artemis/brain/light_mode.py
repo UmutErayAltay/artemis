@@ -1170,13 +1170,13 @@ def keep_own_words(
 ) -> Completion:
     """Modelin ilk `computer_use` hedefini kullanıcının kendi cümlesiyle değiştirir.
 
-    `artemis-4b` "animeyi başlatır mısın?" isteğini "Anime oynatıcısını aç ve etkin pencereyi…"
-    diye yazdı ve başka sekmedeki dizi açıldı (2026-12-24). Sonraki çağrılar modelindir."""
+    "animeyi başlatır mısın?" "Anime oynatıcısını aç…" olunca başka dizi açıldı (2026-12-24)."""
     if (
         light is None
         or not any(c.name == "computer_use" for c in completion.tool_calls)
+        # Başka araç çalıştıysa modelin hedefi onun sonucunu (panodaki adres) taşıyor olabilir.
         or any(
-            c.name == "computer_use"
+            c.name not in _PREPARES_SCREEN
             for s in turn.record_steps
             for c in getattr(s, "tool_calls", ())
         )

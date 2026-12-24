@@ -1191,7 +1191,9 @@ class DesktopBridge:
         if on and not runtime.context.settings.computer_use.enabled:
             return False
         host = runtime.context.services.get("computer_host")
-        if not on and isinstance(host, ComputerHost) and host.active:
+        steering = runtime.runner.steering
+        running = steering is not None and steering.running
+        if not on and (running or isinstance(host, ComputerHost) and host.active):
             self.cancel_active()
         try:
             asyncio.run_coroutine_threadsafe(runtime.runner.set_steering(on), loop)

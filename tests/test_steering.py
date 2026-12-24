@@ -19,9 +19,15 @@ from artemis.channels.steering import Steering, is_command, read_command
 ACT = (
     "One Piece sekmesini aç", "animeyi başlat", "tam ekrana al", "biraz aşağı kaydır",
     "sonraki bölüm", "videoyu durdur", "geri gel, sonra ayarları açar mısın?",
-    "arama kutusuna tıkla",
+    "arama kutusuna tıkla", "videoyu kapatabilir misin", "filmi izleyelim", "bölümü atlayalım",
+    "One Piece sekmesini açabilir misin?", "şarkıyı çal", "sayfayı değiştir", "İzle'ye bas",
+    "biraz geri", "sesi kıs", "Arama kutusuna yaz: dondurma aç",
 )
 NOISE = (
+    "Bu kış çok soğuk", "Baş ağrısı çekiyorum", "Geç kaldık hadi gidelim dedi", "bir ara konuşuruz",
+    "bu yaz tatile gidiyoruz", "sonraki hafta görüşürüz", "kapıyı aç dedi",
+    # Riskli iş çağrılmadan duyulan sözle başlamaz; "Artemis" diyerek istenir.
+    "yazdığımı sil", "Ayşe'ye mesaj gönder", "siparişi onayla", "hemen abone ol",
     "Nakama o mamoru tame ni tatakau", "ben de öyle düşünmüştüm aslında", "teşekkürler",
     "dün akşam arkadaşlarla oturduk uzun uzun konuştuk sonra eve gelip film açtık işte öyle",
 )
@@ -107,7 +113,7 @@ async def test_a_failed_check_is_not_reported_as_done(tmp_path: Path) -> None:
     runner, *_ = build(tmp_path, replies=(DONE, "bozuk", "bozuk"))
     await runner.set_steering(True)
     result = await runner.run("animeyi başlat")
-    assert result.text == "Yaptım ama ekranda doğrulayamadım."
+    assert result.text == "Denedim ama olduğunu ekranda doğrulayamadım."
 
 
 async def test_tainted_or_unattended_text_never_steers(tmp_path: Path) -> None:
@@ -191,3 +197,60 @@ async def _say_without_settling(controller: Any) -> None:
     from artemis.channels.voice.contracts import AudioSegment
 
     await controller._handle_utterance(AudioSegment(b"\x00\x00", 50.0, 51.0))
+
+
+@pytest.mark.parametrize(
+    "text", ["Ekranı kontrol et, ne yazıyor?", "Bilgisayarı kontrol et, virüs var mı?"]
+)
+def test_asking_to_check_the_screen_does_not_open_the_mode(text: str) -> None:
+    assert read_command(text, False) is None
+
+
+def test_search_words_ending_in_ma_are_not_a_refusal() -> None:
+    for text in ("Arama kutusuna yaz: dondurma", "görüntülü arama"):
+        assert read_command(text, True) != ("stop", ""), text
+
+
+async def test_a_stopped_send_gives_no_permission_to_the_next_command(tmp_path: Path) -> None:
+    runner, _, vision, _ = build(tmp_path, replies=(DONE, YES))
+    await runner.set_steering(True)
+    started, complete = asyncio.Event(), vision.complete
+
+    async def hang(*_: Any, **__: Any) -> Any:
+        started.set()
+        await asyncio.Event().wait()
+
+    vision.complete = hang
+    task = asyncio.create_task(runner.run("Ahmet'e merhaba mesajı gönder"))
+    await asyncio.wait_for(started.wait(), 5)
+    runner.cancel_current()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await runner.run("dur")
+    vision.complete = complete
+    await runner.run("tam ekrana al")
+    assert "merhaba" not in str(vision.seen)
+    assert "merhaba" not in runner.loop.context.earlier_text
+
+
+async def test_turning_the_mode_off_stops_a_step_that_is_starting(tmp_path: Path) -> None:
+    runner, *_ = build(tmp_path)
+    assert runner.steering is not None
+    await runner.set_steering(True)
+    stopped: list[bool] = []
+    runner.cancel_current = lambda: stopped.append(True) or True  # type: ignore[method-assign]
+    runner.steering.running = True
+    await runner.set_steering(False)
+    assert stopped == [True]
+
+
+async def test_the_answer_window_does_not_let_the_video_steer() -> None:
+    controller, runner, _, _ = _continuous(["sana bir şey soracağım"], continuous=False)
+    runner.steering = SimpleNamespace(active=True)
+    controller._followup_until, controller._awaiting_followup = 1e9, False
+    try:
+        await _say(controller, 50.0)
+        assert runner.commands == []
+    finally:
+        await controller.close()

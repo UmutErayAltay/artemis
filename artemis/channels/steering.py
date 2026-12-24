@@ -25,6 +25,7 @@ from artemis.brain.conversation import ToolExchange, TurnRecord
 from artemis.brain.models import Message, ToolCall
 from artemis.brain.ollama_options import unload_local_models
 from artemis.computer.planner import SessionMemory, StepRecord
+from artemis.computer.session_verify import VIDEO_IDLE
 from artemis.config.work_profile import effective_settings_for_profile
 from artemis.i18n import t
 from artemis.safety.gate import TurnState
@@ -54,17 +55,33 @@ _OFF = re.compile(
     rf"\s+(?:kapat|cik|bitir){_ASK})(?:\W+(?:artemis|tesekkurler|sagol))*"
 )
 _STOP = re.compile(r"(?:(?:artemis|tamam|hayir)\W+)*(?:dur|bekle|iptal|vazgec|yapma|stop)(?: dur)?")
+
+# Emir Türkçe harflerle ve cümlecik sonunda aranır: "bu kış çok soğuk", "bir ara konuşuruz" ve
+# "kapıyı aç dedi" komut değildir.
 _VERBS = (
-    "ac|baslat|oynat|izle|izlet|durdur|duraklat|surdur|kapat|tikla|bas|gir|gec|gecir|git|getir|don|"
-    "dondur|bul|ara|arat|yaz|sec|kaydir|in|cik|sar|al|buyut|kucult|indir|yukselt|artir|azalt|kis|"
-    "yenile|kaydet|gonder|isaretle|doldur|surukle|kopyala|yapistir|goster|gizle|atla|devam et|"
-    "click|open|close|play|pause|scroll|press|type"
+    "aç|başlat|oynat|izle|izlet|durdur|duraklat|sürdür|kapat|tıkla|bas|gir|geç|geçir|git|gid|getir|"
+    "dön|döndür|bul|ara|arat|yaz|seç|kaydır|in|çık|sar|al|büyüt|küçült|indir|yükselt|artır|azalt|"
+    "kıs|yenile|kaydet|gönder|işaretle|doldur|sürükle|kopyala|yapıştır|göster|gizle|atla|çal|"
+    "değiştir|sil|devam (?:et|ed)"
+)
+_FORMS = (
+    r"(?:sana|sene|y?[ıiuü]n(?:[ıiuü]z)?|y?[ıiuü]ver(?:sene)?|y?[ae]l[ıi]m|"
+    r"(?:[aeıiuü]?r|y?[ae]bilir) m[ıiuü]s[ıiuü]n(?:[ıiuü]z)?)?"
 )
 _COMMAND = re.compile(
-    rf"(?<!\w)(?:(?:{_VERBS}){_ASK}|tam ekran|(?:sonraki|onceki)\s+\w+|"
-    r"(?:biraz |daha )*(?:geri|ileri|asagi|yukari))(?!\w)"
+    rf"(?<!\w)(?:(?:{_VERBS}){_FORMS}|tam ekran|(?:biraz |daha )*(?:geri|ileri|aşağı|yukarı)|"
+    r"(?:sonraki|önceki) (?:bölüm|video|sayfa|sekme|şarkı|parça)\w*)"
+    r"(?:\s+(?:lütfen|artık|şimdi|hadi|tamam|artemis))*\s*(?=$|[.,;:!?…])"
 )
-_NEGATED = re.compile(rf"(?<!\w)(?:{_VERBS})(?:[iu]?[ln])?m[ae](?:yin(?:iz)?|sana|sene)?(?=\W*$)")
+_NEGATED = re.compile(
+    r"(?<!\w)(?:ac|baslat|oynat|izle|kapat|tikla|bas|gir|gec|git|yaz|sec|kaydir|al|gonder|sil|indir|"
+    r"kaydet|degistir)m[ae](?:yin(?:iz)?|sana|sene)?(?=\W*$)"
+)
+# Güvenlik kuralları izni kullanıcının sözünden okur; hoparlördeki ses bu izni veremez.
+_RISKY = re.compile(
+    r"(?<!\w)(?:gonder|paylas|yayinla|satin al|siparis|ode(?!v)|mesaj|yorum|sil(?!eg)|kaldir|"
+    r"bosalt|bicimlendir|onayla|kabul et|abone ol)"
+)
 _QUESTION = re.compile(
     r"\?\s*$|(?<!\w)(?:nedir|neden|niye|nicin|nasil|kac|kim|ne zaman|hava|hatirlat\w*)(?!\w)"
 )
@@ -77,16 +94,21 @@ def _fold(text: str) -> str:
     return text.replace("İ", "i").replace("I", "ı").lower().translate(_FOLD)
 
 
+def _commands(text: str) -> bool:
+    lowered = text.replace("İ", "i").replace("I", "ı").lower()
+    return _COMMAND.search(" ".join(lowered.split())) is not None
+
+
 def is_command(text: str) -> bool:
     """Kısa ve emir biçiminde mi. Uyandırma sözcüğü olmadan yalnız bunlar kabul edilir:
     hoparlördeki dizinin sesi de mikrofona gelir."""
     folded = _fold(text)
-    if len(re.findall(r"\w+", folded)) > MAX_COMMAND_WORDS:
+    if len(re.findall(r"\w+", folded)) > MAX_COMMAND_WORDS or _RISKY.search(folded):
         return False
     bare = folded.strip(_EDGES)
     return bool(
         _OFF.fullmatch(bare) or _STOP.fullmatch(bare)
-        or _NEGATED.search(folded) or _COMMAND.search(folded)
+        or _NEGATED.search(folded) or _commands(text)
     )
 
 
@@ -95,7 +117,9 @@ def read_command(text: str, active: bool) -> tuple[Kind, str] | None:
     folded = _fold(text)
     found = _ON.match(folded) if len(folded) == len(text) else None
     if found is not None:
-        return "on", text[found.end():].strip()
+        rest = text[found.end():].strip()
+        # "Ekranı kontrol et, ne yazıyor?" bakma isteğidir, kipi açmaz.
+        return None if _QUESTION.search(_fold(rest)) and not _commands(rest) else ("on", rest)
     if not active:
         return None
     bare = folded.strip(_EDGES)
@@ -103,7 +127,7 @@ def read_command(text: str, active: bool) -> tuple[Kind, str] | None:
         return "off", ""
     if _STOP.fullmatch(bare) or _NEGATED.search(folded):
         return "stop", ""
-    if _QUESTION.search(folded) and not _COMMAND.search(folded):
+    if _QUESTION.search(folded) and not _commands(text):
         return None
     return ("act", text.strip()) if bare else None
 
@@ -118,28 +142,35 @@ class Steering:
         self._on_change = on_change
         self._idle = idle
         self._timer: asyncio.TimerHandle | None = None
-        self._previous: tuple[str, str] | None = None  # (önceki komut, nasıl bitti)
+        # Yalnız biten komut; durdurulan iş sonraki komuta not ya da izin olarak taşınmaz.
+        self._previous = ""
         self._interrupted = False
         self._unload: asyncio.Future[None] | None = None  # çöp toplayıcı görevi yarıda bırakmasın
         self.active = False
+        self.running = False  # ekran adımı başladı ya da başlamak üzere
 
     def set_active(self, on: bool) -> None:
-        self._rest()
+        self.pause()
         if on:
             self._wait_for_next()
         if on == self.active:
             return
-        self.active, self._previous = on, None
+        self.active, self._previous = on, ""
         self._loop.context.audit.emit("steering", active=on)
         self._on_change(on)
 
-    def _rest(self) -> None:
+    def pause(self) -> None:
+        """Tur sürerken boşta kalma süresi işlemez."""
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
 
+    def resume(self) -> None:
+        if self.active:
+            self._wait_for_next()
+
     def _wait_for_next(self) -> None:
-        self._rest()
+        self.pause()
         self._timer = asyncio.get_running_loop().call_later(self._idle, self._expire)
 
     def _expire(self) -> None:
@@ -164,19 +195,22 @@ class Steering:
         self.set_active(kind != "off")
         reason, record = "completed", None
         if goal:
-            self._rest()  # iş sürerken süre işlemez
+            self.pause()
+            self.running = True
             try:
                 reason, answer, record = await self._act(goal, state)
-            except _OuterTaskCancelled as cancellation:
+            except asyncio.CancelledError as error:
                 self._interrupted = True
-                audit.emit(
-                    "turn_cancelled", turn_id=state.turn_id,
-                    cleanup_pending=cancellation.cleanup_pending,
+                pending = isinstance(error, _OuterTaskCancelled) and error.cleanup_pending
+                audit.emit("turn_cancelled", turn_id=state.turn_id, cleanup_pending=pending)
+                stopped = RunResult(
+                    text=t("Durdum."), stop_reason="cancelled", turn_id=state.turn_id,
+                    tool_calls=1, elapsed_seconds=monotonic() - started,
                 )
+                audit.emit("turn_end", **stopped.model_dump(mode="json"))
                 raise
             finally:
-                if self.active:
-                    self._wait_for_next()
+                self.running = False
         elif kind == "on":
             answer = t("Bilgisayar bende. Ne yapayım?")
         elif kind == "off":
@@ -195,12 +229,12 @@ class Steering:
         loop, context = self._loop, self._loop.context
         if loop.cleanup_pending:
             return "cleanup_pending", t("Önceki adım hâlâ duruyor; birazdan yeniden söyle."), None
-        previous, self._previous = self._previous, (goal, "yarıda kaldı")
+        previous, self._previous = self._previous, ""
         memory = SessionMemory()
-        if previous is not None:
-            memory.add(StepRecord(note=f'Önceki komut ({previous[1]}): "{previous[0]}"'))
+        if previous:
+            memory.add(StepRecord(note=f'Önceki komut (bitti): "{previous}"'))
         context.services["computer_memory"] = {"turn_id": state.turn_id, "memory": memory}
-        context.user_text, context.earlier_text = goal, previous[0] if previous else ""
+        context.user_text, context.earlier_text = goal, ""
         call = ToolCall(id=state.turn_id, name="computer_use", arguments={"goal": goal[:500]})
         created_at = datetime.now(UTC).isoformat(timespec="seconds")
         try:
@@ -215,10 +249,12 @@ class Steering:
         except TimeoutError:
             return "timeout", t("Süre doldu; adım yarıda kaldı."), None
         if result.success:
-            self._previous = (goal, "bitti")
+            self._previous = goal
             answer = t("Tamam.")
+        elif VIDEO_IDLE in result.message:
+            answer = t("Denedim ama video oynamıyor.")
         elif result.data.get("reason") == "done":
-            answer = t("Yaptım ama ekranda doğrulayamadım.")
+            answer = t("Denedim ama olduğunu ekranda doğrulayamadım.")
         else:
             answer = result.message
         private = loop._result_private(result)

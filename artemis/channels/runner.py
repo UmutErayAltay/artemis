@@ -105,6 +105,8 @@ class CommandRunner:
         async with self._lock:
             if not self.loop.cleanup_pending:
                 self.loop.context.cancelled.clear()
+            if self.steering is not None:
+                self.steering.pause()
             task = asyncio.current_task()
             if task is None:
                 return await self._run_locked(
@@ -130,6 +132,8 @@ class CommandRunner:
             finally:
                 if self._active_task is task:
                     self._active_task = None
+                if self.steering is not None:
+                    self.steering.resume()
                 if self.steering is None or not self.steering.active:
                     await unload_local_models(self.loop.context.settings)
                 if not self.loop.cleanup_pending:
@@ -140,6 +144,8 @@ class CommandRunner:
         if self.steering is None:
             return
         self.steering.set_active(on)
+        if not on and self.steering.running:
+            self.cancel_current()
         if not on and not self._lock.locked():
             await unload_local_models(self.loop.context.settings)
 

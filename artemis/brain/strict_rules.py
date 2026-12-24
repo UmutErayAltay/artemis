@@ -213,8 +213,9 @@ def wants_fullscreen(goal: str) -> bool:
 
 
 _PLAYBACK_REQUEST = re.compile(
-    rf"(?=.*(?<!\w)(?:anime|dizi|film|video|b[öo]l[üu]m|fragman|klip|movie|episode))"
-    rf".*(?<!\w)(?:ba[şs]lat{_NOT}|oynat{_NOT}|izlet{_NOT}|play(?!list))",
+    r"\A(?=.*(?<!\w)(?:anime|dizi|film|video|b[öo]l[üu]m|fragman|klip|movie|episode))"
+    r"(?!.*(?<!\w)(?:durdur|duraklat|b[ıi]rak|kapat|dondur|pause|stop|close|google play))"
+    r".*(?<!\w)(?:(?:ba[şs]lat|oynat|izlet)(?!m[ae]|[ıi]l|[ıi]c[ıi])|play(?!\w| store))",
     re.IGNORECASE | re.DOTALL,
 )
 

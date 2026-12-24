@@ -14,6 +14,7 @@ from test_computer_uia import DONE, YES, Env
 from artemis.brain.light_mode import LightState, forced_screen_call, keep_own_words
 from artemis.brain.models import Completion, ToolCall
 from artemis.brain.screen_question import asked_screen_call, screen_question_due
+from artemis.brain.strict_rules import wants_playback
 from artemis.computer.windows import media_playing
 from artemis.config.settings import ComputerUseConfig, EndpointConfig, ModelConfig, Settings
 from artemis.safety.audit import AuditLog
@@ -47,6 +48,8 @@ def test_tam_ekrana_alir_misin_is_a_request() -> None:
 def test_asking_to_use_the_browser_does_not_end_page_work() -> None:
     answer = "One Piece için uygulama bulamadım. Tarayıcıda açayım mı?"
     assert screen_question_due(turn(MISHEARD, FAILED_APP), MISHEARD, answer)
+    for other in ("Bulamadım. Emin misin?", "Bulamadım. Kime göndereyim?"):
+        assert not screen_question_due(turn(MISHEARD, FAILED_APP), MISHEARD, other), other
     # Başarısız adım yoksa modelin sorusu kullanıcıya kalır; yıkıcı işte de kod başlatmaz.
     assert not screen_question_due(turn(MISHEARD), MISHEARD, answer)
     destructive = "sitedeki hesabımı sil"
@@ -105,8 +108,23 @@ def test_first_goal_is_the_users_own_sentence() -> None:
 
     assert goal(PLAY) == PLAY
     assert goal("onu başlat, anime sekmesini aç") == "Anime oynatıcısını aç"  # önceki söze bağlı
+    read = [SimpleNamespace(tool_calls=[ToolCall(id="0", name="clipboard_read", arguments={})])]
+    assert goal(PLAY, read) == "Anime oynatıcısını aç"  # hedef okunan değeri taşıyor olabilir
     earlier = [SimpleNamespace(tool_calls=[ToolCall(id="0", name="computer_use", arguments={})])]
     assert goal(PLAY, earlier) == "Anime oynatıcısını aç"  # ikinci deneme modelindir
+
+
+@pytest.mark.parametrize(
+    ("goal", "plays"),
+    [
+        ("animeyi başlat", True), ("One Piece animesini başlatıp tam ekrana al", True),
+        ("videoyu oynat", True), ("video oynatmayı durdur", False),
+        ("video oynatıcıyı kapat", False), ("başlatılan videoyu kapat", False),
+        ("Google Play'de film ara", False), ("video player ayarlarını aç", False),
+    ],
+)
+def test_only_a_request_to_play_expects_a_playing_video(goal: str, plays: bool) -> None:
+    assert wants_playback(goal) is plays
 
 
 class Player(Browser):

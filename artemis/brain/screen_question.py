@@ -68,6 +68,11 @@ _ASKS_FIRST = re.compile(
 )
 # "Ayşe'ye yaz: geç kalma": iki noktadan sonraki ilk cümle dikte edilen metindir, vazgeçme değil.
 _DICTATED = re.compile(r"((?<!\w)(?:yaz|de|sor|gonder|at|birak)(?:ar misin)?\s*:)[^.!?\n]*")
+# Uygulama sanılan site/dizi açılamayınca gelen gereksiz soru; kullanıcı işi zaten istemiştir.
+_OFFERS_BROWSER = re.compile(
+    r"(?<!\w)(?:web|tarayici|sekme|computer.?use|brave|chrome|edge|firefox)[^.!?]*"
+    r"(?<!\w)(?:ac|ara|bak|yap)[aei]?y?[aei]yim mi(?!\w)"
+)
 _OPENERS = frozenset({"open_application", "open_url"})
 _OPEN_WORDS = re.compile(
     r"(?:ac|baslat|calistir|git|gir|getir|goster|bak|ver|uygulama|program|site|misin)\w*|"
@@ -131,8 +136,10 @@ def screen_question_due(turn: _Turn, request: str, answer: str) -> bool:
         # sürer; uygulama işinde ("photoshop'u aç") başarısızlık kullanıcıya söylenir.
         or (failed and not about_a_page(request))
         or (not light.retried_text and names_only_screen_tool(request))
-        # "Uygulama yok, tarayıcıda açayım mı?": kullanıcı işi zaten istedi, izin yeniden sorulmaz.
-        or (not failed and (_CONSENT.search(answer) or _ASKS_FIRST.search(_folded(answer))))
+        or _CONSENT.search(answer)
+        or _ASKS_FIRST.search(
+            _OFFERS_BROWSER.sub("", _folded(answer)) if failed else _folded(answer)
+        )
         # "Tekrar deneme" önceki isteği hedef yapar; vazgeçme sözü bu turun metnindedir.
         or any(_DECLINED.search(_DICTATED.sub(r"\1", _folded(t))) for t in (request, turn.text))
         or _only_opened(request, calls)

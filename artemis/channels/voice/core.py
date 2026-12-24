@@ -598,8 +598,9 @@ class VoiceController(LiveStepsMixin):
         self.on_timing("stt_final", self.clock())
         # Bilgisayar kipinde çağrılmadan gelen söz yalnız emir biçimindeyse komuttur.
         overheard = (
-            self._steered and not (is_ptt or self.continuous)
-            and self.clock() > self._followup_until
+            self._steered and not is_ptt
+            # Yalnız "Artemis" denince açılan pencere sayılır; yanıt sonrası açılan sayılmaz.
+            and not (self._awaiting_followup and self.clock() <= self._followup_until)
             and find_wake_word(transcript, self.config.wake_word) is None
         )
         toggle = None if is_ptt else self._continuous_toggle(transcript)
@@ -631,7 +632,7 @@ class VoiceController(LiveStepsMixin):
             # burada yalnız komut metni bulut sürümüyle değişir.
             command = await self._cloud_command(uid, segment, command)
         if overheard and command and not is_command(command):
-            self.on_transcript(t("Komut gibi değil, yok sayıldı."))
+            self.on_transcript(t("Yok sayıldı; komutsa Artemis diyerek söyle."))
             self._event(uid, "terminal", outcome="rejected", reason="no_wake")
             return
         # Geçersizleşen yakalama, ekrandaki yeni onayı/çıktıyı kesmemeli: epoch önce (K12 S1).
