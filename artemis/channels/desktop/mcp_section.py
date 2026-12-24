@@ -137,7 +137,7 @@ class MCPSection(QWidget):
 
         box, listing = group(
             t("Tanımlı MCP sunucuları"),
-            t("Yerel stdio MCP sunucuları yalnız çağrı anında başlar; liste boşsa süreç açılmaz."),
+            t("Artemis'e ek araçlar sağlayan yerel programlar; yalnız çağrılınca çalışır."),
             divided=False,
             help=t(
                 "Sunucu üçüncü taraf koddur: ağ ve dosya işlerini kendi yapar. "
@@ -158,7 +158,7 @@ class MCPSection(QWidget):
         self.server_area = ListWithEmpty(
             self.server_list,
             t("Tanımlı MCP sunucusu yok"),
-            t("Liste boşken hiçbir MCP sunucu süreci başlatılmaz."),
+            "",
             t("Sunucu ekle"),
             height=200,
         )
@@ -243,7 +243,6 @@ class MCPSection(QWidget):
         else:
             self.server_area.show_empty(
                 t("Tanımlı MCP sunucusu yok"),
-                t("Liste boşken hiçbir MCP sunucu süreci başlatılmaz."),
                 action=True,
             )
         self._sync_buttons()
@@ -257,6 +256,8 @@ class MCPSection(QWidget):
 
     def _sync_buttons(self, *_args: object) -> None:
         has_items = bool(self._servers)
+        for button in (self.test_button, self.edit_button, self.delete_button):
+            button.setVisible(has_items)
         has_selection = self._selected_server() is not None
         testing = self._test_thread is not None
         editable = not self._demo

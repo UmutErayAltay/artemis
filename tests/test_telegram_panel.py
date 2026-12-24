@@ -283,6 +283,7 @@ def test_vault_failure_points_to_env_var(
     settle(panel)
     assert "ARTEMIS_TELEGRAM_BOT_TOKEN" in panel.message.text()
     assert FAKE_TOKEN not in panel.message.text() and store == {}
+    assert panel._pair_box.isHidden() and panel.message.isVisibleTo(panel)  # hata gizlenmez
     panel.deleteLater()
 
 

@@ -70,6 +70,7 @@ class SkillsSection(QWidget):
         layout.addWidget(invalid_box)
         folder_box, folder = group(t("Beceri klasörü"))
         layout.addWidget(folder_box)
+        self._valid_box = valid_box
         self._invalid_box, self._folder_box = invalid_box, folder_box
         self.invalid_list = QListWidget()
         self.invalid_list.setAccessibleName(t("Geçersiz beceri dosyaları"))
@@ -142,6 +143,7 @@ class SkillsSection(QWidget):
         else:
             if not self._settings.skills.enabled:
                 self.valid_area.show_empty(t("Beceriler kapalı"))
+                self.notice.setText(t("Kutuyu açıp Kaydet'e basınca becerilerin burada görünür."))
             else:
                 self.folder_label.setText(str(skills_dir(self._settings)))
                 catalog = load_skills(self._settings)
@@ -170,6 +172,7 @@ class SkillsSection(QWidget):
             self._folder_box, self.delete_button, self.edit_button, self.try_button,
         ):
             widget.setVisible(enabled)
+        self._valid_box.setVisible(enabled or self._settings is None)
         self._invalid_box.setVisible(enabled and bool(self.invalid_list.count()))
         self.open_button.setEnabled(enabled and not self._demo)
         # Boş-etkin durumda tek birincil eylem boş durumdaki düğmedir; üstteki yalnız liste

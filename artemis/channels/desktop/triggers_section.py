@@ -93,8 +93,8 @@ class TriggersSection(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(24)
 
-        box, listing = group(t("Tanımlı tetikleyiciler"), divided=False)
-        layout.addWidget(box)
+        self._list_box, listing = group(t("Tanımlı tetikleyiciler"), divided=False)
+        layout.addWidget(self._list_box)
         self.trigger_list = QListWidget()
         self.trigger_list.setAccessibleName(t("Tanımlı tetikleyiciler"))
         self.trigger_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
@@ -120,8 +120,8 @@ class TriggersSection(QWidget):
             )
         ))
 
-        c_box, c_listing = group(t("Koşullu öneri zincirleri"), divided=False)
-        layout.addWidget(c_box)
+        self._chain_box, c_listing = group(t("Koşullu öneri zincirleri"))
+        layout.addWidget(self._chain_box)
         self.chain_list = QListWidget()
         self.chain_list.setAccessibleName(t("Koşullu öneri zincirleri"))
         self.chain_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
@@ -173,6 +173,9 @@ class TriggersSection(QWidget):
         try:
             settings = load_settings(self._config_path)
         except (OSError, ValueError):
+            self._list_box.show()
+            self._chain_box.show()
+            self.refresh_button.show()
             self.notice.setText(t("Ayar dosyası okunamadı."))
             self.trigger_area.show_empty(t("Tetikleyiciler okunamadı"))
             self.chain_area.show_empty(t("Tetikleyiciler okunamadı"))
@@ -181,13 +184,19 @@ class TriggersSection(QWidget):
             return
         items = settings.triggers.items
         chains = settings.triggers.chains
+        shown = settings.triggers.enabled or bool(items or chains)
+        self._list_box.setVisible(shown)
+        self._chain_box.setVisible(shown)
+        self.refresh_button.setVisible(bool(items))
         self.add_button.setVisible(bool(items))
         self.add_button.setEnabled(not self._demo and len(items) < MAX_TRIGGERS)
         self.add_chain_button.setVisible(bool(chains))
         self.add_chain_button.setEnabled(not self._demo and len(chains) < MAX_CHAINS)
-        if (items or chains) and not settings.triggers.enabled:
+        if not settings.triggers.enabled:
             self.notice.setText(
-                t("Tetikleyiciler kapalı: yukarıdaki kutuyu açınca kendiliğinden kaydedilir.")
+                t("Tetikleyiciler kapalı; kutuyu açıp Kaydet'e basınca çalışır.")
+                if shown
+                else t("Kutuyu açıp Kaydet'e basınca tetikleyicilerin burada görünür.")
             )
         if (settings.triggers.enabled or items or chains) and not settings.proactive.enabled:
             self.warning_row.show()
@@ -445,4 +454,4 @@ class TriggersSection(QWidget):
     def _tick_proactive(self) -> None:
         self.proactive_requested.emit()
         self.proactive_button.hide()
-        self.proactive_warning.setText(t("Zamanlı işler işaretlendi; kendiliğinden kaydedilir."))
+        self.proactive_warning.setText(t("Zamanlı işler işaretlendi; Kaydet'e bas."))

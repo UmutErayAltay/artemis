@@ -1370,6 +1370,12 @@ def test_save_button_beside_revert_writes_now_and_requests_apply(tmp_path: Path,
     assert writes == []
     panel.save_button.click()
     assert writes == [True] and not panel._dirty and applied == [True]
+    # Kaydedince Kaydet gider; "geri al" açılıştaki hâle dönebilmek için kalır.
+    assert panel.save_button.isHidden() and not panel.revert_button.isHidden()
+    panel.routines_enabled.setChecked(True)
+    assert not panel.save_button.isHidden() and panel.routines._list_box.isHidden()
+    panel.save_button.click()  # liste, ertelenebilen yeniden başlatmayı beklemeden açılır
+    assert not panel.routines._list_box.isHidden()
     panel.deleteLater()
 
 

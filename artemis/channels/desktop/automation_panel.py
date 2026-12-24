@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from artemis.channels.desktop import themes
 from artemis.channels.desktop.page_kit import (
+    AutoHideLabel,
     CurrentPageStack,
     EmptyState,
     make_card,
@@ -45,7 +46,6 @@ from artemis.config.settings import load_settings
 from artemis.i18n import t
 from artemis.proactive.daily_summary import parse_day, summary_path
 from artemis.proactive.routines import RoutinesError, RoutineStore
-from artemis.proactive.schedule import format_local
 from artemis.proactive.store import ProactiveStore, ProactiveStoreError
 from artemis.tools.base import ToolResult
 from artemis.tools.plugins.research import JobArguments
@@ -82,11 +82,12 @@ def _human_day(day: date) -> str:
 
 
 def _human_when(moment: datetime, now: datetime) -> str:
-    """'Bugün 10:42' ya da '15 Oca 10:42'."""
+    """'Bugün 10:42', '15 Oca 10:42'; başka yılsa '15 Oca 2025 10:42'."""
     clock = moment.strftime("%H:%M")
     if moment.date() == now.date():
         return t("Bugün {clock}").format(clock=clock)
-    return f"{moment.day} {t(_MONTHS[moment.month - 1])[:3]} {clock}"
+    year = "" if moment.year == now.year else f" {moment.year}"
+    return f"{moment.day} {t(_MONTHS[moment.month - 1])[:3]}{year} {clock}"
 
 
 def _summary_subtitle(line: str, day: date) -> str:
@@ -199,7 +200,9 @@ def load_snapshot(config_path: Path) -> dict[str, Any]:
             for item in settings.triggers.items:
                 moment = store.last_delivered(f"trigger:{item.name}:")
                 if moment is not None:
-                    found.append((moment, {"name": item.name, "when": format_local(moment, tz)}))
+                    found.append((moment, {"name": item.name, "when": _human_when(
+                        moment.astimezone(tz), datetime.now(tz),
+                    )}))
         except ProactiveStoreError:
             pass
         found.sort(key=lambda pair: pair[0], reverse=True)
@@ -227,7 +230,7 @@ def demo_snapshot() -> dict[str, Any]:
             {"day": "2026-01-13", "line": t("13 Ocak: 11 araç çağrısı, 1 onay"), "path": ""},
         ]},
         "notices": {"enabled": True, "proactive_off": False, "items": [
-            {"name": t("İndirilenler"), "when": "2026-01-14 17:20"},
+            {"name": t("İndirilenler"), "when": t("14 Oca 18:05")},
         ]},
     }
 
@@ -250,24 +253,22 @@ class _Card:
     ) -> None:
         self.frame, lay = make_card()
         heading = make_label(title, "sectionTitle")
-        lay.addLayout(with_help(heading, help)) if help else lay.addWidget(heading)
+        header = QHBoxLayout()
+        header.addLayout(with_help(heading, help), 1) if help else header.addWidget(heading, 1)
+        self.link = QPushButton(t("Ayarlar"))
+        self.link.setObjectName("ghost")
+        self.link.setAccessibleName(t("{title} ayarlarını aç").format(title=title))
+        self.link.setProperty("section", settings_section)  # panelin tek yuvası okur
+        header.addWidget(self.link)
+        lay.addLayout(header)
         self.rows_box = QWidget()
         self.rows = QVBoxLayout(self.rows_box)
         self.rows.setContentsMargins(0, 0, 0, 0)
         self.rows.setSpacing(8)
         self.empty = EmptyState(*empty)
-        self.disabled = QWidget()
-        off = QHBoxLayout(self.disabled)
-        off.setContentsMargins(0, 0, 0, 0)
-        off.setSpacing(8)
         self.disabled_label = make_label("", "meta")
-        off.addWidget(self.disabled_label, 1)
-        self.link = QPushButton(t("Ayarlarda aç"))
-        self.link.setAccessibleName(t("{title} ayarlarını aç").format(title=title))
-        self.link.setProperty("section", settings_section)  # panelin tek yuvası okur
-        off.addWidget(self.link)
         self.stack = CurrentPageStack()
-        for page in (self.rows_box, self.empty, self.disabled):
+        for page in (self.rows_box, self.empty, self.disabled_label):
             self.stack.addWidget(page)
         lay.addWidget(self.stack)
 
@@ -290,10 +291,9 @@ class _Card:
         self.empty.set_text(title, body)
         self.stack.setCurrentIndex(1)
 
-    def show_disabled(self, text: str, *, link: bool = True) -> None:
+    def show_disabled(self, text: str) -> None:
         self._clear()
         self.disabled_label.setText(text)
-        self.link.setVisible(link)
         self.stack.setCurrentIndex(2)
 
 
@@ -309,7 +309,7 @@ def _row(
     lay.setSpacing(8)
     text = QVBoxLayout()
     text.setSpacing(2)
-    head = make_label(title, "fieldLabel")
+    head = make_label(title, "rowTitle")
     text.addWidget(head)
     if dot_color is None:
         text.addWidget(make_label(meta, "meta"))
@@ -384,25 +384,7 @@ class AutomationPanel(QWidget):
             (t("Henüz bildirim yok"), t("Bir tetikleyici çalışınca burada görünür.")),
             "Tetikleyiciler",
         )
-        self.notice = make_label("", "meta")
-        # Aynı konu iki yerde bölünmesin: izleme burada, kurulum Ayarlar'da (UX-06). Küçük
-        # bağlantılar ilgili Ayarlar bölümüne geçirir; kartlardaki "Ayarlarda aç" yalnız
-        # kapalıyken çıkar.
-        links = QHBoxLayout()
-        links.setSpacing(4)
-        links.addWidget(make_label(t("Ayarlar:"), "meta"))
-        self.settings_links: dict[str, QPushButton] = {}
-        for section in ("Rutinler", "Tetikleyiciler", "Gün özeti", "Araştırma"):
-            label = t(section)
-            link = QPushButton(label)
-            link.setObjectName("ghost")
-            link.setAccessibleName(t("{title} ayarlarını aç").format(title=label))
-            link.setProperty("section", section)
-            link.clicked.connect(self._open_settings)
-            self.settings_links[section] = link
-            links.addWidget(link)
-        links.addStretch(1)
-        layout.addLayout(links)
+        self.notice = AutoHideLabel()
         for card in (self.routines, self.research, self.summaries, self.notices):
             layout.addWidget(card.frame)
         layout.addWidget(self.notice)
@@ -416,7 +398,7 @@ class AutomationPanel(QWidget):
 
     def _set_loading(self) -> None:
         for card in (self.routines, self.research, self.summaries, self.notices):
-            card.show_disabled(t("Yükleniyor…"), link=False)
+            card.show_disabled(t("Yükleniyor…"))
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
@@ -459,7 +441,7 @@ class AutomationPanel(QWidget):
         self.summary_buttons.clear()
         if snap.get("error"):
             for card in (self.routines, self.research, self.summaries, self.notices):
-                card.show_disabled(snap["error"], link=False)
+                card.show_disabled(snap["error"])
             return
         self._render_routines(snap["routines"])
         self._render_research(snap["research"])
@@ -470,13 +452,11 @@ class AutomationPanel(QWidget):
     # --- kartlar -------------------------------------------------------------------
 
     def _button(
-        self, text: str, name: str, action: str, value: str, *, primary: bool = False,
+        self, text: str, name: str, action: str, value: str,
     ) -> QPushButton:
         button = QPushButton(text)
         button.setAccessibleName(name)
         button.setToolTip(name)
-        if primary:
-            button.setObjectName("primary")
         button.setProperty("action", action)  # tek bağlı yuva sender()'dan okur: lambda döngüsü yok
         button.setProperty("value", value)
         button.clicked.connect(self._row_clicked)
@@ -509,7 +489,7 @@ class AutomationPanel(QWidget):
             name = item["name"]
             run = self._button(
                 t("Çalıştır"), t("Rutini çalıştır: {name}").format(name=name),
-                "run", name, primary=True,
+                "run", name,
             )
             self.run_buttons[name] = run
             steps = t("{steps} adım").format(steps=item["steps"])
@@ -579,7 +559,7 @@ class AutomationPanel(QWidget):
 
     def _render_notices(self, data: dict[str, Any]) -> None:
         if not data["enabled"]:
-            text = (t("Bildirimler için proaktif olaylar da açık olmalı.")
+            text = (t("Bildirimler için Zamanlı işler de açık olmalı.")
                     if data["proactive_off"] else t("Tetikleyiciler kapalı."))
             self.notices.show_disabled(text)
             return

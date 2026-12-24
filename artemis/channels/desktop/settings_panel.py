@@ -674,6 +674,10 @@ class SettingsPanel(QWidget):
         self._set_dirty(False)
         if written:
             self.notice.setText(t("Kaydedildi"))
+            # Süren iş yeniden başlatmayı ertelerse tam yenileme gecikir; açılan özelliğin
+            # listesi beklemeden görünsün.
+            for section in (self.routines, self.skills, self.triggers):
+                section.refresh()
 
     def save_failed(self, text: str) -> None:
         """Kayıt reddedildi: değişiklik kirli kalır (bölüm noktaları durur), hata kalıcıdır."""
@@ -721,7 +725,8 @@ class SettingsPanel(QWidget):
         self._update_revert()
 
     def _update_revert(self) -> None:
-        """Düğme: kirli ya da kayıtlı hâl taban çizgisinden (tür-katı) farklıysa görünür."""
+        """Geri al: kirli ya da kayıtlı hâl taban çizgisinden (tür-katı) farklıysa görünür.
+        Kaydet: yalnız yazılmamış değişiklik varken; kaydedince kalması "olmadı" sandırıyordu."""
         if self._demo or self._baseline_dump is None or self._baseline_bytes is None:
             self.revert_button.setVisible(False)
             self.save_button.setVisible(False)
@@ -729,7 +734,7 @@ class SettingsPanel(QWidget):
         # Okunamayan/geçersiz config "değişti" sayılır: kullanıcı geri alabilsin.
         changed = self._dirty or not _same(self._dump(), self._baseline_dump)
         self.revert_button.setVisible(changed)
-        self.save_button.setVisible(changed)
+        self.save_button.setVisible(self._dirty)
 
     def _save_now(self) -> None:
         """Kaydet: bekleyen düzenleme hemen yazılır, pencere sekmeden çıkmayı beklemeden uygular."""
@@ -1041,7 +1046,10 @@ class SettingsPanel(QWidget):
                 if name in BUILTIN_AGENTS and name not in self.code_agents
                 else ""
             )
-            self.agent_list.addItem(f"{name} · {kind} · {command or '—'} · {status}{note}")
+            # Ad, tür ve komut çoğu zaman aynı sözcük: yineleneni yazma.
+            parts = dict.fromkeys((name, kind, command or "—", status))
+            self.agent_list.addItem(" · ".join(parts) + note)
+        self.agent_list.setFixedHeight(min(len(rows), 4) * 36 + 12)
         blocked = self.default_agent_combo.blockSignals(True)
         self.default_agent_combo.clear()
         for name, _kind, _command in rows:
@@ -1125,6 +1133,7 @@ class SettingsPanel(QWidget):
         self.github = thread
         self.github_button.setEnabled(False)
         self.github_list.clear()
+        self.github_list.setVisible(False)
         self.github_status.setText(t("{owner} repoları eşitleniyor…").format(owner=owner))
         start_unparented(thread)
 

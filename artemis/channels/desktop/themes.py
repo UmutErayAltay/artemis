@@ -103,6 +103,7 @@ QLabel#muted, QLabel#rawToolName, QLabel#eyebrow {{ color: {t['muted']}; }}
 QLabel#hint {{ color: {t['muted']}; font-size: 12px; }}
 QLabel#fieldLabel, QLabel#emptyBody {{ color: {t['muted']}; font-size: 13px; }}
 QLabel#meta {{ color: {t['muted']}; font-size: 12px; }}
+QLabel#rowTitle {{ font-size: 14px; }}
 QLabel#sectionTitle, QLabel#emptyTitle {{ font-size: 16px; font-weight: 600; }}
 QLabel#chip {{ background: {t['soft']}; border-radius: 8px; font-size: 13px;
  padding: 2px 8px; }}
@@ -167,6 +168,9 @@ QPushButton#voiceToggle:checked {{ border: 2px solid {t['accent']};
  color: {t['accent']}; padding: 3px 7px; }}
 QPushButton#danger {{ color: {t['error']}; border-color: {t['error']}; }}
 QPushButton#amber, QLabel#amber {{ color: {t['warning']}; }}
+/* Ad seçicisi genel :disabled kuralını eziyordu: pasif "İşi durdur" basılabilir görünüyordu. */
+QPushButton#danger:disabled, QPushButton#amber:disabled {{ color: {t['muted']};
+ border-color: {t['border']}; }}
 QPushButton#ghost {{ background: transparent; border: none; color: {t['accent']}; }}
 QPushButton#ghost:hover {{ background: {t['soft']}; }}
 QPushButton#navItem {{ background: {t['nav']}; color: {t['nav_text']}; border: none;
@@ -265,6 +269,8 @@ QLabel#approvalDanger {{ background: transparent; color: {t['error']}; font-weig
  border: 2px solid {t['error']}; border-radius: 8px; font-size: 13px; padding: 8px 12px; }}
 QDialog QPushButton#danger {{ background: {t['error']}; color: {t['bg']};
  border-color: {t['error']}; }}
+QDialog QPushButton#danger:disabled {{ background: {t['soft']}; color: {t['muted']};
+ border-color: {t['border']}; }}
 /* wave2-settings */
 QFrame#divider {{ background: {t['border']}; border: none; }}
 QWidget#group {{ background: transparent; }}

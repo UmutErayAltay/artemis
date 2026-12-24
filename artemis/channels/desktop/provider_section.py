@@ -352,6 +352,7 @@ class ProviderSection(QWidget):
         if row <= 0:
             row = self.endpoint_list.fontMetrics().height() + 16
         self.endpoint_list.setFixedHeight(4 * row + 2 * self.endpoint_list.frameWidth())
+        self.endpoint_list.setVisible(bool(self.endpoint_list.count()))
         chosen = self.add_connection.currentData()
         self.add_connection.blockSignals(True)
         self.add_connection.clear()
@@ -539,10 +540,10 @@ class ProviderSection(QWidget):
         self._sync_model_field()
         self._fill_models(list(CLI_MODELS) if self.add_connection.currentData() == CLI_KEY else [])
         if self.add_connection.currentData() == CLI_KEY:
-            found = shutil.which("claude")
+            # Yalnız sorun söylenir: her açılışta sayfanın altında duran yol bilgisi gürültüydü.
             self.status.setText(
-                t("Claude Code CLI bulundu: {found}").format(found=found)
-                if found
+                ""
+                if shutil.which("claude")
                 else t("Claude Code CLI bulunamadı. Kur ve Claude Code ile giriş yap.")
             )
 

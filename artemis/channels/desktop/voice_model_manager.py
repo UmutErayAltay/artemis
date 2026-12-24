@@ -211,12 +211,6 @@ class VoiceModelManagerWidget(QFrame):
 
         self.title_label = QLabel(t("Ses modelleri"))
         self.title_label.setObjectName("sectionTitle")
-        layout.addWidget(self.title_label)
-
-        self.summary_label = meta_label("")
-        self.summary_label.setAccessibleName(t("Ses modelleri özeti"))
-        layout.addWidget(self.summary_label)
-
         self.refresh_button = QPushButton(t("Yenile"))
         self.refresh_button.setAccessibleName(t("Ses modellerini yenile"))
         self.refresh_button.setToolTip(
@@ -230,7 +224,16 @@ class VoiceModelManagerWidget(QFrame):
             t("Kurulu modellerin SHA-256 ve bütünlük denetimini arka planda çalıştırır.")
         )
         self.verify_all_button.clicked.connect(self.trigger_verify_all)
-        layout.addLayout(button_row(self.refresh_button, self.verify_all_button))
+        header = QHBoxLayout()
+        header.setSpacing(8)
+        header.addWidget(self.title_label, 1)
+        header.addWidget(self.refresh_button)
+        header.addWidget(self.verify_all_button)
+        layout.addLayout(header)
+
+        self.summary_label = meta_label("")
+        self.summary_label.setAccessibleName(t("Ses modelleri özeti"))
+        layout.addWidget(self.summary_label)
 
         # Varsayılan liste yalnız uygulama dilindekileri gösterir; tercih yalnız oturumluk.
         self.show_all_check = QCheckBox(t("Tüm dilleri göster"))

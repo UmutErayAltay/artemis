@@ -11,12 +11,9 @@
   "Aralık": "December",
   "Ayar dosyası okunamadı.": "Could not read settings file.",
   "Ayar yok.": "No settings.",
-  "Ayarlar:": "Settings:",
-  "Ayarlarda aç": "Open in Settings",
   "Aç": "Open",
   "Aç: o günün özetini uygulama içinde gösterir. Özet, denetim kaydındaki sayılardan yerelde üretilir; konuşma metni içermez ve Telegram'a gitmez.": "Open: displays that day's summary in the app. Summaries are generated locally from audit log counts; they contain no conversation text and are not sent to Telegram.",
   "Ağustos": "August",
-  "Bildirimler için proaktif olaylar da açık olmalı.": "Proactive events must also be enabled for notifications.",
   "Bilinmiyor": "Unknown",
   "Bir tetikleyici çalışınca burada görünür.": "Appears here when a trigger fires.",
   "Bitti": "Done",
@@ -91,5 +88,6 @@
   "Özeti aç: {day}": "Open summary: {day}",
   "İndirilenler": "Downloads",
   "İşe başla": "Start work",
-  "Şubat": "February"
+  "Şubat": "February",
+  "Bildirimler için Zamanlı işler de açık olmalı.": "Scheduled jobs must also be on for notifications."
 }

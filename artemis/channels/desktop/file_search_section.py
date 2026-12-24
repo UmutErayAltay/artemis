@@ -61,12 +61,12 @@ class FileSearchSection(QWidget):
         model = self.roots_list.model()
         for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset):
             signal.connect(self._sync_roots)
-        self._sync_roots()
         self.add_button = QPushButton(t("Klasör ekle"))
         self.add_button.setObjectName("primary")
         self.remove_button = QPushButton(t("Listeden çıkar"))
+        self._sync_roots()
         roots.addLayout(button_row(self.remove_button, self.add_button))
-        index_box, index = group(t("İndeks"))
+        index_box, index = group(t("Dizin"))
         layout.addWidget(index_box)
         self.status_label = meta_label("")
         index.addWidget(self.status_label)
@@ -74,7 +74,7 @@ class FileSearchSection(QWidget):
         self.clear_button = QPushButton(t("Dizini sil"))
         index.addLayout(button_row(self.clear_button, self.reindex_button))
         index.addWidget(meta_label(
-            t("İndeks dosya içeriğinden alınan kişisel metni yalnız Artemis'in "
+            t("Dizin, dosya içeriğinden alınan kişisel metni yalnız Artemis'in "
               "veri klasöründe tutar. Gizli görünen dosyalar (.env, anahtar, "
               "parola adları) ve bağlantılar dizinlenmez.")
         ))
@@ -93,6 +93,7 @@ class FileSearchSection(QWidget):
             self.refresh()
 
     def _sync_roots(self, *_args: object) -> None:
+        self.remove_button.setVisible(bool(self.roots_list.count()))
         if self.roots_list.count():
             self.roots_area.show_list()
         else:
@@ -176,7 +177,7 @@ class FileSearchSection(QWidget):
     def _clear(self) -> None:
         if self._index is None or self._clearing is not None:
             return
-        self.notice.setText(t("İndeks siliniyor..."))
+        self.notice.setText(t("Dizin siliniyor…"))
         self.clear_button.setEnabled(False)
         job = _ClearJob(self._index, self)
         job.done.connect(self._cleared)

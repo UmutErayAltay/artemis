@@ -293,7 +293,7 @@ class VoiceTelemetryCard(QFrame):
 
         header = QHBoxLayout()
         header.setSpacing(8)
-        self.title_label = QLabel(t("Ses Gecikmesi ve Kalite"))
+        self.title_label = QLabel(t("Gecikme ve kalite"))
         self.title_label.setObjectName("sectionTitle")
         self.refresh_button = QPushButton(t("Yenile"))
         self.refresh_button.setAccessibleName(t("Ses ölçüm özetini yenile"))

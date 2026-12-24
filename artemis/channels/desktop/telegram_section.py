@@ -18,7 +18,7 @@ import yaml
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QCheckBox, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from artemis.channels.desktop.form_kit import button_row, field, group, meta_label
+from artemis.channels.desktop.form_kit import button_row, check_hint, field, group, meta_label
 from artemis.channels.desktop.settings_io import _write_validated
 from artemis.channels.desktop.telegram_service import channel_blocker
 from artemis.channels.desktop.thread_shutdown import (
@@ -173,7 +173,7 @@ class TelegramSection(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(24)
-        box, body = group(t("Bot ve sohbet"), divided=False)
+        box, body = group(t("Bot"), divided=False)
         layout.addWidget(box)
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -193,11 +193,12 @@ class TelegramSection(QWidget):
             ),
         )
         body.addLayout(button_row(self.save_button))
-        pair_box, pair = group(t("Sohbet"))
-        layout.addWidget(pair_box)
+        # Sohbet grubu token yokken gizli; "Token geçersiz" gibi sonuçlar orada kaybolurdu.
         self.message = meta_label("")
         self.message.setAccessibleName(t("Telegram işlem sonucu"))
-        pair.addWidget(self.message)
+        body.addWidget(self.message)
+        self._pair_box, pair = group(t("Sohbet"))
+        layout.addWidget(self._pair_box)
         self.pair_button = QPushButton(t("Eşleştir"))
         self.pair_button.clicked.connect(self._pair)
         self.cancel_button = QPushButton(t("Eşleştirmeyi iptal et"))
@@ -215,17 +216,16 @@ class TelegramSection(QWidget):
         self.channel_check.setAccessibleName(t("Telegram kanalı masaüstünde çalışsın"))
         self.channel_check.toggled.connect(self._toggle_channel)
         channel.addWidget(self.channel_check)
-        self.channel_label = meta_label("")
+        self.channel_label = check_hint(channel, "")
         self.channel_label.setAccessibleName(t("Telegram kanalı durumu"))
-        channel.addWidget(self.channel_label)
-        self.hint = meta_label(
+        self.hint = check_hint(
+            channel,
             t(
                 "Komutlar bu sohbetin kendi geçmişinde çalışır; onaylar yalnız Telegram "
                 "düğmeleriyle sorulur. Terminalde Telegram botu da açıksa bot tek dinleyiciye izin "
                 "verdiğinden çakışma olur."
             )
         )
-        channel.addWidget(self.hint)
         self.channel_status.connect(self.set_channel_status)
         layout.addStretch(1)
         self.refresh()
@@ -329,6 +329,10 @@ class TelegramSection(QWidget):
             live and not busy and (token is not None or chat_id is not None)
         )
         self.cancel_button.setEnabled(live and busy)
+        # Token yokken eşleştirilecek bir şey yok; düğmeler yalnız işe yaradıkları anda görünür.
+        self._pair_box.setVisible(token is not None or chat_id is not None or busy)
+        self.cancel_button.setVisible(busy)
+        self.test_button.setVisible(chat_id is not None)
 
     def _start(self, job: Callable[[TelegramJob], object], done: Callable[[Any], None]) -> None:
         if self._busy():

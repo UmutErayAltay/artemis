@@ -107,7 +107,7 @@ def build_automation_page(panel: SettingsPanel) -> None:
     panel.routines_enabled = QCheckBox(t("Rutinleri kullan"))
     routines_tab.addWidget(panel.routines_enabled)
     check_hint(routines_tab, t(
-        "Sesle, yazıyla veya Otomasyon sayfasından çalıştırılır. Her adım kendi onay "
+        "Sesle, yazıyla ya da Otomasyon sayfasından çalıştırırsın. Her adım kendi onay "
         "kurallarıyla yürür; onaylanmayan ya da başarısız ilk adımda durur."
     ))
     panel.routines = RoutinesSection(config_path, demo=demo)
@@ -117,11 +117,13 @@ def build_automation_page(panel: SettingsPanel) -> None:
     # 2) Tetikleyiciler
     triggers_tab = _make_subtab(tabs, t("Tetikleyiciler"))
     panel.triggers_enabled = QCheckBox(t("Tetikleyicileri kullan"))
-    triggers_tab.addWidget(panel.triggers_enabled)
-    check_hint(triggers_tab, t(
+    triggers_tab.addLayout(with_help(panel.triggers_enabled, t(
         "Klasör, uygulama açılışı, yaklaşan toplantı, sistem uyanışı ve koşullu "
         "öneri zincirleri yalnız yerel bildirim gösterir; tıklamadan hiçbir şey "
         "çalışmaz ve bildirimler Telegram'a gitmez. Zamanlı işler açık olmalı."
+    )))
+    check_hint(triggers_tab, t(
+        "Dosya, uygulama ya da toplantı olayında bildirim gösterir; tıklamadan bir şey çalışmaz."
     ))
     panel.triggers = TriggersSection(config_path, demo=demo)
     triggers_tab.addWidget(panel.triggers)
@@ -143,9 +145,7 @@ def build_automation_page(panel: SettingsPanel) -> None:
         )
     )
     check_hint(summary_tab, t(
-        "Konuşma metni okunmaz; yalnız bugünün araç, dosya, iş ve hatırlatma sayıları "
-        "Artemis'in veri klasöründeki günlük klasörüne yazılır. Telegram'a gitmez. Vault'a "
-        "ekleme yalnız bildirimdeki düğmeyle ve onayla olur. Zamanlı işler açık olmalı."
+        "Her akşam günün sayılarından kısa bir özet yazar; konuşma metni okunmaz."
     ))
     panel.daily_summary_at = QLineEdit()
     panel.daily_summary_at.setMaxLength(5)
@@ -162,16 +162,15 @@ def build_automation_page(panel: SettingsPanel) -> None:
         with_help(
             panel.research_enabled,
             t(
-                "Konuyu yalnız web aramasıyla araştırıp kaynaklı rapor yazar. Her araştırma "
+                "Yalnız web araması kullanır. Her araştırma "
                 "başlamadan onay sorulur (varsayılan en çok 12 arama). İş sohbet geçmişini, "
-                "hafızayı ve notlarını görmez."
+                "hafızayı ve notlarını görmez. Rapor veri klasörüne yazılır, kasaya kendiliğinden "
+                "eklenmez."
             ),
         )
     )
     check_hint(research_tab, t(
-        "Her araştırma başlamadan önce onay sorulur; onay en fazla 12 web araması içindir. "
-        "İş sohbet geçmişini, hafızayı ve notlarını görmez. Rapor Artemis'in veri "
-        "klasöründeki araştırma klasörüne yazılır, kasaya kendiliğinden eklenmez."
+        "Konuyu webde araştırıp kaynaklı rapor yazar; başlamadan önce onay sorar."
     ))
     research_tab.addStretch(1)
     page.addStretch(1)
@@ -207,8 +206,7 @@ def build_knowledge_page(panel: SettingsPanel) -> None:
         )
     )
     check_hint(skills_tab, t(
-        "Artemis'e bir işi nasıl yapacağını anlatan kısa metinler. Mesajı /beceri-adı ile "
-        "başlatarak çağırabilirsin. Metin bulut modele gidebilir, kişisel veri yazma."
+        "Artemis'e bir işi nasıl yapacağını anlatan kısa metinler; /beceri-adı yazıp çağırırsın."
     ))
     panel.skills = SkillsSection(config_path, demo=demo)
     skills_tab.addWidget(panel.skills)
@@ -221,17 +219,14 @@ def build_knowledge_page(panel: SettingsPanel) -> None:
         with_help(
             panel.file_search_enabled,
             t(
-                "Seçtiğin klasörlerde dosya adı ve içeriğiyle arama yapar. Gizli görünen dosyalar "
-                "(.env, anahtar, parola adları) ve bağlantılar asla dizinlenmez. Varsayılan "
-                "kapalı; sonuçta yol ve kısa alıntı gelir."
+                "Gizli görünen dosyalar (.env, anahtar, parola adları) ve bağlantılar asla "
+                "dizinlenmez. Sonuçta yol ve kısa alıntı gelir. Bulut izni verilmediği sürece "
+                "içerik yalnız yerel modele gider; izin Uygulamalar ve Güvenlik bölümünde."
             ),
         )
     )
     check_hint(files_tab, t(
-        "Metin, kod ve docx dosyalarının içeriği; PDF'lerin yalnız adı aranır. Sonuçta "
-        "yol ve kısa alıntı gelir, dosyanın tamamı gelmez. Bulut izni verilmediği sürece "
-        "dosya içeriği yalnız yerel modele gider; izin Uygulamalar ve Güvenlik bölümünden "
-        "açılır."
+        "Seçtiğin klasörlerde metin, kod ve docx içeriğinde arar; PDF'lerin yalnız adına bakar."
     ))
     panel.file_search = FileSearchSection(config_path, demo=demo)
     panel.file_search_roots = panel.file_search.roots_list
@@ -253,28 +248,23 @@ def _build_telegram_tab(panel: SettingsPanel, tabs: QTabWidget) -> None:
         with_help(
             panel.telegram_voice,
             t(
-                "Ses, fotoğraf ve dosya kabulü varsayılan kapalıdır; açınca bu içerik bu "
-                "bilgisayarda işlenir (ses yazıya, fotoğraf yerel OCR ile okunur, dosya çalışma "
-                "alanına kaydedilir, açılmaz). Ses onay yerine geçmez; onay yalnız düğmeyle "
-                "verilir."
+                "Ses, fotoğraf ve dosya varsayılan kapalıdır. Ses komut olarak çalışır (en çok "
+                "1 MB, 60 sn); onay yalnız düğmeyle verilir. Fotoğraftaki metin yerel OCR ile "
+                "okunur ve gizli sayılır. Dosya çalışma alanına kaydedilir, açılmaz."
             ),
         )
     )
     telegram_tab.addWidget(panel.telegram_photo)
     telegram_tab.addWidget(panel.telegram_files)
     check_hint(telegram_tab, t(
-        "Ses yazıya çevrilir ve komut olarak çalışır "
-        "(en çok 1 MB, 60 sn); fotoğraftaki metin yerel OCR ile okunur ve gizli sayılır; "
-        "dosyalar çalışma alanındaki Telegram klasörüne kaydedilir, açılmaz. İletilmiş "
-        "mesajlar yine çalışmaz."
+        "Üçü de bu bilgisayarda işlenir; başkasından iletilen mesajlar çalışmaz."
     ))
     panel.telegram_send_computer_screenshot = QCheckBox(
         t("Bilgisayar kullanımı ekran görüntüsünü Telegram'a gönder")
     )
     telegram_tab.addWidget(panel.telegram_send_computer_screenshot)
     check_hint(telegram_tab, t(
-        "Varsayılan kapalıdır. Ekran görüntüsü Telegram'a (bulut) gider; gizli turda ve "
-        "bulut ekran izni kapalıyken gönderilmez."
+        "Görüntü Telegram'a (bulut) gider; gizli turda ve bulut ekran izni kapalıyken gitmez."
     ))
     telegram_tab.addStretch(1)
 
@@ -443,6 +433,7 @@ def _build_github_agents_tab(panel: SettingsPanel, tabs: QTabWidget) -> None:
     panel.github_list = QListWidget()
     panel.github_list.setMaximumHeight(144)
     panel.github_list.setAccessibleName(t("GitHub eşitleme sonuçları"))
+    panel.github_list.setVisible(False)  # ilk eşitleme sonucuyla görünür
     result.addWidget(panel.github_list)
     agents_box, agents = group(
         t("Kod ajanları"),
@@ -450,7 +441,6 @@ def _build_github_agents_tab(panel: SettingsPanel, tabs: QTabWidget) -> None:
     )
     github.addWidget(agents_box)
     panel.agent_list = QListWidget()
-    panel.agent_list.setMaximumHeight(144)
     panel.agent_list.setAccessibleName(t("Kod ajanları"))
     agents.addWidget(panel.agent_list)
     panel.default_agent_combo = QComboBox()

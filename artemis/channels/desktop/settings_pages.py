@@ -369,9 +369,7 @@ def _audio_processing_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
         "Ek bir bileşen kurulumu ister. Değişiklik ses yeniden başlayınca uygulanır."
     ))
     clean.addWidget(panel.live_transcript)
-    clean.addWidget(
-        meta_label(t("Yerel, işlemcide çalışır. Powered by mihu · mihu Community License"))
-    )
+    check_hint(clean, t("Yerel, işlemcide çalışır. Powered by mihu · mihu Community License"))
     panel.noise_suppression = QCheckBox(t("Gürültü engelleme"))
     panel.noise_suppression.setToolTip(t(
         "DeepFilterNet3; işlemcide çalışır, ekran kartı gerekmez. Yankı gidermez. "
@@ -379,6 +377,7 @@ def _audio_processing_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
         "Değişiklik ses yeniden başlayınca uygulanır."
     ))
     clean.addWidget(panel.noise_suppression)
+    check_hint(clean, t("Fan ve klavye gibi arka plan seslerini bastırır; yankı gidermez."))
     panel.game_mode = QCheckBox(t("Oyun modu"))
     panel.game_mode.setToolTip(t(
         "Tam ekran oyun öndeyken büyük tanıma modeli ekran kartı belleğinden bırakılır, "
@@ -387,6 +386,7 @@ def _audio_processing_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
         "büyük model geri yüklenir. Değişiklik ses yeniden başlayınca uygulanır."
     ))
     clean.addWidget(panel.game_mode)
+    check_hint(clean, t("Tam ekran oyunda ekran kartı belleğini boşaltır, hafif modele geçer."))
     panel.game_mode_target_box, gm_target_lay = _conditional_box(spacing=0)
     panel.game_mode_target = QComboBox()
     panel.game_mode_target.addItem(t("Hafif yerel model (Small)"), "local_light")
@@ -407,7 +407,7 @@ def _audio_processing_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
 
 
 def _cloud_stt_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
-    cloud_card, stt_layout = group(t("Bulut ve çok kipli"))
+    cloud_card, stt_layout = group(t("Bulut tanıma"))
     voice.addWidget(cloud_card)
     panel.hybrid_stt = QCheckBox(t("Karma tanıma (komutları bulutta çöz)"))
     panel.hybrid_stt.setToolTip(t(

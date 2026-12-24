@@ -343,15 +343,13 @@ class CodeAgentStatus(BaseTool):
         # arayüz iş parçacığında değil.
         agent_status = await asyncio.to_thread(_agent_status, context.settings.code_agent)
         projects = sorted(paths)
+        unavailable = str(context.services.get("code_agent_unavailable") or "")
         return ToolResult(
             success=True,
             status="ok",
-            message=(
-                str(context.services.get("code_agent_unavailable"))
-                if context.services.get("code_agent_unavailable")
-                else t("{count} kod ajanı işi.").format(count=len(listed))
-            ),
+            message=unavailable or t("{count} kod ajanı işi.").format(count=len(listed)),
             data={
+                **({"unavailable": unavailable} if unavailable else {}),
                 "projects": projects,
                 "agents": list(context.settings.code_agent.agent_names()),
                 "agent_status": agent_status,

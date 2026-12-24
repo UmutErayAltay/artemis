@@ -661,6 +661,7 @@ def apply_github_report(panel: Any, report: Any) -> None:
     for label, pairs in ((t("atlandı"), report.skipped), (t("başarısız"), report.failed)):
         for name, reason in pairs:
             panel.github_list.addItem(f"{label}: {name} — {reason}")
+    panel.github_list.setVisible(bool(panel.github_list.count()))
     summary = t(
         "{cloned} klonlandı, {fetched} güncellendi, {skipped} atlandı, {failed} başarısız."
     )

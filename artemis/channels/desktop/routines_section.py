@@ -72,8 +72,8 @@ class RoutinesSection(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(24)
-        list_box, listing = group(t("Kayıtlı rutinler"), divided=False)
-        layout.addWidget(list_box)
+        self._list_box, listing = group(t("Kayıtlı rutinler"), divided=False)
+        layout.addWidget(self._list_box)
         self.routine_list = QListWidget()
         self.routine_list.setAccessibleName(t("Kayıtlı rutinler"))
         self.routine_area = ListWithEmpty(self.routine_list, t("Henüz rutin yok"))
@@ -101,12 +101,12 @@ class RoutinesSection(QWidget):
             "Rutini burada yazarsın; adımların kendi onayları çalışırken yine geçerlidir. "
             "Silme onay ister."
         )))
-        when_box, when = group(
+        self._when_box, when = group(
             t("Zaman", context="routine"),
             t("Zamanı gelince Artemis çalıştırmaz, yalnız sorar."),
             title_context="routine",
         )
-        layout.addWidget(when_box)
+        layout.addWidget(self._when_box)
         self.time_edit = QLineEdit()
         self.time_edit.setMaxLength(5)
         self.time_edit.setPlaceholderText("08:30")
@@ -154,6 +154,7 @@ class RoutinesSection(QWidget):
         self._store = RoutineStore(settings.state_dir / "routines.json")
         if not self._enabled:
             self.routine_area.show_empty(t("Rutinler kapalı"))
+            self.notice.setText(t("Kutuyu açıp Kaydet'e basınca rutinlerin burada görünür."))
         else:
             try:
                 for routine in self._store.load():
@@ -205,6 +206,9 @@ class RoutinesSection(QWidget):
         usable = self._enabled and not self._demo
         editable = usable and not self._corrupt  # bozukken yazmak dosyayı ezerdi
         has_selection = self.routine_list.currentRow() >= 0
+        # Kapalıyken liste, rutin seçilmeden de saat alanı gösterilmez: işe yaramayan form.
+        self._list_box.setVisible(self._enabled or self._store is None)
+        self._when_box.setVisible(self._enabled and has_selection)
         self.action_row.setVisible(self._enabled)
         self.run_hint.setVisible(self._enabled)
         self.add_button.setEnabled(editable)

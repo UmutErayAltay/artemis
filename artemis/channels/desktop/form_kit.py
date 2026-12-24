@@ -173,8 +173,40 @@ class _DoubleSpinBox(QDoubleSpinBox):
         super().showEvent(event)
 
 
+class _MetaLabel(_WrapLabel):
+    """Metni boşken yer tutmaz: boş durum satırları formlarda açıklanamayan boşluk bırakıyordu.
+
+    Kod `setVisible` ile kendisi gösterip gizliyorsa onun kararı geçer."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self._blank = False
+        if not text:
+            self._hide_blank()
+
+    def _hide_blank(self) -> None:
+        super().setVisible(False)
+        self._blank = True
+
+    def setVisible(self, visible: bool) -> None:
+        self._blank = False
+        super().setVisible(visible)
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        explicit = Qt.WidgetAttribute.WA_WState_ExplicitShowHide
+        if text and self._blank:
+            if self.parentWidget() is not None:
+                self.setVisible(True)
+            else:  # ebeveynsizken göstermek ayrı pencere açar; yerleşime girince kendisi görünür
+                self._blank = False
+                self.setAttribute(explicit, False)
+        elif not text and not (self.isHidden() and self.testAttribute(explicit)):
+            self._hide_blank()
+
+
 def meta_label(text: str) -> QLabel:
-    label = _WrapLabel(text)
+    label = _MetaLabel(text)
     label.setObjectName("meta")
     label.setWordWrap(True)
     label.setTextFormat(Qt.TextFormat.PlainText)

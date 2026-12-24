@@ -22,7 +22,7 @@ from artemis.brain.local_model_installer import (
     OLLAMA_DEFAULT_BASE_URL,
     install_artemis_4b,
 )
-from artemis.channels.desktop.form_kit import _HeightForWidthBox, _WrapLabel, group
+from artemis.channels.desktop.form_kit import _HeightForWidthBox, _WrapLabel, group, meta_label
 from artemis.channels.desktop.thread_shutdown import (
     DETACHED,
     is_thread_running,
@@ -145,7 +145,7 @@ class LocalModelBox(_HeightForWidthBox):
         self._check_thread: Artemis4BCheckThread | None = None
         self._update_available = False
 
-        box, inner = group(t("Yerel model: artemis-4b"))
+        box, inner = group(t("Yerel model: artemis-4b"), divided=False)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -169,10 +169,7 @@ class LocalModelBox(_HeightForWidthBox):
         self.progress_bar.setVisible(False)
         inner.addWidget(self.progress_bar)
 
-        self.status_label = _WrapLabel()
-        self.status_label.setObjectName("hint")
-        self.status_label.setWordWrap(True)
-        self.status_label.setTextFormat(Qt.TextFormat.PlainText)  # hata metni dış veridir
+        self.status_label = meta_label("")
         inner.addWidget(self.status_label)
 
         actions = QHBoxLayout()

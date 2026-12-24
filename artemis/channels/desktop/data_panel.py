@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from html import escape
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QShowEvent
+from PySide6.QtGui import QShowEvent, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -21,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from artemis.channels.desktop.automation_panel import _human_when
 from artemis.channels.desktop.page_kit import (
     AutoHideLabel,
     EmptyState,
@@ -53,6 +56,16 @@ def _fold(text: str) -> str:
     return search_fold(text)
 
 
+def _when(created_at: str) -> str:
+    """Kayıttaki UTC damgası ('2026-12-25T00:40:12+00:00') yerel 'Bugün 03:40' olur.
+
+    Dilimsiz damga (hatırlatmanın yerel saati) olduğu gibi yerel sayılır."""
+    try:
+        return _human_when(datetime.fromisoformat(created_at).astimezone(), datetime.now())
+    except (ValueError, OSError, OverflowError):  # Windows 1970 öncesinde OSError verir
+        return created_at
+
+
 _HELP_RETENTION = (
     "Süreyi kaydeder ve bundan eski konuşmaları hemen siler; geri gelmez, yedek değildir. 0 "
     "seçiliyse bir şey silinmez. Onay sorar."
@@ -77,7 +90,8 @@ class DataPanel(QWidget):
         self._turn_total = 0
         self._memory_loaded = False
         self._memory_pending = False
-        self._memory_keep_notice = False
+        self._reminders_pending = False
+        self._history_error = ""
         self._undo_buttons: list[QPushButton] = []
         outer = make_scroll_page(self)
         layout = outer  # genişlik sınırı ve ortalama ortak kabuktan (make_scroll_page) gelir
@@ -103,7 +117,8 @@ class DataPanel(QWidget):
         self.history.clicked.connect(self._request_history)
         header.addWidget(self.history)
         hist.addLayout(header)
-        hist.addWidget(make_label(t("Yeni sohbet açmak geçmişi silmez."), "fieldLabel"))
+        self.count_label = AutoHideLabel()
+        hist.addWidget(self.count_label)
         # Arama yalnız yüklenmiş satırları süzer; yeni veri kaynağı ya da araç çağrısı yok.
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
@@ -128,7 +143,11 @@ class DataPanel(QWidget):
         self.history_stack.addWidget(self.history_empty)
         self.history_stack.setCurrentIndex(1)
         hist.addWidget(self.history_stack, 1)
-        # Saklama: etiket üstte, iki kısa satır yardım; Uygula değer değişene dek pasif.
+        layout.addWidget(history_card, 1)
+
+        # Saklama ve silme sayfanın sonunda yan yana durur: ikisi de konuşma siler.
+        keep_card, keep = make_card()
+        # Etiket üstte, iki kısa satır yardım; Uygula değer değişene dek pasif.
         self.days = QSpinBox()
         self.days.setRange(0, 36500)
         self.days.setSuffix(t(" gün"))
@@ -149,12 +168,11 @@ class DataPanel(QWidget):
         )
         retention_row = QHBoxLayout()
         retention_row.setSpacing(8)
-        retention_row.addWidget(make_field(t("Saklama süresi"), self.days))
+        retention_row.addWidget(make_field(t("Saklama süresi"), self.days, t(_HELP_RETENTION)))
         # Düğme alt kenara hizalı: alan etiketi üstte olsa da düğme kutuyla aynı çizgide durur.
         retention_row.addWidget(self.retention, 0, Qt.AlignmentFlag.AlignBottom)
-        retention_row.addWidget(HelpTip(t(_HELP_RETENTION)), 0, Qt.AlignmentFlag.AlignBottom)
         retention_row.addStretch()
-        hist.addLayout(retention_row)
+        keep.addLayout(retention_row)
         self.retention_hint = make_label(
             t(
                 "0 yazarsan otomatik silme kapalı kalır.\n"
@@ -162,22 +180,23 @@ class DataPanel(QWidget):
             ),
             "fieldLabel",
         )
-        hist.addWidget(self.retention_hint)
-        layout.addWidget(history_card, 1)
+        keep.addWidget(self.retention_hint)
 
         # Kart 2: hatırlatma teslimleri.
         reminder_card, rem = make_card()
-        rem.addWidget(make_label(t("Hatırlatma teslimleri"), "sectionTitle"))
+        rem_header = QHBoxLayout()
+        rem_header.setSpacing(8)
+        rem_header.addWidget(make_label(t("Hatırlatmalar"), "sectionTitle"), 1)
         self.filter = QComboBox()
         self.filter.addItem(t("Tüm teslim durumları"), "all")
         for state, label in _STATES.items():
             self.filter.addItem(t(label), state)
+        self.filter.activated.connect(self._request_reminders)
         self.refresh = QPushButton(t("Yenile"))
-        self.refresh.clicked.connect(
-            lambda: self.tool_requested.emit(
-                "reminder_list", ReminderListArguments(state=self.filter.currentData())
-            )
-        )
+        self.refresh.setAccessibleName(t("Hatırlatmaları yenile"))
+        self.refresh.clicked.connect(self._request_reminders)
+        rem_header.addWidget(self.refresh)
+        rem.addLayout(rem_header)
         # Kısa etiket + ayrı uyarı satırı: kullanıcı ne olacağını okur, düğme uzun cümle olmaz.
         self.retry = QPushButton(t("Yeniden dene"))
         self.retry.setObjectName("amber")
@@ -201,16 +220,16 @@ class DataPanel(QWidget):
         filter_row = QHBoxLayout()
         filter_row.setSpacing(8)
         filter_row.addWidget(make_field(t("Teslim durumu"), self.filter))
-        filter_row.addWidget(self.refresh, 0, Qt.AlignmentFlag.AlignBottom)
         filter_row.addStretch()
         filter_row.addLayout(retry_col)
+        filter_row.setAlignment(retry_col, Qt.AlignmentFlag.AlignBottom)
         rem.addLayout(filter_row)
         self.items = QListWidget()
         self.items.setAccessibleName(t("Hatırlatma teslimleri"))
         self.items.currentRowChanged.connect(lambda _: self.set_busy(self._busy))
         self.items_empty = EmptyState(t("Henüz yüklenmedi"), t("Görmek için Yenile'ye bas."))
         self.items_stack = QStackedWidget()
-        self.items_stack.setMinimumHeight(160)
+        self.items_stack.setFixedHeight(144)
         self.items_stack.addWidget(self.items)
         self.items_stack.addWidget(self.items_empty)
         self.items_stack.setCurrentIndex(1)
@@ -236,6 +255,7 @@ class DataPanel(QWidget):
         )
         self.memory_rows = QVBoxLayout()
         self.memory_rows.setSpacing(8)
+        self.memory_rows.setContentsMargins(0, 0, 0, 0)
         rows_box = QWidget()
         rows_box.setLayout(self.memory_rows)
         self.memory_empty = EmptyState(t("Henüz yüklenmedi"), t("Görmek için Yenile'ye bas."))
@@ -245,10 +265,9 @@ class DataPanel(QWidget):
         self.memory_stack.setCurrentIndex(1)
         mem.addWidget(self.memory_stack)
         layout.addWidget(memory_card)
-        self.notice = make_label(
-            t("Verileri görmek için ilgili yenileme düğmesini kullanın."), "meta"
-        )
+        self.notice = AutoHideLabel()
         layout.addWidget(self.notice)
+        layout.addWidget(keep_card)
 
         # Yıkıcı eylem sayfanın en altında kendi bloğunda; onay akışı araç kapısında kalır.
         layout.addWidget(self._build_danger_zone())
@@ -282,7 +301,8 @@ class DataPanel(QWidget):
         delete_row.setSpacing(12)
         delete_row.addWidget(self.delete, 0, Qt.AlignmentFlag.AlignLeft)
         delete_row.addWidget(HelpTip(t(_HELP_DELETE)), 0, Qt.AlignmentFlag.AlignVCenter)
-        delete_row.addWidget(self.delete_reason, 1)
+        delete_row.addWidget(self.delete_reason)
+        delete_row.addStretch(1)
         danger.addLayout(delete_row)
         return self.danger_zone
 
@@ -291,6 +311,11 @@ class DataPanel(QWidget):
 
     def _request_memory(self) -> None:
         self.tool_requested.emit("memory_changes", ChangesArguments(limit=20))
+
+    def _request_reminders(self) -> None:
+        self.tool_requested.emit(
+            "reminder_list", ReminderListArguments(state=self.filter.currentData())
+        )
 
     def _remove_clicked(self) -> None:
         button = self.sender()
@@ -313,7 +338,7 @@ class DataPanel(QWidget):
             lay = QHBoxLayout(row)
             lay.setContentsMargins(12, 8, 12, 8)
             lay.setSpacing(8)
-            text = make_label(rule, "fieldLabel")
+            text = make_label(rule, "rowTitle")
             text.setWordWrap(True)
             lay.addWidget(text, 1)
             remove = QPushButton(t("Kaldır"))
@@ -330,9 +355,15 @@ class DataPanel(QWidget):
             self.memory_stack.setCurrentIndex(1)
 
     def _flush_memory_request(self) -> None:
-        if self._memory_pending and not self._busy and not self._demo:
+        """Sıradaki bekleyen liste; her seferinde bir istek (köprü aynı anda tek iş alır)."""
+        if self._busy or self._demo:
+            return
+        if self._memory_pending:
             self._memory_pending = False
             self._request_memory()
+        elif self._reminders_pending:
+            self._reminders_pending = False
+            self._request_reminders()
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
@@ -363,10 +394,19 @@ class DataPanel(QWidget):
     def _render_history(self) -> None:
         """Yüklü turları arama kutusuna göre süz; casefold Türkçe büyük/küçük harf için yeterli."""
         needle = _fold(self.search.text().strip())
+        self.count_label.setText(
+            t("{total} konuşma turundan {shown} tanesi gösteriliyor.").format(
+                total=self._turn_total, shown=len(self._turns)
+            )
+            if self._turn_total > len(self._turns)
+            else ""
+        )
         turns = [
             t
             for t in self._turns
-            if not needle or needle in _fold(f"{t['created_at']} {t['user']} {t['answer']}")
+            if not needle
+            or needle
+            in _fold(f"{t['created_at']} {_when(t['created_at'])} {t['user']} {t['answer']}")
         ]
         if not turns:
             if not self._history_loaded:
@@ -377,22 +417,25 @@ class DataPanel(QWidget):
                 self.history_empty.set_text(
                     t("Eşleşme yok"), t("Aramayı değiştir veya temizle.")
                 )
+            elif self._turn_total:
+                self.history_empty.set_text(
+                    t("Kayıtlar okunamadı"), t("Turlar bu Windows hesabıyla çözülemedi.")
+                )
             else:
                 self.history_empty.set_text(t("Kayıt yok"), t("Kayıtlı konuşma turu yok."))
             self.history_stack.setCurrentIndex(1)
             return
-        lines = [
-            t("Toplam {total} konuşma turu; en son 50 tur gösterilir.").format(
-                total=self._turn_total
+        self.preview.clear()
+        for i, turn in enumerate(turns):  # en yeni üstte
+            body = t("Sen: {user}\nArtemis: {answer}").format(
+                user=turn["user"], answer=turn["answer"]
             )
-        ]
-        for turn in turns:
-            lines.append(
-                t("\n{created_at}\nSiz: {user}\nArtemis: {answer}").format(
-                    created_at=turn["created_at"], user=turn["user"], answer=turn["answer"]
-                )
+            self.preview.appendHtml(
+                ("<br>" if i else "")
+                + f"<b>{escape(_when(turn['created_at']))}</b><br>"
+                + f'<span style="white-space: pre-wrap">{escape(body)}</span>'
             )
-        self.preview.setPlainText("\n".join(lines))
+        self.preview.moveCursor(QTextCursor.MoveOperation.Start)
         self.history_stack.setCurrentIndex(0)
 
     def set_busy(self, busy: bool) -> None:
@@ -428,13 +471,15 @@ class DataPanel(QWidget):
                 "missed",
             }
         )
+        # Yalnız yeniden denenebilen satır seçiliyken görünür; tek başına ne yaptığı belirsizdi.
+        self.retry.setVisible(self.retry.isEnabled())
         self.retry_warning.setVisible(self.retry.isEnabled())
         self.memory_refresh.setEnabled(enabled)
         for button in self._undo_buttons:
             button.setEnabled(enabled)
         if enabled:
             self._schedule_autoload()
-            if self._memory_pending:
+            if self._memory_pending or self._reminders_pending:
                 # Tür/yeniden giriş nedeniyle doğrudan emit yok; olay döngüsüne ertelenir.
                 QTimer.singleShot(0, self, self._flush_memory_request)
 
@@ -447,20 +492,35 @@ class DataPanel(QWidget):
             )
 
     def accept_result(self, tool_name: str, result: ToolResult) -> None:
-        if tool_name == "memory_changes" and self._memory_keep_notice:
-            self._memory_keep_notice = False  # geri alma mesajı liste mesajıyla ezilmesin
-        else:
+        # Başarılı listeleme kendini gösterir. Hatırlatma ve kural listesinin hatası kendi
+        # kartına yazılır: üçü art arda yüklenir, ortak satırda biri ötekini ezerdi.
+        empty, stack = {
+            "memory_changes": (self.memory_empty, self.memory_stack),
+            "reminder_list": (self.items_empty, self.items_stack),
+        }.get(tool_name, (None, None))
+        if empty is not None and stack is not None:
+            if not result.success:
+                empty.set_text(t("Yüklenemedi"), result.message)
+                stack.setCurrentIndex(1)
+        elif not (result.success and "recent_turns" in result.data):
             self.notice.setText(result.message)
+            if tool_name == "conversation_history" and not result.success:
+                self._history_error = result.message
+        if result.success and (
+            self.notice.text() == t("Başka işlem sürüyor; istek çalıştırılmadı.")
+            or (tool_name == "conversation_history" and self.notice.text() == self._history_error)
+        ):
+            self.notice.setText("")  # yenileme başardı: eski hata kalmasın
         if tool_name in ("memory_change_undo", "memory_rule_remove", "memory_rule_add"):
             # Çakışma dahil her sonuçta liste tazelenir; iş bitip meşguliyet kalkınca istenir.
             self._memory_pending = True
-            self._memory_keep_notice = True
         if not result.success:
             return
         if tool_name == "conversation_history":
             if not self._memory_loaded:
                 self._memory_loaded = True
                 self._memory_pending = True
+                self._reminders_pending = True
             self._history_loaded = True
             self._loaded_days = result.data["retention_days"]
             self.days.setValue(result.data["retention_days"])
@@ -481,11 +541,13 @@ class DataPanel(QWidget):
                 state_text = t(raw_state) if isinstance(raw_state, str) else str(raw_state)
                 item = QListWidgetItem(
                     t("{state} · {due_local} · {text}").format(
-                        state=state_text, due_local=row["due_local"], text=row["text"]
+                        state=state_text, due_local=_when(row["due_local"]), text=row["text"]
                     )
                 )
                 item.setData(Qt.ItemDataRole.UserRole, row)
                 self.items.addItem(item)
+            if self.items.count() >= 100:
+                self.notice.setText(result.message)  # liste son 100 kayıtta kesilir
             if self.items.count():
                 self.items_stack.setCurrentIndex(0)
             else:

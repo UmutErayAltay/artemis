@@ -11,6 +11,9 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 - Bilgisayar kullanımı: çalışılacak ekran seçilebilir (pet menüsü, Ayarlar ya da "2. ekranda çalış"). İş yalnız o ekranda yapılır; adını söylediğin uygulama başka ekrandaysa ya da simge durumundaysa oraya çekilir. "Brave'i 2. ekrana al" ve "pet'i 2. ekrana taşı" da çalışır.
 - Bilgisayar kipi: "Bir de tam ekrana al" gibi ek komut süren işi kesmez, bitince başlar. "f" tuşu tam ekran yapmazsa Artemis videoya çift tıklamayı dener; takılınca yardımcı modeli en çok 25 saniye bekler (55 saniyeye çıkabiliyordu). Sürükleme gibi yapamadığı işi yapmış gibi göstermez, söyler.
 
+- Ayarlar: "Kaydet" düğmesi kaydettikten sonra ekranda kalıyordu, düzeltildi. İç sekmeler, Projeler, Otomasyon ve Geçmiş gözden geçirildi: kapalı özelliklerin boş listeleri ve o an işe yaramayan düğmeler gizlenir, basılamayan kırmızı düğmeler soluk görünür, uzun açıklamalar "?" balonuna taşındı.
+- Geçmiş: saatler 3 saat geri (UTC) yazıyordu, artık yerel saatle "Bugün 00:40" gibi görünür. Hatırlatmalar sayfa açılınca kendiliğinden yüklenir. Projeler listesinde görevin adı da yazar.
+
 ## 0.2.20 (2026-12-24)
 
 - Ollama: açılışta yalnız beyin, zor işler, bilgisayar ya da yedek rolünde yerel bir model varsa başlar; listede duran ama rolü olmayan model artık Ollama'yı açtırmaz. Artemis'in başlattığı Ollama'nın açtırdığı cmd pencereleri giderildi.
