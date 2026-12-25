@@ -289,6 +289,26 @@ async def test_window_control_not_found_returns_window_list(tmp_path: Path) -> N
     assert service.calls == [("window", 1, "focus"), ("list",)]
 
 
+async def test_window_control_follows_the_spoken_name(tmp_path: Path) -> None:
+    # Küçük model yanlış yazılan adı bulamayıp başka pencereyi seçiyordu (2026-12-25).
+    service = FakeService()
+    gate, context = env(tmp_path, service)
+    context.user_text = "Belge uygulamasını öne getir"
+    state = TurnState()
+    result = await gate.dispatch(
+        call("window_control", window_id=11, action="focus"), context, state, never
+    )
+    assert result.success and result.data["window_id"] == 22
+    assert service.calls == [("list",), ("window", 22, "focus")]
+
+    context.user_text, service.calls = "Krom'u öne getir", []
+    result = await gate.dispatch(
+        call("window_control", window_id=11, action="focus"), context, state, never
+    )
+    assert not result.success and "“Krom”" in result.message
+    assert service.calls == [("list",)]
+
+
 async def test_window_control_not_found_without_list_windows_degrades(tmp_path: Path) -> None:
     class NoListService:
         def control_window(

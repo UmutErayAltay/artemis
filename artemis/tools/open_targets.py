@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 _FOLD = str.maketrans("ıçğöşü", "icgosu")
 # Adresler sabittir: kullanıcıdan ya da ekrandan gelen metin adrese girmez.
-_SITES = {
+SITES = {
     "youtube": "https://www.youtube.com/",
     "gmail": "https://mail.google.com/",
     "google": "https://www.google.com/",
@@ -32,13 +32,13 @@ _SITES = {
 }
 # "youtube u aç", "YouTube'a gir", "youtube ana sayfasını açar mısın"; "açık", "açma" değil.
 _ASKS_SITE = re.compile(
-    rf"(?<!\w)({'|'.join(_SITES)})(?:\W?y?[aeiu])?(?: (?:ana ?)?(?:sayfa|site)s?i?n?[iae]?)? "
+    rf"(?<!\w)({'|'.join(SITES)})(?:\W?y?[aeiu])?(?: (?:ana ?)?(?:sayfa|site)s?i?n?[iae]?)? "
     r"(?:ac|git|gir)(?:sana|sene|ip|[ie]r misin|ar misin|iver|in|arak|erek)?(?!\w)"
 )
 _NEW_WINDOW = re.compile(r"(?<!\w)(?:yeni (?:bir )?pencere|bir (?:tane )?daha|new window|another)")
 _PAGE_WORDS = re.compile(
     r"(?<!\w)(?:anime|dizi|film|video|bolum|sekme|site|(?:ana ?)?sayfa|tarayici|browser|"
-    rf"brave|chrome|edge|firefox|opera|vivaldi|{'|'.join(_SITES)})"
+    rf"brave|chrome|edge|firefox|opera|vivaldi|{'|'.join(SITES)})"
 )
 _BROWSERS = frozenset({"brave", "chrome", "msedge", "firefox", "opera", "vivaldi"})
 
@@ -50,7 +50,7 @@ def _folded(text: str) -> str:
 def site_asked(text: str) -> tuple[str, str] | None:
     """Kullanıcı bilinen bir siteyi açmayı istediyse (ad, adres)."""
     found = _ASKS_SITE.search(_folded(text))
-    return (found[1], _SITES[found[1]]) if found else None
+    return (found[1], SITES[found[1]]) if found else None
 
 
 def names_site(name: str, site: str) -> bool:

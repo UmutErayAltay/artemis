@@ -260,6 +260,7 @@ async def test_tab_close_button_is_blocked_but_popup_close_is_not() -> None:
         def __init__(self) -> None:
             self._goal = self._user_text = "one piece sekmesini aç"
             self._audit = type("A", (), {"emit": lambda *_a, **_k: None})()
+            self._backend = _UiaBackend([])
             self._elements = {
                 1: UiElement(1, "TabItem", "One Piece", (8, 50, 100, 26), True, False),
                 2: UiElement(2, "Button", "Kapat", (110, 54, 13, 18), True, False),

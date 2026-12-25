@@ -16,6 +16,7 @@ import os
 import re
 import tempfile
 import unicodedata
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -99,6 +100,22 @@ def similarity(spoken: str, application: str) -> float:
         if len(normalize(word)) >= 3:
             best = max(best, 0.95 * _score(spoken, word))
     return best
+
+
+def closest(spoken: Collection[str], known: Mapping[str, Collection[str]]) -> str | None:
+    """Okunuşu söylenenlerden birine açık farkla en yakın anahtar (anahtar -> adları).
+
+    Açık pencereler içindir: söylenen uygulama kapalı olabilir. 75 uygulama adının ikililerinde 0,84
+    yalnız Krita'yı Armoury Crate'e bağladı, 0,80 Steam'i Teams'e de. "Clawde" -> Claude 0,845."""
+    ranked = sorted(
+        (max((similarity(s, name) for s in spoken for name in names), default=0.0), key)
+        for key, names in known.items()
+    )
+    if not ranked:
+        return None
+    best, key = ranked[-1]
+    margin = best - (ranked[-2][0] if len(ranked) > 1 else 0.0)
+    return key if best >= 0.84 and margin >= ACCEPT_MARGIN else None
 
 
 @dataclass(frozen=True)

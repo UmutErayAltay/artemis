@@ -277,7 +277,7 @@ class Steering:
                 place = read_place(text, monitors, now)
             except (AttributeError, OSError, RuntimeError):
                 place = None
-            if place is None or not place.index:
+            if place is None or place.index < 1:
                 return t("Öyle bir ekran bulamadım.")
             index = place.index
         if notify is None:

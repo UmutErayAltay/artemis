@@ -17,6 +17,7 @@ from artemis.tools.app_resolver import (
     AliasStore,
     AliasStoreError,
     alias_store,
+    closest,
     normalize,
     resolve_application,
     skeleton,
@@ -104,6 +105,15 @@ def test_unseen_catalog_generalizes_without_name_lists() -> None:
         match = resolve_application(apps, {}, spoken)
         assert match.name == name, spoken
     assert resolve_application(apps, {}, "fotoşop").kind == "none"
+
+
+def test_closest_open_window_needs_a_clear_winner() -> None:
+    open_windows = {n: {n} for n in ("claude", "code", "steam", "spotify", "vs code")}
+    for spoken in ("cloud", "laude", "clawde", "klodu"):
+        assert closest({spoken}, open_windows) == "claude", spoken
+    for spoken in ("siteyi", "sepeti", "krom", "teams", "klot"):
+        assert closest({spoken}, open_windows) is None, spoken
+    assert closest({"cloud"}, {}) is None
 
 
 def test_uninstaller_is_never_a_fuzzy_target() -> None:

@@ -557,7 +557,9 @@ engelli uygulamalardır; **Esc** her an oturumu durdurur.
 
 **Çalışacağı ekran** (pet menüsü, Ayarlar > Bilgisayar Kullanımı ya da kipte "2. ekranda çalış";
 `computer_use.screen`): iş yalnız seçilen ekranda yapılır, adı geçen uygulama başka ekrandaysa ya da
-simge durumundaysa oraya çekilir. Seçim yoksa öndeki pencerede çalışılır
+simge durumundaysa oraya çekilir. Seçim yoksa öndeki pencerede çalışılır. "X'i öne getir" ve "X'i
+2. ekrana al" derken ad yanlış yazılsa da ("Cloud" Claude'dur) okunuşundan bulunur; uyan pencere yoksa
+hiçbirine dokunulmaz. "X'i kapat" ve "X'i küçült" öndeki pencere X değilse uygulanmaz
 ([ADR 0103](adr/0103-calisma-ekrani.md)).
 
 **Otomatik onay** (üst çubuktaki düğme ya da Ayarlar > Uygulamalar > "Otomatik bilgisayar

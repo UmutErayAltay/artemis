@@ -37,6 +37,7 @@ from artemis.computer.session_types import (
     _Screen,
     _Stale,
 )
+from artemis.computer.work_window import other_window
 from artemis.tools.base import run_blocking
 
 if TYPE_CHECKING:
@@ -151,7 +152,7 @@ class InputGuardMixin(SessionCore):
                     0, "Focus", focus_name, (0, 0, 0, 0), interactive=True, focused=True
                 )
         if action.type == "key" and set(parse_keys(action.keys or "")) in _CLOSE_KEYS:
-            return close_unrequested(self._goal, self._user_text)
+            return close_unrequested(self._goal, self._user_text) or await self._not_named("close")
         if element is None:
             return None
         # Sekme şeridindeki/başlık çubuğundaki "Kapat"; sayfa içi pencerenin "Kapat"ı serbesttir.
@@ -160,12 +161,14 @@ class InputGuardMixin(SessionCore):
         bare = element.name.strip().casefold() in ("kapat", "close")
         if is_minimize_name(element.name) and element.rect[1] - top < 90:
             reason = minimize_unrequested(self._goal, self._user_text)
+            reason = reason or await self._not_named("shrink")
             if reason is not None:
                 return _Stale(reason)  # pencere yasak değil: model aynı pencerede sürdürür
         if (is_close_name(element.name) and (not bare or element.rect[1] - top < 90)) or (
             element.kind == "TabItem" and action.button == "middle"  # orta tık sekmeyi kapatır
         ):
             reason = close_unrequested(self._goal, self._user_text)
+            reason = reason or await self._not_named("close")
             if reason is not None:
                 self._audit.emit("computer_close_blocked", turn_id=turn_id)
                 return reason
@@ -184,6 +187,20 @@ class InputGuardMixin(SessionCore):
                 "computer_destructive_blocked", turn_id=turn_id, element_kind=element.kind
             )
         return reason
+
+    async def _not_named(self, does: str) -> _Stale | None:
+        """"Discord'u kapat" denmişken öndeki pencere Discord değilse atlama nedeni."""
+        try:
+            exe, _ = await asyncio.to_thread(self._backend.foreground_process)
+        except (OSError, RuntimeError):
+            exe = ""
+        text = self._goal if self._user_text is None else self._user_text
+        if not other_window(text, does, self._fg_title or "", exe):
+            return None
+        return _Stale(
+            "Öndeki pencere kullanıcının adını söylediği pencere değil. "
+            "Söylenen bir sekmeyse önce ona tıkla; açık değilse bunu söyle"
+        )
 
     def _repeat_hint(self, action: Action) -> str:
         """Tekrar engeli notu; click_element için alternatif etkileşimli öğeler ve klavye önerir."""

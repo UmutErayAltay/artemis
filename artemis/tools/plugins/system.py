@@ -125,14 +125,24 @@ class WindowControl(BaseTool):
     auto_mode_ok = True
 
     async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
+        from artemis.computer.work_window import NoWindow, pick_window, right_window, window_names
+
         args = cast(WindowControlArguments, arguments)
+        window_id = args.window_id
+        if window_names(context.user_text):  # söylenen ad yanlış yazılmışsa model yanılıyor
+            try:
+                seen = await run_blocking(_service(context).list_windows)
+                if seen.status == "ok" and not seen.truncated:
+                    right = right_window(context.user_text, seen.windows, window_id)
+                    window_id = window_id if right is None else right.id
+            except NoWindow as missing:
+                return ToolResult(message=str(missing))
+            except (AttributeError, OSError, RuntimeError, ValueError):
+                pass  # liste okunamadıysa modelin seçtiği pencereyle sürer
         outcome = await run_blocking(
-            _service(context).control_window,
-            args.window_id,
-            args.action,
-            screen=args.screen,
+            _service(context).control_window, window_id, args.action, screen=args.screen
         )
-        data: dict[str, object] = {"window_id": args.window_id, "action": args.action}
+        data: dict[str, object] = {"window_id": window_id, "action": args.action}
         if args.screen is not None:
             data["screen"] = args.screen
         if outcome.status == "error" and "bulunamadı" in outcome.message.casefold():
@@ -144,10 +154,8 @@ class WindowControl(BaseTool):
                 listed = None
             if listed is not None and listed.status == "ok" and listed.windows:
                 # Kullanıcı pencereyi adıyla söylediyse kod bulur; model listeyi görüp soruyordu.
-                from artemis.computer.work_window import pick_window
-
                 named = pick_window(context.user_text, listed.windows)
-                if named is not None and named.id != args.window_id:
+                if named is not None and named.id != window_id:
                     outcome = await run_blocking(
                         _service(context).control_window, named.id, args.action, screen=args.screen
                     )

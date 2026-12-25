@@ -28,6 +28,9 @@
   "Pencereyi öne getiremedim.": "I could not bring the window to the front.",
   "Öndeki pencere seçtiğin ekranda değil; yanlış yere tıklamamak için durdum.": "The front window is not on the screen you chose; I stopped so I would not click in the wrong place.",
   "{n}. ekranda.": "On screen {n}.",
+  "Öne getirdim.": "Brought it to the front.",
+  "Hangi pencere? Adını söyle.": "Which window? Say its name.",
+  "Bilgisayarı kullanırken kendi pencereme dokunamam.": "I cannot touch my own window while I use the computer.",
   "Pet yalnız masaüstü uygulamasında taşınır.": "The pet can only be moved in the desktop app.",
   "Ekranda bir şeyi sürükleyemiyorum.": "I cannot drag things on the screen.",
   "Seçilen ekranın dışına tıklanmaz. Adını söylediğin uygulama başka ekrandaysa ya da simge durumundaysa buraya çekilir. Pet menüsünden ya da \"2. ekranda çalış\" diyerek de seçilir.": "Nothing is clicked outside the chosen screen. An app you name is pulled here if it is on another screen or minimised. You can also choose it from the pet menu or by saying \"work on screen 2\"."

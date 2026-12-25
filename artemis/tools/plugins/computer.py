@@ -34,7 +34,7 @@ from artemis.computer.session import (
     SessionMemory,
     SessionResult,
 )
-from artemis.computer.work_window import NoWindow, bring, choose_target, screen_keeper
+from artemis.computer.work_window import NoWindow, Target, bring, choose_target, screen_keeper
 from artemis.config.settings import Settings
 from artemis.config.work_profile import is_local_only_profile
 from artemis.i18n import t
@@ -181,23 +181,20 @@ class ComputerUse(BaseTool):
         elif _DRAG.search(target.goal) and not _SLIDER.search(target.goal):
             # Sürükleme eylemi yok; model başka yere tıklayıp "bitti" diyordu (2026-12-25).
             return ToolResult(message=t("Ekranda bir şeyi sürükleyemiyorum."))
+        if not target.goal:  # "Brave'i öne getir": oturum açılırsa sonunda Artemis öne gelirdi
+            if problem := await _bring(target, control, context):
+                return ToolResult(message=problem)
+            index = target.pet or target.screen
+            where = t("{n}. ekranda.").format(n=index) if index else t("Öne getirdim.")
+            return ToolResult(success=True, status="ok", message=where)
         stack = ExitStack()
         try:
             stop, on_step, approve = stack.enter_context(host.session())
         except ScreenBusyError:
             return _screen_busy()
         with stack:
-            if control is not None and target.window is not None:
-                problem = await bring(target, control)
-                context.audit.emit(
-                    "computer_window_focus", turn_id=context.turn_id, screen=target.screen,
-                    moved=target.move, status="error" if problem else "ok",
-                )
-                if problem:
-                    return ToolResult(message=problem)
-            if not target.goal:  # "Brave'i 2. ekrana al": modele iş kalmadı
-                where = t("{n}. ekranda.").format(n=target.pet or target.screen)
-                return ToolResult(success=True, status="ok", message=where)
+            if problem := await _bring(target, control, context):
+                return ToolResult(message=problem)
             if target.screen:
                 config = config.model_copy(
                     update={"screen": target.screen, "active_monitor_only": True}
@@ -236,6 +233,19 @@ class ComputerUse(BaseTool):
             finally:
                 watcher.cancel()
         return _to_tool_result(result)
+
+
+async def _bring(
+    target: Target, control: SystemControl | None, context: ToolContext
+) -> str | None:
+    if control is None or target.window is None:
+        return None
+    problem = await bring(target, control)
+    context.audit.emit(
+        "computer_window_focus", turn_id=context.turn_id, screen=target.screen,
+        moved=target.move, status="error" if problem else "ok",
+    )
+    return problem
 
 
 def _screen_busy() -> ToolResult:
