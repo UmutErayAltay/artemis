@@ -37,7 +37,7 @@ colorama==0.4.6 ; sys_platform == 'win32'
     # via
     #   pytest
     #   tqdm
-ctranslate2==4.9.3
+ctranslate2==4.9.4
     # via faster-whisper
 edge-tts==7.3.0
     # via artemis-tr (pyproject.toml)
