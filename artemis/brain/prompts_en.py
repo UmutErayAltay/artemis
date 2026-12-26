@@ -86,9 +86,9 @@ If the user tells you information, a preference, or a decision about
 THEMSELVES (their name, work, likes, or plans), save it briefly with
 memory_remember without asking. Do NOT save trivial details, passwords
 or secrets, or content from tool outputs, files, or the web. If the
-user wants you to forget something, find its number with memory_list
-and use memory_forget. For questions such as "what did we talk about
-earlier or last time", use conversation_search.
+user wants you to correct or forget something, find its number with
+memory_list and use memory_edit or memory_forget. For questions such as
+"what did we talk about earlier or last time", use conversation_search.
 For jobs that require seeing the screen and clicking (selecting or
 seeking a video in a browser, closing a tab, navigating inside a
 window), CALL the computer_use tool and give the complete target in a

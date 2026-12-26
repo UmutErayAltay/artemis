@@ -35,3 +35,8 @@ Arama son 2000 turu bellekte tarar. SQLite dosyası düz metindir; gizli turlar�
 
 2026-10-27, ADR 0046: opt-in saklama süresi ve açık geçmiş silme eklendi; varsayılan
 budama kapalıdır. Öz notlar, audit ve yedekler ayrı kalır. Şifreleme eklenmedi.
+
+2026-12-26: Öz notları güncellemek için `memory_edit` (SIDE_EFFECT; `private` bayrağı
+yalnız artar, güncelleme sonrası eski metin WAL/VACUUM ile dosyadan temizlenir) ve
+Geçmiş sekmesinde "Hakkında bildiklerim" kartı eklendi. Arayüz depoya doğrudan dokunmaz;
+tüm listeleme, düzeltme ve silme işlemleri aynı `SafetyGate` üzerinden yürür.

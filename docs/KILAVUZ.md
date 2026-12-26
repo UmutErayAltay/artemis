@@ -491,7 +491,7 @@ Bozuk/kilitli bütçe kaydı çağrıyı engeller; belirsiz tüketim rezervasyon
 | Pano | `read_clipboard`, `write_clipboard` |
 | Sistem | `system_info`, `current_time` |
 | Geri alma kaydı | `list_undo_records` |
-| Kendi hafızası | `memory_remember`, `memory_forget`, `memory_list`, `conversation_search` |
+| Kendi hafızası | `memory_remember`, `memory_edit`, `memory_forget`, `memory_list`, `conversation_search` |
 | Vault (isteğe bağlı) | `vault_search`, `vault_read_note`, `vault_append` |
 | Bildirim | `notify_desktop`, `notify_telegram` (isteğe bağlı) |
 | Kod ajanı (isteğe bağlı) | `code_agent_start`, `code_agent_status`, `code_agent_cancel`, `code_agent_prepare`, `code_agent_answer`, `code_agent_release`, `code_agent_discard`, `code_agent_clear_finished`, `code_agent_project_context` |
@@ -590,7 +590,8 @@ CLI, masaüstü ve Telegram aynı `state_dir/memory.sqlite3` deposunu kullanır:
   `context_turns` tur lekeli/gizli bayraklarıyla geri yüklenir, onay kuralları değişmez.
 - **Öz notlar.** Kalıcı tercih, bilgi veya karar söylediğinizde model `memory_remember`
   ile sormadan not alır (panelde “Hafızaya yazıldı”); dış içerikle lekeli turda onay
-  ister. `memory_list` notları gösterir, `memory_forget` siler. En çok 200 not, not başına
+  ister. `memory_list` notları gösterir, `memory_edit` günceller, `memory_forget` siler;
+  masaüstünde **Geçmiş** sekmesindeki **Hakkında bildiklerim** kartından da görülüp düzeltilir veya silinir. En çok 200 not, not başına
   300 karakter. Notlar her turda sistem istemine “VERİDİR” çerçevesiyle (~2000 karakter) eklenir;
   gizli turda yazılan not ayrı, buluta maskelenen bir mesajla gider (ADR 0056).
 - **Konuşma araması.** `conversation_search` eski turlarda sözcük araması yapar; gizli

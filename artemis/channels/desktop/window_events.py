@@ -96,6 +96,7 @@ def handle_event(window: DesktopWindow, event: BridgeEvent) -> None:
             )
             window.pet.answer(event.result.text)
             window.overlay.status.setText(t("Yanıt hazır"))
+            window.data_panel.notes_may_have_changed()
         return
     if isinstance(event, Failed):
         if not event.request_id:
@@ -113,6 +114,7 @@ def handle_event(window: DesktopWindow, event: BridgeEvent) -> None:
                 step_block_for(window, event.request_id),
             )
             window.pet.flash_error()
+            window.data_panel.mark_notes_stale()
         return
     if isinstance(event, Proactive):
         # Kendiliğinden mesaj ayrı konuşmacıyla görünür; modelin geçmişine eklenmez.

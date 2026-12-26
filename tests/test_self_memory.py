@@ -13,11 +13,13 @@ from artemis.brain.models import Completion, ToolCall
 from artemis.channels.runner import CommandRunner
 from artemis.channels.runtime import create_runtime
 from artemis.config.settings import Settings
-from artemis.memory.store import MemoryStore
+from artemis.memory import store as store_module
+from artemis.memory.protect import PREFIX
+from artemis.memory.store import MemoryStore, ResidueError
 from artemis.safety.audit import AuditLog
 from artemis.safety.gate import SafetyGate, TurnState
 from artemis.tools.base import ToolContext
-from artemis.tools.plugins.self_memory import MAX_NOTES
+from artemis.tools.plugins.self_memory import MAX_NOTE_CHARS, MAX_NOTES
 from artemis.tools.registry import discover_tools
 
 
@@ -310,3 +312,227 @@ async def test_history_list_message_matches_action(tmp_path):
         assert '1 tur silindi' in deleted.message and deleted.data['action'] == 'delete'
     finally:
         runtime.shutdown()
+
+
+def test_update_note_outcomes_case_change_and_metadata(store: MemoryStore) -> None:
+    status1, id1 = store.add_note("Kahveyi sade içerim", "turn-1", MAX_NOTES)
+    status2, id2 = store.add_note("Ankara'da yaşıyorum", "turn-2", MAX_NOTES)
+    assert status1 == "added" and id1 is not None
+    assert status2 == "added" and id2 is not None
+    with store._connect() as db:
+        created_before, turn_before = db.execute(
+            "SELECT created_at, turn_id FROM notes WHERE id = ?", (id1,)
+        ).fetchone()
+
+    # Yalnız büyük/küçük harf değişikliği kendi kendisinin kopyası sayılmaz.
+    assert store.update_note(id1, "KAHVEYİ SADE İÇERİM") == "updated"
+    assert store.update_note(id1, "Çayı şekersiz içerim") == "updated"
+    with store._connect() as db:
+        created_after, turn_after = db.execute(
+            "SELECT created_at, turn_id FROM notes WHERE id = ?", (id1,)
+        ).fetchone()
+    assert created_after == created_before and turn_after == turn_before
+    assert {n.id: n.text for n in store.list_notes()}[id1] == "Çayı şekersiz içerim"
+
+    # Başka notla Türkçe harf katlaması eşleşirse duplicate döner, not değişmez.
+    assert store.update_note(id1, "ankara'da YAŞIYORUM") == "duplicate"
+    assert {n.id: n.text for n in store.list_notes()}[id1] == "Çayı şekersiz içerim"
+
+    # Olmayan kimlikte (metin başka nota uysa bile) missing döner.
+    assert store.update_note(9999, "olmayan not") == "missing"
+    assert store.update_note(9999, "Ankara'da yaşıyorum") == "missing"
+
+
+def test_update_note_private_never_lowered_and_can_raise(store: MemoryStore) -> None:
+    _, priv_id = store.add_note("gizli ilk", "t1", MAX_NOTES, private=True)
+    _, pub_id = store.add_note("genel ilk", "t2", MAX_NOTES, private=False)
+    assert priv_id is not None and pub_id is not None
+
+    assert store.update_note(priv_id, "gizli yeni", private=False) == "updated"
+    assert store.update_note(pub_id, "artık gizli", private=True) == "updated"
+
+    by_id = {note.id: note for note in store.list_notes()}
+    assert by_id[priv_id].text == "gizli yeni" and by_id[priv_id].private is True
+    assert by_id[pub_id].text == "artık gizli" and by_id[pub_id].private is True
+
+
+def test_update_note_scrubs_old_text_from_database_files(
+    store: MemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Güncellenen notun eski metni WAL ve boş sayfalarda kalmamalı; yalnız updated temizler."""
+    scrub_calls: list[Path] = []
+    purge_calls: list[Path] = []
+    real_scrub = store_module._scrub_residue
+    real_purge = store_module.purge_backups
+
+    def spy_scrub(path: Path) -> None:
+        scrub_calls.append(path)
+        real_scrub(path)
+
+    def spy_purge(path: Path) -> None:
+        purge_calls.append(path)
+        real_purge(path)
+
+    monkeypatch.setattr(store_module, "_scrub_residue", spy_scrub)
+    monkeypatch.setattr(store_module, "purge_backups", spy_purge)
+
+    _, note_id = store.add_note("eski-not-izi-9a4f", "t1", MAX_NOTES)
+    _, other_id = store.add_note("Diğer not", "t2", MAX_NOTES)
+    assert note_id is not None and other_id is not None
+
+    assert store.update_note(note_id, "yeni-not-metni-3b7c") == "updated"
+    assert scrub_calls == [store.path]
+    assert purge_calls == [store.path]
+    files = [store.path, store.path.with_name(store.path.name + "-wal")]
+    blob = b"".join(path.read_bytes() for path in files if path.exists())
+    assert b"eski-not-izi-9a4f" not in blob
+    assert {n.id: n.text for n in store.list_notes()}[note_id] == "yeni-not-metni-3b7c"
+
+    scrub_calls.clear()
+    purge_calls.clear()
+    assert store.update_note(9999, "olmayan not") == "missing"
+    assert store.update_note(note_id, "diğer NOT") == "duplicate"
+    assert scrub_calls == []
+    assert purge_calls == []
+
+
+async def test_post_commit_residue_cleanup_failure_reports_honest_success(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store: MemoryStore = env[1].services["memory_store"]
+    _, edit_id = store.add_note("İlk metin", "t1", MAX_NOTES)
+    _, del_id = store.add_note("Silinecek metin", "t2", MAX_NOTES)
+    assert edit_id is not None and del_id is not None
+
+    def fail_scrub(_path: Path) -> None:
+        raise sqlite3.OperationalError("vacuum kilitli")
+
+    monkeypatch.setattr(store_module, "_scrub_residue", fail_scrub)
+    with pytest.raises(ResidueError) as exc_info:
+        store.update_note(edit_id, "Doğrudan güncellendi")
+    assert isinstance(exc_info.value.__cause__, sqlite3.OperationalError)
+    assert {n.id: n.text for n in store.list_notes()}[edit_id] == "Doğrudan güncellendi"
+
+    edited = await run_tool(env, "memory_edit", note_id=edit_id, text="Araçla güncellendi")
+    assert edited.success and edited.status == "ok"
+    assert "temizlenemedi" in edited.message
+    assert {n.id: n.text for n in store.list_notes()}[edit_id] == "Araçla güncellendi"
+
+    monkeypatch.undo()
+
+    def fail_purge(_path: Path) -> None:
+        raise OSError("yedek silinemedi")
+
+    monkeypatch.setattr(store_module, "purge_backups", fail_purge)
+    deleted = await run_tool(env, "memory_forget", note_id=del_id)
+    assert deleted.success and deleted.status == "ok"
+    assert "temizlenemedi" in deleted.message
+    assert del_id not in {n.id for n in store.list_notes()}
+
+
+@pytest.mark.parametrize("left", ["okuyan bağlantı", "kilitli yedek"])
+async def test_text_left_on_disk_is_not_reported_as_cleaned(
+    env, monkeypatch: pytest.MonkeyPatch, left: str
+) -> None:
+    store: MemoryStore = env[1].services["memory_store"]
+    _, note_id = store.add_note("Eski metin", "t1", MAX_NOTES)
+    assert note_id is not None
+    reader = sqlite3.connect(store.path)
+    try:
+        if left == "okuyan bağlantı":
+            reader.execute("BEGIN")
+            reader.execute("SELECT * FROM notes").fetchall()
+        else:
+            store.path.with_name(store.path.name + ".bak-v1").write_bytes(b"Eski metin")
+            monkeypatch.setattr("artemis.memory.sqlite_schema._unlink_backup", lambda _p: None)
+        edited = await run_tool(env, "memory_edit", note_id=note_id, text="Yeni metin")
+    finally:
+        reader.close()
+    assert edited.success and "temizlenemedi" in edited.message
+
+
+async def test_memory_list_reports_unreadable_notes_count(env) -> None:
+    store: MemoryStore = env[1].services["memory_store"]
+    _, ok_id = store.add_note("Okunabilir not", "t1", MAX_NOTES)
+    assert ok_id is not None
+
+    clean = await run_tool(env, "memory_list")
+    assert clean.success and clean.data["unreadable"] == 0
+    assert "okunamadı" not in clean.message
+
+    with store._connect() as db, db:
+        db.execute(
+            "INSERT INTO notes (text, created_at, turn_id, private) VALUES (?,?,?,?)",
+            (f"{PREFIX}bozuk-1", "2026-12-26T10:00:00+00:00", "t2", 0),
+        )
+    assert store.count_notes() == 2
+
+    partial = await run_tool(env, "memory_list")
+    assert partial.success and len(partial.data["notes"]) == 1
+    assert partial.data["unreadable"] == 1
+    assert "1 okunamadı" in partial.message
+
+    assert store.delete_note(ok_id)
+    with store._connect() as db, db:
+        db.execute(
+            "INSERT INTO notes (text, created_at, turn_id, private) VALUES (?,?,?,?)",
+            (f"{PREFIX}bozuk-2", "2026-12-26T10:05:00+00:00", "t3", 0),
+        )
+    all_bad = await run_tool(env, "memory_list")
+    assert all_bad.success and all_bad.data["notes"] == []
+    assert all_bad.data["unreadable"] == 2
+    assert "2 okunamadı" in all_bad.message
+
+
+async def test_memory_edit_gate_clean_tainted_and_validation(env) -> None:
+    store: MemoryStore = env[1].services["memory_store"]
+    _, note_id = store.add_note("İlk metin", "t1", MAX_NOTES)
+    _, other_id = store.add_note("Diğer not", "t2", MAX_NOTES)
+    assert note_id is not None and other_id is not None
+
+    def no_approval(*_: Any) -> bool:
+        pytest.fail("Temiz turda onay istenmez.")
+
+    ok = await run_tool(
+        env, "memory_edit", approve=no_approval, note_id=note_id, text="  Yeni   metin  "
+    )
+    assert ok.success and ok.data == {"id": note_id, "result": "updated"}
+    assert {n.id: n.text for n in store.list_notes()}[note_id] == "Yeni metin"
+
+    asked: list[str] = []
+
+    def reject(name: str, _arguments: dict[str, Any]) -> bool:
+        asked.append(name)
+        return False
+
+    denied = await run_tool(
+        env, "memory_edit", TurnState(tainted=True), reject, note_id=note_id, text="Enjeksiyon"
+    )
+    assert denied.status == "denied" and not denied.success and asked == ["memory_edit"]
+    assert {n.id: n.text for n in store.list_notes()}[note_id] == "Yeni metin"
+
+    env[1].turn_private = True
+    approved = await run_tool(
+        env,
+        "memory_edit",
+        TurnState(tainted=True),
+        lambda *_: True,
+        note_id=note_id,
+        text="Onaylı metin",
+    )
+    assert approved.success
+    updated = {n.id: n for n in store.list_notes()}[note_id]
+    assert updated.text == "Onaylı metin" and updated.private is True
+
+    dup = await run_tool(env, "memory_edit", note_id=note_id, text="diğer NOT")
+    assert not dup.success and dup.status == "error"
+    missing = await run_tool(env, "memory_edit", note_id=9999, text="Bilinmeyen")
+    assert not missing.success and missing.status == "error"
+
+    blank = await run_tool(env, "memory_edit", note_id=note_id, text="   ")
+    assert not blank.success and blank.status == "error"
+    too_long = await run_tool(
+        env, "memory_edit", note_id=note_id, text="a" * (MAX_NOTE_CHARS + 1)
+    )
+    assert not too_long.success and too_long.status == "error"
+    assert {n.id: n.text for n in store.list_notes()}[note_id] == "Onaylı metin"

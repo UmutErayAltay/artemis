@@ -1,8 +1,8 @@
 """Artemis'in kendi kalıcı hafızası: öz notlar ve geçmiş konuşma araması (ADR 0025).
 
 Vault araçlarından (memory.py) ayrıdır: bu depo `state_dir/memory.sqlite3` içindedir.
-`memory_remember`/`memory_forget` SIDE_EFFECT'tir; kapı temiz turda sormadan çalıştırır,
-dış içerikle lekeli turda onay ister. Böylece web/dosya metni kullanıcı adına kalıcı
+`memory_remember`/`memory_edit`/`memory_forget` SIDE_EFFECT'tir; kapı temiz turda sormadan
+çalıştırır, dış içerikle lekeli turda onay ister. Böylece web/dosya metni kullanıcı adına kalıcı
 "anı" yazamaz (anti-injection). Kapıya özel durum eklenmez.
 """
 
@@ -12,7 +12,7 @@ from typing import cast
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from artemis.i18n import t
-from artemis.memory.store import MemoryStore
+from artemis.memory.store import MemoryStore, Note, ResidueError
 from artemis.memory.vault import make_excerpt
 from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult, run_blocking
 from artemis.tools.registry import register_tool
@@ -37,6 +37,10 @@ class RememberArguments(Arguments):
         if not value:
             raise ValueError("Not boş olamaz.")
         return value
+
+
+class EditArguments(RememberArguments):
+    note_id: int = Field(ge=1)
 
 
 class ForgetArguments(Arguments):
@@ -110,6 +114,61 @@ class MemoryRemember(BaseTool):
 
 
 @register_tool
+class MemoryEdit(BaseTool):
+    name = "memory_edit"
+    label = "Hafıza notunu düzeltme"
+    done_label = "Hafıza notu düzeltildi"
+    description = (
+        "memory_list'teki numarasıyla bir hafıza notunun metnini günceller "
+        f"(en çok {MAX_NOTE_CHARS} karakter)."
+    )
+    args_model = EditArguments
+    risk = Risk.SIDE_EFFECT
+
+    async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
+        args = cast(EditArguments, arguments)
+        store = _store(context)
+        if store is None:
+            return ToolResult(
+                status="error",
+                message=t("Kalıcı hafıza kapalı (persist_memory=false veya depo açılamadı)."),
+            )
+        try:
+            outcome = await run_blocking(
+                # Gizlilik yalnız artar (ADR 0056); temiz turdaki düzenleme gizliliği düşürmez.
+                store.update_note,
+                args.note_id,
+                args.text,
+                private=context.turn_private,
+            )
+        except ResidueError:
+            return ToolResult(
+                success=True,
+                status="ok",
+                message=t("Not güncellendi ancak eski metin izleri diskten temizlenemedi."),
+                data={"id": args.note_id, "result": "updated", "residue_cleaned": False},
+            )
+        except (OSError, sqlite3.Error) as error:
+            return _error(error)
+        if outcome == "missing":
+            return ToolResult(
+                status="error",
+                message=t("{note_id} numaralı not yok.").format(note_id=args.note_id),
+            )
+        if outcome == "duplicate":
+            return ToolResult(
+                status="error",
+                message=t("Bu metinde başka bir not zaten kayıtlı."),
+            )
+        return ToolResult(
+            success=True,
+            status="ok",
+            message=t("Not güncellendi."),
+            data={"id": args.note_id, "result": outcome},
+        )
+
+
+@register_tool
 class MemoryForget(BaseTool):
     name = "memory_forget"
     label = "Hafızadan silme"
@@ -128,6 +187,13 @@ class MemoryForget(BaseTool):
             )
         try:
             deleted = await run_blocking(store.delete_note, args.note_id)
+        except ResidueError:
+            return ToolResult(
+                success=True,
+                status="ok",
+                message=t("Not silindi ancak eski metin izleri diskten temizlenemedi."),
+                data={"id": args.note_id, "residue_cleaned": False},
+            )
         except (OSError, sqlite3.Error) as error:
             return _error(error)
         if not deleted:
@@ -154,16 +220,27 @@ class MemoryList(BaseTool):
                 status="error",
                 message=t("Kalıcı hafıza kapalı (persist_memory=false veya depo açılamadı)."),
             )
+        def _read_notes() -> tuple[list[Note], int]:
+            return store.list_notes(), store.count_notes()
+
         try:
-            notes = await run_blocking(store.list_notes)
+            notes, total = await run_blocking(_read_notes)
         except (OSError, sqlite3.Error) as error:
             return _error(error)
+        unreadable = max(0, total - len(notes))
         items = [{"id": n.id, "text": n.text, "created_at": n.created_at} for n in notes]
+        message = (
+            t("{count} not var ({unreadable} okunamadı).").format(
+                count=len(notes), unreadable=unreadable
+            )
+            if unreadable
+            else t("{count} not var.").format(count=len(notes))
+        )
         return ToolResult(
             success=True,
             status="ok",
-            message=t("{count} not var.").format(count=len(notes)),
-            data={"notes": items},
+            message=message,
+            data={"notes": items, "unreadable": unreadable},
             private=any(note.private for note in notes),
         )
 
