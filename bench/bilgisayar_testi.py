@@ -3321,7 +3321,7 @@ async def run_computer_scenario(
             provider_timeout=provider_timeout,
             strict=strict_rules_on(settings.models.get(alias)),
             context_window=settings.models[alias].context_window,
-            relative_coords=settings.models[alias].provider == "ollama",
+            relative_coords=settings.models[alias].relative_coords,
         )
         started = time.monotonic()
         result = await session.run(

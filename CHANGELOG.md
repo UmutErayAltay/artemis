@@ -19,6 +19,7 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 - Pencereler: adı yazıya yanlış dökülen uygulama okunuşundan bulunur ("Cloud", "Laude" Claude'dur). "X'i öne getir" modele sorulmadan yapılır. "X'i öne getir" ya da "X'i 2. ekrana al" derken ad açık pencerelerin hiçbirine uymuyorsa başka pencereye dokunulmaz, söylenir; "X'i kapat" derken öndeki pencere X değilse kapatılmaz.
 - Bilgisayar kipi: iş sürerken söylediğin komutlar sıraya girer ve sırayla yapılır; süren işi yalnız "dur", "iptal" ya da kipi kapatmak keser. "f" tuşu tam ekran yapmazsa Artemis videoya çift tıklamayı dener; takılınca yardımcı modeli en çok 25 saniye bekler (55 saniyeye çıkabiliyordu). Sürükleme gibi yapamadığı işi yapmış gibi göstermez, söyler.
 - Ayarlar: "Kaydet" düğmesi kaydettikten sonra ekranda kalıyordu, düzeltildi. İç sekmeler, Projeler, Otomasyon ve Geçmiş gözden geçirildi: kapalı özelliklerin boş listeleri ve o an işe yaramayan düğmeler gizlenir, basılamayan kırmızı düğmeler soluk görünür, uzun açıklamalar "?" balonuna taşındı.
+- Yerel görsel model: `artemis-vlm-4b` (deneysel, ~3,3 GB) Ayarlar > Modeller > Model Ekle ve Bağlantılar sayfasından tek tıkla kurulur. Kendiliğinden role geçmez; listede seçip "Bilgisayar" düğmesine basın ve kaydedin. OpenAI uyumlu adresle eklenmişse de tıklama ölçeği artık doğru gider.
 - Geçmiş: saatler 3 saat geri (UTC) yazıyordu, artık yerel saatle "Bugün 00:40" gibi görünür. Hatırlatmalar sayfa açılınca kendiliğinden yüklenir. Projeler listesinde görevin adı da yazar.
 
 ## 0.2.20 (2026-12-24)

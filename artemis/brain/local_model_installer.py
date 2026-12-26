@@ -1,4 +1,4 @@
-"""Yerel artemis-4b GGUF model indirme, SHA-256 doğrulama ve Ollama kurulumu."""
+"""Yerel artemis-4b ve artemis-vlm-4b: GGUF indirme, SHA-256 doğrulama, Ollama kurulumu."""
 
 from __future__ import annotations
 
@@ -34,6 +34,21 @@ ARTEMIS_4B_SHA256 = (
 )
 ARTEMIS_4B_SIZE_BYTES = 2_497_281_120
 ARTEMIS_4B_MAX_BYTES = 4 * 1024**3
+# Ekranı kullanan görsel model (ft2). İkinci dosya görüntü kodlayıcıdır; ikisi de gerekir.
+ARTEMIS_VLM_4B_MODEL_NAME = "artemis-vlm-4b"
+ARTEMIS_VLM_4B_REPO = "ArtemisUmut/artemis-vlm-4b-GGUF"
+ARTEMIS_VLM_4B_FILES = (  # ad, SHA-256, bayt
+    (
+        "artemis-vlm-4b-ft2.Q4_K_M.gguf",
+        "4ca9ca2812454d1074dcd875b964b15bfec21a00855b44354891cd6d79c6f07c",
+        2_497_289_280,
+    ),
+    (
+        "mmproj-artemis-vlm-4b.F16.gguf",
+        "b27607533814a65282bc07c22fdb65ec9ff654b213319fe921c82c9b558d03c8",
+        836_180_192,
+    ),
+)
 OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434"
 
 _ALLOWED_HF_HOSTS = ("huggingface.co", "hf.co")
@@ -254,16 +269,36 @@ def is_artemis_4b_installed_in_ollama(base_url: str = OLLAMA_DEFAULT_BASE_URL) -
     return False
 
 
-def render_modelfile(gguf_path: Path) -> str:
-    """`artemis-4b` GGUF dosyası için Ollama Modelfile içeriğini üretir."""
-    resolved = Path(gguf_path).resolve()
-    posix_path = resolved.as_posix()
+def _from_line(gguf_path: Path) -> str:
+    posix_path = Path(gguf_path).resolve().as_posix()
     if "\n" in posix_path or "\r" in posix_path:
         raise ValueError("Model dosya yolunda geçersiz satır sonu karakteri var.")
     escaped = posix_path.replace("\\", "\\\\").replace('"', '\\"')
+    return f'FROM "{escaped}"'
+
+
+def render_vlm_modelfile(gguf_paths: list[Path]) -> str:
+    """`artemis-vlm-4b` için Modelfile; değerler kabul ölçümündekiyle aynıdır."""
     return "\n".join(
         [
-            f'FROM "{escaped}"',
+            *map(_from_line, gguf_paths),
+            'TEMPLATE "{{ .Prompt }}"',
+            "RENDERER qwen3-vl-instruct",
+            "PARSER qwen3-vl-instruct",
+            "PARAMETER temperature 0",
+            "PARAMETER top_k 20",
+            "PARAMETER top_p 0.95",
+            "PARAMETER num_ctx 8192",
+            "",
+        ]
+    )
+
+
+def render_modelfile(gguf_path: Path) -> str:
+    """`artemis-4b` GGUF dosyası için Ollama Modelfile içeriğini üretir."""
+    return "\n".join(
+        [
+            _from_line(gguf_path),
             'TEMPLATE "{{ .Prompt }}"',
             "PARAMETER temperature 0.25",
             "PARAMETER top_p 0.9",
@@ -301,14 +336,31 @@ def download_artemis_4b_gguf(
     cancelled: CancelFn | None = None,
 ) -> Path:
     """`artemis-4b` GGUF dosyasını indirir, SHA-256 ile doğrular ve hedef klasöre yazar."""
-    if cancelled is not None and cancelled():
-        raise ValueError("Model indirmesi iptal edildi.")
     target_dir = (
         Path(dest_dir) if dest_dir is not None else local_models_dir() / ARTEMIS_4B_MODEL_NAME
     )
+    return _download_gguf(
+        ARTEMIS_4B_URL,
+        target_dir / ARTEMIS_4B_FILENAME,
+        ARTEMIS_4B_SHA256,
+        progress=progress,
+        cancelled=cancelled,
+    )
+
+
+def _download_gguf(
+    url: str,
+    dest_path: Path,
+    sha256: str,
+    *,
+    progress: ProgressFn | None,
+    cancelled: CancelFn | None,
+) -> Path:
+    if cancelled is not None and cancelled():
+        raise ValueError("Model indirmesi iptal edildi.")
+    target_dir = dest_path.parent
     target_dir.mkdir(parents=True, exist_ok=True)
-    dest_path = target_dir / ARTEMIS_4B_FILENAME
-    expected_sha = ARTEMIS_4B_SHA256.lower()
+    expected_sha = sha256.lower()
     if dest_path.is_file() and _file_sha256(dest_path, cancelled=cancelled) == expected_sha:
         if progress is not None:
             size = dest_path.stat().st_size
@@ -316,7 +368,7 @@ def download_artemis_4b_gguf(
         return dest_path
 
     fd, tmp_name = tempfile.mkstemp(
-        dir=target_dir, prefix=f".{ARTEMIS_4B_FILENAME}.", suffix=".tmp"
+        dir=target_dir, prefix=f".{dest_path.name}.", suffix=".tmp"
     )
     tmp_path = Path(tmp_name)
     hasher = hashlib.sha256()
@@ -330,7 +382,7 @@ def download_artemis_4b_gguf(
                     timeout=httpx.Timeout(30.0, read=120.0),
                     event_hooks={"request": [_require_https_hf_request]},
                 ) as client,
-                client.stream("GET", ARTEMIS_4B_URL) as response,
+                client.stream("GET", url) as response,
             ):
                 response.raise_for_status()
                 total = _parse_content_length(response.headers.get("content-length"))
@@ -392,6 +444,59 @@ def install_artemis_4b(
     if status is not None:
         status(t("Model indiriliyor..."))
     gguf_path = download_artemis_4b_gguf(dest_dir, progress=progress, cancelled=cancelled)
+    _create_in_ollama(
+        ARTEMIS_4B_MODEL_NAME, gguf_path.parent, render_modelfile(gguf_path),
+        base_url=base_url, cancelled=cancelled, status=status,
+    )
+    return gguf_path
+
+
+def install_artemis_vlm_4b(
+    dest_dir: Path | None = None,
+    *,
+    base_url: str = OLLAMA_DEFAULT_BASE_URL,
+    progress: ProgressFn | None = None,
+    cancelled: CancelFn | None = None,
+    status: PhaseFn | None = None,
+) -> Path:
+    """`artemis-vlm-4b` modelinin iki dosyasını indirir ve `ollama create` ile kaydeder."""
+    target_dir = (
+        Path(dest_dir) if dest_dir is not None else local_models_dir() / ARTEMIS_VLM_4B_MODEL_NAME
+    )
+    if status is not None:
+        status(t("Model indiriliyor..."))
+    total = sum(size for _name, _sha, size in ARTEMIS_VLM_4B_FILES)
+    before = 0
+    paths: list[Path] = []
+    for filename, sha256, size in ARTEMIS_VLM_4B_FILES:
+
+        def report(done: int, _file_total: int | None, before: int = before) -> None:
+            if progress is not None:
+                progress(before + done, total)
+
+        url = f"https://huggingface.co/{ARTEMIS_VLM_4B_REPO}/resolve/main/{filename}"
+        paths.append(
+            _download_gguf(
+                url, target_dir / filename, sha256, progress=report, cancelled=cancelled
+            )
+        )
+        before += size
+    _create_in_ollama(
+        ARTEMIS_VLM_4B_MODEL_NAME, target_dir, render_vlm_modelfile(paths),
+        base_url=base_url, cancelled=cancelled, status=status,
+    )
+    return paths[0]
+
+
+def _create_in_ollama(
+    name: str,
+    model_dir: Path,
+    modelfile: str,
+    *,
+    base_url: str,
+    cancelled: CancelFn | None,
+    status: PhaseFn | None,
+) -> None:
     if cancelled is not None and cancelled():
         raise ValueError("Kurulum iptal edildi.")
     exe = find_ollama_executable()
@@ -405,13 +510,13 @@ def install_artemis_4b(
         )
     if status is not None:
         status(t("Ollama'ya kaydediliyor..."))
-    modelfile_path = gguf_path.parent / "Modelfile"
-    modelfile_path.write_text(render_modelfile(gguf_path), encoding="utf-8")
+    modelfile_path = model_dir / "Modelfile"
+    modelfile_path.write_text(modelfile, encoding="utf-8")
     run_kwargs: dict[str, Any] = (
         {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
     )
     proc = subprocess.Popen(
-        [str(exe), "create", ARTEMIS_4B_MODEL_NAME, "-f", str(modelfile_path)],
+        [str(exe), "create", name, "-f", str(modelfile_path)],
         shell=False,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -442,26 +547,57 @@ def install_artemis_4b(
         raise
     if code != 0:
         raise RuntimeError(
-            t("Ollama modeli kaydedemedi (çıkış kodu {code}).").format(code=code)
+            t(
+                "Ollama modeli kaydedemedi (çıkış kodu {code}). "
+                "Boş disk alanını ve Ollama sürümünü kontrol et."
+            ).format(code=code)
         )
-    return gguf_path
+
+
+def register_artemis_vlm_4b_in_config(config_path: Path) -> None:
+    """`artemis-vlm-4b` modelini listeye ekler; hiçbir role atamaz (deneysel).
+
+    Kullanıcının aynı adlı kaydı varsa ona dokunulmaz."""
+    raw = _load_raw_config(config_path)
+    models = raw.get("models")
+    if not isinstance(models, dict):
+        models = raw["models"] = {}
+    if ARTEMIS_VLM_4B_MODEL_NAME in models:
+        return
+    entry: dict[str, Any] = {
+        "provider": "ollama",
+        "model": ARTEMIS_VLM_4B_MODEL_NAME,
+        "context_window": 8192,
+        "input_per_million": "0",
+        "output_per_million": "0",
+    }
+    if not is_local_ollama_url(str(raw.get("ollama_base_url") or OLLAMA_DEFAULT_BASE_URL)):
+        # `provider: ollama` kullanıcının başka makinedeki adresine giderdi; model burada kurulu.
+        entry.update(provider="openai_compatible", endpoint="ollama")
+        _add_local_endpoint(raw)
+    models[ARTEMIS_VLM_4B_MODEL_NAME] = entry
+    _save_raw_config(config_path, raw)
+
+
+def _add_local_endpoint(raw: dict[str, Any]) -> None:
+    endpoints = raw.get("endpoints")
+    if not isinstance(endpoints, dict):
+        endpoints = raw["endpoints"] = {}
+    endpoints["ollama"] = {"base_url": f"{OLLAMA_DEFAULT_BASE_URL}/v1", "api_key": False}
+
+
+def _load_raw_config(config_path: Path) -> dict[str, Any]:
+    if config_path.exists():
+        loaded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            return loaded
+    return {}
 
 
 def register_artemis_4b_in_config(config_path: Path, *, set_primary: bool = True) -> None:
     """`artemis-4b` modelini ve yerel Ollama ucunu config.yaml dosyasına doğrulanmış yazar."""
-    raw: dict[str, Any] = {}
-    if config_path.exists():
-        loaded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
-            raw = loaded
-    endpoints = raw.get("endpoints")
-    if not isinstance(endpoints, dict):
-        endpoints = {}
-        raw["endpoints"] = endpoints
-    endpoints["ollama"] = {
-        "base_url": f"{OLLAMA_DEFAULT_BASE_URL}/v1",
-        "api_key": False,
-    }
+    raw = _load_raw_config(config_path)
+    _add_local_endpoint(raw)
     models = raw.get("models")
     if not isinstance(models, dict):
         models = {}
@@ -475,6 +611,10 @@ def register_artemis_4b_in_config(config_path: Path, *, set_primary: bool = True
     }
     if set_primary or not str(raw.get("primary_model") or "").strip():
         raw["primary_model"] = ARTEMIS_4B_MODEL_NAME
+    _save_raw_config(config_path, raw)
+
+
+def _save_raw_config(config_path: Path, raw: dict[str, Any]) -> None:
     Settings.model_validate(raw)
     config_path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(

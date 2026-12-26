@@ -24,6 +24,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from artemis.brain.local_model_installer import (
+    ARTEMIS_VLM_4B_MODEL_NAME,
+    install_artemis_vlm_4b,
+)
 from artemis.channels.desktop.form_kit import (
     _HeightForWidthBox,
     button_row,
@@ -113,6 +117,17 @@ def build_provider_tabs(section: ProviderSection, layout: QVBoxLayout) -> None:
     section.local_model_box = LocalModelBox(demo=section._demo)
     section.local_model_box.setMaximumWidth(FORM_MAX_WIDTH)
     manage_layout.addWidget(section.local_model_box)
+    section.screen_model_box = LocalModelBox(
+        demo=section._demo,
+        installer=install_artemis_vlm_4b,
+        model=ARTEMIS_VLM_4B_MODEL_NAME,
+        info=t(
+            "Qwen3-VL-4B (LoRA, Apache-2.0, ~3.3 GB) — ekranı görüp tıklayan deneysel model. "
+            "Ollama ile yerel ve ücretsiz çalışır, sohbet modelinin yerini almaz."
+        ),
+    )
+    section.screen_model_box.setMaximumWidth(FORM_MAX_WIDTH)
+    manage_layout.addWidget(section.screen_model_box)
     build_add_box(section, manage_layout)
     build_connections_box(section, manage_layout)
     manage_layout.addStretch(1)

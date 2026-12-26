@@ -45,7 +45,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from artemis.brain.local_model_installer import register_artemis_4b_in_config
+from artemis.brain.local_model_installer import (
+    register_artemis_4b_in_config,
+    register_artemis_vlm_4b_in_config,
+)
 from artemis.brain.model_report import merge_retry, report_summary, suggest_layout
 from artemis.brain.providers import (
     credential_prefix,
@@ -175,6 +178,7 @@ class ProviderSection(QWidget):
     tabs: QTabWidget
     status: QLabel
     local_model_box: LocalModelBox
+    screen_model_box: LocalModelBox
 
     def __init__(self, config_path: Path, *, demo: bool = False) -> None:
         super().__init__()
@@ -210,6 +214,7 @@ class ProviderSection(QWidget):
         layout.setSpacing(24)
         build_provider_tabs(self, layout)
         self.local_model_box.installed.connect(self._on_local_model_installed)
+        self.screen_model_box.installed.connect(self._on_local_model_installed)
         self._sync_cli_button()
         self._sync_model_field()
         if demo:
@@ -934,6 +939,7 @@ class ProviderSection(QWidget):
     def shutdown(self) -> None:
         """Panel kapanırken test iş parçacıklarını ve alt süreci sınırlı sürede durdurur."""
         self.local_model_box.shutdown()
+        self.screen_model_box.shutdown()
         threads: tuple[tuple[str, Callable[..., None]], ...] = (
             ("_test", self._connection_test_done),
             ("_fetch", self._fetch_done),
@@ -1270,13 +1276,20 @@ class ProviderSection(QWidget):
         self.status.setText(f"{alias}: {report_summary(report)}. {report.get('summary', '')}")
 
     def _on_local_model_installed(self) -> None:
+        screen = self.sender() is self.screen_model_box
         try:
-            register_artemis_4b_in_config(self.config_path, set_primary=False)
+            if screen:
+                register_artemis_vlm_4b_in_config(self.config_path)
+            else:
+                register_artemis_4b_in_config(self.config_path, set_primary=False)
         except (OSError, ValueError, yaml.YAMLError):
-            self.status.setText(t("Kaydedilemedi; mevcut ayarlar korunuyor."))
+            box = self.screen_model_box if screen else self.local_model_box
+            for label in (self.status, box.status_label):  # kutuda "kuruldu" yazısı kalmasın
+                label.setText(t("Kaydedilemedi; mevcut ayarlar korunuyor."))
             return
         self.reload()
-        self.status.setText(t("artemis-4b kuruldu ve eklendi."))
+        if not screen:  # görsel modelin nasıl kullanılacağı kendi kutusunda yazar
+            self.status.setText(t("artemis-4b kuruldu ve eklendi."))
         self.changed.emit()
 
     def _apply_layout(self) -> None:

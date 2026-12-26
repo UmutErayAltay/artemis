@@ -1093,3 +1093,168 @@ def test_startup_wakes_ollama_only_for_assigned_roles(
     cfg.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
     expected = "http://127.0.0.1:11434" + ("" if native else "/v1")
     assert installer.local_ollama_startup_url(cfg) == (expected if role else None)
+
+
+def _fake_ollama_create(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[str]]:
+    commands: list[list[str]] = []
+
+    def fake_popen(cmd: list[str], **_kw: Any) -> _FakePopen:
+        commands.append(cmd)
+        return _FakePopen(poll_results=[0], returncode=0)
+
+    monkeypatch.setattr(installer, "find_ollama_executable", lambda: tmp_path / "ollama.exe")
+    monkeypatch.setattr(installer, "ensure_ollama_running", lambda _url: True)
+    monkeypatch.setattr(installer.subprocess, "Popen", fake_popen)
+    return commands
+
+
+def test_install_artemis_vlm_4b_downloads_both_files_and_creates_model(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    payloads = {"dil.gguf": b"a" * 300, "mmproj.gguf": b"b" * 100}
+    monkeypatch.setattr(
+        installer,
+        "ARTEMIS_VLM_4B_FILES",
+        tuple((n, hashlib.sha256(d).hexdigest(), len(d)) for n, d in payloads.items()),
+    )
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(200, content=payloads[request.url.path.rsplit("/", 1)[1]])
+
+    _mock_hf_client(monkeypatch, handler)
+    commands = _fake_ollama_create(monkeypatch, tmp_path)
+    progress: list[tuple[int, int | None]] = []
+    installer.install_artemis_vlm_4b(tmp_path, progress=lambda d, n: progress.append((d, n)))
+
+    root = "/ArtemisUmut/artemis-vlm-4b-GGUF/resolve/main/"
+    assert asked == [root + "dil.gguf", root + "mmproj.gguf"]
+    assert progress == [(300, 400), (400, 400)]  # iki dosya tek çubukta ilerler
+    assert commands[0][1:3] == ["create", "artemis-vlm-4b"]
+    modelfile = (tmp_path / "Modelfile").read_text(encoding="utf-8")
+    assert [line.rsplit("/", 1)[1] for line in modelfile.splitlines()[:2]] == [
+        'dil.gguf"', 'mmproj.gguf"',
+    ]
+    assert "RENDERER qwen3-vl-instruct" in modelfile and "PARAMETER num_ctx 8192" in modelfile
+
+
+def test_install_artemis_vlm_4b_stops_when_second_file_is_corrupt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    good = hashlib.sha256(b"iyi").hexdigest()
+    monkeypatch.setattr(
+        installer, "ARTEMIS_VLM_4B_FILES", (("dil.gguf", good, 3), ("mmproj.gguf", "0" * 64, 3))
+    )
+    _mock_hf_client(monkeypatch, lambda _request: httpx.Response(200, content=b"iyi"))
+    commands = _fake_ollama_create(monkeypatch, tmp_path)
+    with pytest.raises(ValueError, match="SHA-256"):
+        installer.install_artemis_vlm_4b(tmp_path)
+    assert commands == []
+    assert not (tmp_path / "mmproj.gguf").exists()
+
+
+def test_register_artemis_vlm_4b_adds_model_without_any_role(tmp_path: Path) -> None:
+    cfg = _base_config(tmp_path, primary="mevcut")
+    installer.register_artemis_vlm_4b_in_config(cfg)
+    settings = load_settings(cfg)
+    model = settings.models["artemis-vlm-4b"]
+    assert (model.provider, model.context_window) == ("ollama", 8192)
+    assert settings.primary_model == "mevcut"
+    assert (settings.computer_use.model, settings.computer_use.planner_model) == ("", "")
+
+    data = yaml.safe_load(cfg.read_text(encoding="utf-8"))  # var olan kayda dokunulmaz
+    data["models"]["artemis-vlm-4b"]["context_window"] = 16384
+    cfg.write_text(yaml.safe_dump(data), encoding="utf-8")
+    installer.register_artemis_vlm_4b_in_config(cfg)
+    assert load_settings(cfg).models["artemis-vlm-4b"].context_window == 16384
+
+    empty = _base_config(tmp_path)  # beyin seçilmemişse görsel model beyin yapılmaz
+    installer.register_artemis_vlm_4b_in_config(empty)
+    assert load_settings(empty).primary_model == ""
+
+
+def test_register_artemis_vlm_4b_with_remote_ollama_uses_local_endpoint(tmp_path: Path) -> None:
+    cfg = _base_config(tmp_path)
+    data = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    data["ollama_base_url"] = "https://gpu.example.com"
+    cfg.write_text(yaml.safe_dump(data), encoding="utf-8")
+    installer.register_artemis_vlm_4b_in_config(cfg)
+    settings = load_settings(cfg)
+    model = settings.models["artemis-vlm-4b"]
+    assert (model.provider, model.endpoint) == ("openai_compatible", "ollama")
+    assert settings.endpoints["ollama"].base_url == "http://127.0.0.1:11434/v1"
+    assert model.relative_coords
+
+
+def test_local_model_texts_survive_live_language_switch() -> None:
+    from artemis.i18n import retarget
+
+    for name in ("artemis-4b", "artemis-vlm-4b"):
+        for turkish, english in (
+            (f"Yerel model: {name}", f"Local model: {name}"),
+            (f"{name} indir ve kur", f"Download and install {name}"),
+        ):
+            assert retarget(turkish, "en") == english
+            assert retarget(english, "tr") == turkish
+
+
+def test_visual_model_uses_relative_coords_on_every_endpoint() -> None:
+    def model(name: str, provider: str = "openai_compatible") -> ModelConfig:
+        endpoint = "ollama" if provider == "openai_compatible" else None
+        return ModelConfig.model_validate(
+            {"provider": provider, "endpoint": endpoint, "model": name,
+             "input_per_million": "0", "output_per_million": "0"}
+        )
+
+    assert model("artemis-vlm-4b:latest").relative_coords
+    assert model("artemis-vlm-4b", "ollama").relative_coords
+    assert not model("artemis-4b:latest").relative_coords
+    assert not model("haiku 5-5").relative_coords
+
+
+def test_cli_installs_visual_model(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = _base_config(tmp_path, primary="mevcut")
+    monkeypatch.setattr(credentials, "load_into_environment", lambda: None)
+    monkeypatch.setattr(installer, "install_artemis_vlm_4b", lambda **_kw: tmp_path)
+    monkeypatch.setattr(
+        sys, "argv", ["artemis", "model", "install", "artemis-vlm-4b", "--config", str(cfg)]
+    )
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 0
+    settings = load_settings(cfg)
+    assert "artemis-vlm-4b" in settings.models and settings.primary_model == "mevcut"
+    assert "artemis-vlm-4b kuruldu" in capsys.readouterr().out
+
+
+def test_settings_page_installs_visual_model(tmp_path: Path) -> None:
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from artemis.channels.desktop.provider_section import ProviderSection
+
+    qt_app = QApplication.instance() or QApplication([])
+    cfg = _base_config(tmp_path, primary="mevcut")
+    section = ProviderSection(cfg)
+    box = section.screen_model_box
+    assert box._installer is installer.install_artemis_vlm_4b
+    assert box.install_button.text() == "artemis-vlm-4b indir ve kur"
+    assert "3.3 GB" in box.info_label.text()
+    changed: list[int] = []
+    section.changed.connect(lambda: changed.append(1))
+    box._on_finished_ok()  # indirme iş parçacığı başarıyla bitti
+    qt_app.processEvents()
+    settings = load_settings(cfg)
+    assert changed == [1]
+    assert "artemis-vlm-4b" in settings.models and "artemis-4b" not in settings.models
+    assert '"Bilgisayar"' in box.status_label.text()
+
+    cfg.write_text("models: [bozuk\n", encoding="utf-8")
+    box._on_finished_ok()
+    assert changed == [1]
+    assert "Kuruldu" not in box.status_label.text()  # kayıt yazılamadı, başarı görünmesin
+    section.shutdown()
+    section.deleteLater()

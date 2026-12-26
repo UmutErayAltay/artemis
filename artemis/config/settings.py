@@ -86,6 +86,13 @@ class ModelConfig(BaseModel):
     light_mode: bool | None = None
 
     @property
+    def relative_coords(self) -> bool:
+        """Tıklama noktasını piksel yerine 0-1000 ölçeğinde veren model (Qwen3-VL ailesi).
+
+        `artemis-vlm-4b` bu ölçekle eğitildi; OpenAI uyumlu uçtan eklenince de aynıdır."""
+        return self.provider == "ollama" or self.model.startswith("artemis-vlm-4b")
+
+    @property
     def hears_audio(self) -> bool:
         """Ses eki modele ulaşır mı? Claude ses almaz; aradaki vekil sunucu eki hata vermeden
         atıyor (2026-12-26: sesli ve sessiz istek aynı 193 token), bu yüzden retten anlaşılmaz."""

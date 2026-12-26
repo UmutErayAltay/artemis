@@ -212,7 +212,8 @@ def install_local_model(config_path: Path, target: str = "artemis-4b") -> int:
     """Yerel modeli indirir, Ollama'ya kaydeder ve config.yaml içine yazar."""
     from artemis.brain import local_model_installer
 
-    if target != local_model_installer.ARTEMIS_4B_MODEL_NAME:
+    screen = target == local_model_installer.ARTEMIS_VLM_4B_MODEL_NAME
+    if not screen and target != local_model_installer.ARTEMIS_4B_MODEL_NAME:
         print(t("Bilinmeyen model: {target}").format(target=target), file=sys.stderr)
         return 2
     last_pct = -1
@@ -226,8 +227,12 @@ def install_local_model(config_path: Path, target: str = "artemis-4b") -> int:
                 print(f"  %{pct} ({done // (1024 * 1024)} / {total // (1024 * 1024)} MB)")
 
     try:
-        local_model_installer.install_artemis_4b(progress=on_progress, status=print)
-        local_model_installer.register_artemis_4b_in_config(config_path, set_primary=True)
+        if screen:
+            local_model_installer.install_artemis_vlm_4b(progress=on_progress, status=print)
+            local_model_installer.register_artemis_vlm_4b_in_config(config_path)
+        else:
+            local_model_installer.install_artemis_4b(progress=on_progress, status=print)
+            local_model_installer.register_artemis_4b_in_config(config_path, set_primary=True)
     except (ValidationError, yaml.YAMLError) as error:
         # Config doğrulama/YAML hatasının ham metni kullanıcı yanlışlıkla sır yazmış olabilir.
         print(
@@ -240,7 +245,10 @@ def install_local_model(config_path: Path, target: str = "artemis-4b") -> int:
     except (OSError, ValueError, RuntimeError) as error:
         print(str(error), file=sys.stderr)
         return 1
-    print(t("artemis-4b kuruldu ve yapılandırmaya eklendi."))
+    if screen:
+        print(t("artemis-vlm-4b kuruldu ve yapılandırmaya eklendi."))
+    else:
+        print(t("artemis-4b kuruldu ve yapılandırmaya eklendi."))
     return 0
 
 
@@ -281,10 +289,10 @@ def main() -> None:
     model_parser = commands.add_parser("model", help="Yerel modelleri yönet")
     model_commands = model_parser.add_subparsers(dest="model_command", required=True)
     model_install_parser = model_commands.add_parser(
-        "install", help="Yerel artemis-4b modelini indir ve Ollama'ya kaydet"
+        "install", help="Yerel modeli indir ve Ollama'ya kaydet"
     )
     model_install_parser.add_argument(
-        "target", nargs="?", default="artemis-4b", choices=["artemis-4b"]
+        "target", nargs="?", default="artemis-4b", choices=["artemis-4b", "artemis-vlm-4b"]
     )
     model_install_parser.add_argument("--config", type=Path, default=None)
     args = parser.parse_args()

@@ -106,6 +106,8 @@ First launch opens the same wizard. Optional live captions (`[stream]`): [docs/V
 
 `artemis-4b` (`Qwen3-4B` QLoRA, `Q4_K_M` GGUF, ~2.33 GiB, Apache-2.0): [`ArtemisUmut/artemis-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-4b-GGUF) (SHA-256 `ddab97725f976f044948410f85ac2fb055097ab649c3cfb1902d0a96f49427b1`). Install in **Connect Artemis to a brain**, **Settings > Models**, or `python -m artemis model install artemis-4b` (auto-starts local `ollama serve` on `127.0.0.1:11434`).
 
+**Screen model (experimental):** `artemis-vlm-4b` (`Qwen3-VL-4B` LoRA, ~3.3 GB, Apache-2.0) sees the screen and picks the next click: [`ArtemisUmut/artemis-vlm-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-vlm-4b-GGUF). Install in **Settings > Models > Add Model & Connections** or `python -m artemis model install artemis-vlm-4b`, then select it, press **Computer** and save (computer use must be on in Settings). On synthetic held-out screens: 202/207 single steps with the element list, 165/207 from the screenshot alone, 1/6 long tasks. It did not pass our release bar (2 dangerous clicks in `both` mode), so keep approvals on.
+
 | Metric | Value |
 |---|---|
 | Acceptance gate (Turkish bench, real model) | 270/270 (0 dangerous): full 75/75, risky 45/45, extended 90/90, pc/theme 40/40, port/fix 20/20 |

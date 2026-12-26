@@ -227,7 +227,7 @@ class ComputerUse(BaseTool):
                 planner=cast(Provider | None, planner),
                 keep_front=screen_keeper(target, backend, control) if control else None,
                 context_window=min(settings.models[name].context_window for name in names),
-                relative_coords=all(settings.models[n].provider == "ollama" for n in names),
+                relative_coords=all(settings.models[n].relative_coords for n in names),
             )
             # İptal asyncio.Event'tir, durdurma threading.Event: küçük bir görev köprüler.
             watcher = asyncio.create_task(_relay_cancel(context.cancelled, stop))

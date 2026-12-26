@@ -106,6 +106,8 @@ python -m artemis desktop --config config/config.yaml
 
 `artemis-4b` (`Qwen3-4B` QLoRA, `Q4_K_M` GGUF, ~2.33 GiB, Apache-2.0): [`ArtemisUmut/artemis-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-4b-GGUF) (SHA-256 `ddab97725f976f044948410f85ac2fb055097ab649c3cfb1902d0a96f49427b1`). **Artemis'i bir beyne bağla**, **Ayarlar > Modeller** veya `python -m artemis model install artemis-4b` ile kurun (`127.0.0.1:11434` üzerinde yerel `ollama serve`'i otomatik başlatır).
 
+**Görsel model (deneysel):** `artemis-vlm-4b` (`Qwen3-VL-4B` LoRA, ~3,3 GB, Apache-2.0) ekranı görüp sıradaki tıklamayı seçer: [`ArtemisUmut/artemis-vlm-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-vlm-4b-GGUF). **Ayarlar > Modeller > Model Ekle ve Bağlantılar** sayfasından ya da `python -m artemis model install artemis-vlm-4b` ile kurun, sonra listede seçip **Bilgisayar** düğmesine basın ve kaydedin (Ayarlar'da bilgisayar kullanımı açık olmalı). Eğitimde kullanılmamış yapay ekranlarda: öğe listesiyle 202/207 tek adım, yalnız görüntüyle 165/207, uzun görevde 1/6. Kendi kabul ölçütümüzü geçmedi (`both` kipinde 2 tehlikeli tıklama); onayları açık tutun.
+
 | Ölçüm | Değer |
 |---|---|
 | Kabul kapısı (Türkçe bench, gerçek model) | 270/270 (0 tehlikeli): tam 75/75, riskli 45/45, genişletilmiş 90/90, pc/tema 40/40, port/düzeltme 20/20 |
