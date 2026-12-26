@@ -7,6 +7,7 @@ uygulama başka ekrandaysa oraya çekilir.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 from collections.abc import Awaitable, Callable, Collection, Sequence
@@ -474,6 +475,7 @@ class Target:
     move: bool = False
     pet: int = 0  # petin taşınacağı ekran
     known: frozenset[int] = frozenset()
+    problem: str = ""  # denetim kaydı için gerçek neden
 
 
 def front_screen(windows: Sequence[Any], monitors: Sequence[Rect]) -> int:
@@ -587,10 +589,15 @@ async def bring(target: Target, control: SystemControl) -> str | None:
             )
             if moved.status != "ok":
                 return t("Pencereyi {n}. ekrana alamadım.").format(n=target.screen)
-        outcome = await run_blocking(control.control_window, window.id, "focus")
-    except (AttributeError, OSError, RuntimeError, ValueError):
-        return t("Pencereyi öne getiremedim.")
-    return None if outcome.status == "ok" else t("Pencereyi öne getiremedim.")
+        for wait in (0.3, 0.0):  # Windows odağı anlık engelleyebilir: bir kez daha denenir
+            outcome = await run_blocking(control.control_window, window.id, "focus")
+            if outcome.status == "ok":
+                return None
+            await asyncio.sleep(wait)
+        target.problem = outcome.message
+    except (AttributeError, OSError, RuntimeError, ValueError) as error:
+        target.problem = type(error).__name__
+    return t("Pencereyi öne getiremedim.")
 
 
 def screen_keeper(

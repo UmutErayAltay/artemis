@@ -13,7 +13,8 @@ import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from time import monotonic
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from uuid import uuid4
 
 from artemis.brain.agent_loop import (
     RunResult,
@@ -25,6 +26,7 @@ from artemis.brain.conversation import ToolExchange, TurnRecord
 from artemis.brain.models import Message, ToolCall
 from artemis.brain.ollama_options import unload_local_models
 from artemis.brain.strict_rules import grants_contact, grants_destructive
+from artemis.computer.draw_request import drawing_request
 from artemis.computer.planner import SessionMemory, StepRecord
 from artemis.computer.session_verify import VIDEO_IDLE
 from artemis.computer.work_window import fold as _fold
@@ -32,13 +34,16 @@ from artemis.computer.work_window import front_screen, is_placement, read_place
 from artemis.config.work_profile import effective_settings_for_profile
 from artemis.i18n import t
 from artemis.safety.gate import TurnState
-from artemis.tools.base import ToolResult, run_blocking
+from artemis.tools.app_resolver import UNINSTALL_WORDS
+from artemis.tools.base import ToolContext, ToolResult, run_blocking
+from artemis.tools.open_targets import about_a_page, site_asked
+from artemis.tools.plugins.desktop import application_match
 
 if TYPE_CHECKING:
     from artemis.brain.agent_loop import AgentLoop
 
 IDLE_SECONDS = 300.0
-MAX_COMMAND_WORDS = 15  # uyandırma sözcüğü olmadan gelen daha uzun söz komut değil, konuşmadır
+MAX_COMMAND_WORDS = 15  # daha uzun söz emir sayılmaz: süren işi kesmez
 
 Kind = Literal["on", "off", "stop", "act", "screen"]
 
@@ -56,7 +61,20 @@ _OFF = re.compile(
     r"(?:bilgisayar|ekran|kontrol|yonlendirme)\s+(?:kontrol[u]?\s+)?(?:kip|mod)(?:i|u|ini|unu|inden|undan)?"
     rf"\s+(?:kapat|cik|bitir){_ASK})(?:\W+(?:artemis|tesekkurler|sagol))*"
 )
-_STOP = re.compile(r"(?:(?:artemis|tamam|hayir)\W+)*(?:dur|bekle|iptal|vazgec|yapma|stop)(?: dur)?")
+_STOP = re.compile(
+    r"(?:(?:artemis|tamam|hayir)\W+)*(?:dur(?:sana|sene|un|ur musun)?|bekle(?:sene|r misin)?|"
+    r"iptal|vazgec(?:tim)?|yapma|stop)"
+    r"(?:\W+(?:dur|durdur|iptal|et|vazgec|lutfen|artik|biraz|simdi|hemen|artemis))*"
+)
+# İş istemeyen söz ve Whisper'ın sessizlikte uydurdukları (2026-12-26 ölçümü). Sözcük sözcük
+# bakılır: tek desende uzayan "aaaa" üstel geri izlemeyle ses döngüsünü donduruyordu.
+_EMPTY = frozenset({
+    "tamam", "tamamdir", "su", "an", "suan", "simdilik", "artemis", "tesekkur", "tesekkurler",
+    "ederim", "sagol", "sag", "ol", "eyvallah", "thank", "thanks", "you", "very", "much", "for",
+    "watching", "bye", "altyazi", "m", "k", "mk", "izlediginiz", "icin",
+})
+_HUM = re.compile(r"h*m+|h+i*|e+h*|a+h*")
+_ADDRESS = re.compile(r"(?:https?://)?www\.\S+")
 
 _LEADS = r"(?:(?:artemis|tamam|hadi|simdi|artik|bundan sonra|hep|sadece|yalniz)\W+)*"
 # "2. ekranda çalış", "sağdaki ekrana geç": sonraki komutların ekranı (ADR 0103).
@@ -101,8 +119,10 @@ _NEGATED = re.compile(
 # Güvenlik kuralları izni kullanıcının sözünden okur; hoparlördeki ses bu izni veremez.
 # `grants_…` o kuralların kendisidir, bu liste onların bakmadığı ödeme/onay düğmelerini ekler.
 _RISKY = re.compile(
-    r"(?<!\w)(?:gonder|paylas|yayinla|satin al|siparis|ode(?!v)|mesaj|yorum|sil(?!eg)|kaldir|"
-    r"bosalt|bicimlendir|onayla|kabul et|abone ol|hesa[pb]|temizle|sifirla)"
+    r"(?<!\w)(?:gonder|paylas|yayinla|satin al|siparis|ode(?!v)|oduyor|havale|transfer|"
+    r"yoll[au]|mesaj|yorum|sil(?!eg)|kaldir|confirm|accept|submit|send|delete|buy|"
+    r"pay(?!las)|bosalt|bicimlendir|onayla|onayli|kabul e[td]|abone ol|hesa[pb](?! makine)|"
+    r"temizle|sifirla)"
 )
 # "Arama kutusuna One Piece yaz", "YouTube'da ara": yazı kişiye değil aramaya gider.
 _SPAN = r"(?:(?!görüntülü|sesli|tıkla|(?<!\w)bas|['’]y?[ea](?!\w))[^.,;:!?…])*?(?<!\w)"
@@ -123,20 +143,33 @@ def _commands(text: str) -> bool:
     return _COMMAND.search(" ".join(lowered.split())) is not None
 
 
+def is_noise(text: str) -> bool:
+    """İş istemeyen ya da Latin harfi içermeyen söz (Japonca dizi sesi); sessizce atlanır."""
+    bare = _fold(text).strip(_EDGES)
+    words = re.findall(r"\w+", bare)
+    return (
+        not re.search(r"[a-z0-9]", bare) or _ADDRESS.fullmatch(bare) is not None
+        or all(word in _EMPTY or _HUM.fullmatch(word) for word in words)
+    )
+
+
+def needs_wake(text: str) -> bool:
+    """Silme, mesaj, ödeme gibi iş: hoparlördeki ses isteyemesin diye "Artemis" denmelidir."""
+    return bool(
+        _RISKY.search(_fold(text)) or grants_destructive(text)
+        or grants_contact(_SEARCH.sub(" ", text))
+    )
+
+
 def is_command(text: str) -> bool:
-    """Kısa ve emir biçiminde mi. Uyandırma sözcüğü olmadan yalnız bunlar kabul edilir:
-    hoparlördeki dizinin sesi de mikrofona gelir."""
+    """Kısa ve emir biçiminde mi; öyleyse süren işin yerine geçer."""
     folded = _fold(text)
     if len(re.findall(r"\w+", folded)) > MAX_COMMAND_WORDS:
         return False
     command = read_command(text, True)
     if command is not None and command[0] in ("off", "stop", "screen"):
         return True
-    risky = (
-        _RISKY.search(folded) or grants_destructive(text)
-        or grants_contact(_SEARCH.sub(" ", text))
-    )
-    return (_commands(text) or is_placement(text)) and not risky
+    return (_commands(text) or is_placement(text)) and not needs_wake(text)
 
 
 def adds_to_running(text: str) -> bool:
@@ -163,6 +196,62 @@ def read_command(text: str, active: bool) -> tuple[Kind, str] | None:
     if _QUESTION.search(folded) and not _commands(text):
         return None
     return ("act", text.strip()) if bare else None
+
+
+class Opening(NamedTuple):
+    said: str
+    name: str | None  # None: izinli uygulamalarda yok
+    rest: str = ""
+
+
+_OPEN = re.compile(
+    rf"^\W*(?:(?:artemis|tamam|hadi|şimdi|bana|lütfen)\W+)*(?P<name>\w[\w+.-]*(?:\s+[\w+.-]+){{0,3}}?)"
+    rf"(?P<case>\s*['’]\s*[yn]?[ıiuü]|\s+[ıiuü])?(?P<kind>\s+(?:uygulama|program)\w*)?"
+    rf"\s+aç(?:ıp|{_FORMS})(?:\W+(?:lütfen|artık|şimdi|hadi))*"
+    r"(?:\W+(?:(?:ve|sonra|ardından)\W+)*(?P<rest>\w.*))?\W*$"
+)
+# Açık sayfadaki düğme de olabilir; "uygulaması" denmedikçe ekranda aranır.
+_IN_PAGE = frozenset({"ayarlar", "ayarlari", "takvim", "takvimi", "mesajlar", "mesajlari", "ses"})
+_PAINT = re.compile(r"(?:resim )?(?:[ck][ie]zme|cizim)|resim yapma")  # "resim kezme" duyulmuştu
+
+
+def read_opening(goal: str, context: ToolContext) -> Opening | None:
+    """"Pint uygulamasını aç", "Brave'i aç, sonra ...": izinli uygulama ekranda aranmaz.
+
+    Görsel model kapalı uygulama için engelli Başlat menüsünü deniyordu (2026-12-26)."""
+    text = " ".join(goal.split())
+    found = _OPEN.match(text.replace("İ", "i").replace("I", "ı").lower())
+    if found is None or site_asked(goal) or drawing_request(goal):
+        return None
+    said, kind = text[slice(*found.span("name"))], bool(found["kind"])
+    rest = text[slice(*found.span("rest"))] if found["rest"] else ""
+    if not kind and _fold(said) in _IN_PAGE:
+        return None
+    bare = re.sub(r"(?<=\w{3})[yn]?[ıiuü]$", "", said)
+    sure = kind or found["case"] is not None
+    for fuzzy in (False, True) if sure and not about_a_page(said) else (False,):
+        for name in dict.fromkeys((said, bare)):
+            match = application_match(context, name, fuzzy=fuzzy)
+            if match.name is None:
+                continue
+            if match.kind == "fuzzy":
+                if any(word in (match.executable or "").casefold() for word in UNINSTALL_WORDS):
+                    return None
+                context.audit.emit(
+                    "app_resolution", turn_id=context.turn_id, application=match.name, kind="fuzzy"
+                )
+            return Opening(said, match.name, rest)
+    if not kind or about_a_page(said) or _WHICH_APP.search(_fold(said)):
+        return None
+    paint = _PAINT.fullmatch(_fold(said)) is not None
+    return Opening(said, application_match(context, "Paint", fuzzy=False).name if paint else None,
+                   rest)
+
+
+# "Şu uygulamayı aç", "ikinci uygulamayı aç" ekranda görüneni anlatır.
+_WHICH_APP = re.compile(
+    r"(?<!\w)(?:bu|su|o|son|ilk|diger|obur|birinci|ikinci|ucuncu|yeni|\d+)(?!\w)"
+)
 
 
 class Steering:
@@ -259,14 +348,24 @@ class Steering:
         audit.emit("turn_end", **result.model_dump(mode="json"))
         return result
 
-    async def _choose_screen(self, text: str) -> str:
-        """Seçimi arayüz uygular ve kaydeder (pet menüsüyle aynı yol)."""
-        services = self._loop.context.services
-        backend, notify = services.get("computer_backend"), services.get("desktop_state")
+    def _backend(self) -> Any:
+        backend = self._loop.context.services.get("computer_backend")
         if backend is None:
             from artemis.computer import windows  # yalnız Windows'ta işe yarar; geç yüklenir
 
             backend = windows
+        return backend
+
+    async def _screens(self) -> int:
+        try:
+            return len(await run_blocking(self._backend().monitors))
+        except (AttributeError, OSError, RuntimeError):
+            return 0
+
+    async def _choose_screen(self, text: str) -> str:
+        """Seçimi arayüz uygular ve kaydeder (pet menüsüyle aynı yol)."""
+        backend = self._backend()
+        notify = self._loop.context.services.get("desktop_state")
         index = 0
         if _ANY_SCREEN.fullmatch(_fold(text).strip(_EDGES)) is None:
             now = self._loop.context.settings.computer_use.screen
@@ -288,17 +387,46 @@ class Steering:
         return t("Tamam, artık {n}. ekranda çalışıyorum.").format(n=index)
 
     async def _act(self, goal: str, state: TurnState) -> tuple[str, str, TurnRecord | None]:
-        """Tek `computer_use` çağrısı: (bitiş nedeni, yanıt, geçmiş kaydı)."""
-        loop, context = self._loop, self._loop.context
-        if loop.cleanup_pending:
+        """Önce söylenen uygulama açılır, kalan iş ekranda yapılır."""
+        if self._loop.cleanup_pending:
             return "cleanup_pending", t("Önceki adım hâlâ duruyor; birazdan yeniden söyle."), None
+        context = self._loop.context
+        opening = read_opening(goal, context)
+        if opening is None:
+            return await self._call("computer_use", {"goal": goal[:500]}, goal, state)
+        if opening.name is None:  # açıksa öne gelir, değilse bulunamadığı söylenir
+            done = await self._call(
+                "computer_use", {"goal": f"{opening.said}'i öne getir"}, goal, state
+            )
+        else:
+            done = await self._call("open_application", {"name": opening.name}, goal, state)
+        if self._previous != goal:  # açılmadı
+            return done
+        screen = context.settings.computer_use.screen
+        if opening.name and screen and await self._screens() >= max(screen, 2):
+            # Yeni pencere çalışılan ekranda açılmayabilir.
+            place = f"{opening.name}'i {screen}. ekrana al"
+            moved = await self._call("computer_use", {"goal": place}, goal, state)
+            if opening.rest and self._previous != goal:
+                return moved  # kalan iş o ekrandaki başka pencerede yapılırdı
+        self._previous = goal
+        if opening.rest:
+            self._previous = f"{opening.name or opening.said}'i aç"  # kalan iş bitmiş görünmesin
+            return await self._call("computer_use", {"goal": opening.rest[:500]}, goal, state)
+        return done
+
+    async def _call(
+        self, tool: str, arguments: dict[str, Any], goal: str, state: TurnState
+    ) -> tuple[str, str, TurnRecord | None]:
+        """Tek araç çağrısı: (bitiş nedeni, yanıt, geçmiş kaydı)."""
+        loop, context = self._loop, self._loop.context
         previous, self._previous = self._previous, ""
         memory = SessionMemory()
         if previous:
             memory.add(StepRecord(note=f'Önceki komut (bitti): "{previous}"'))
         context.services["computer_memory"] = {"turn_id": state.turn_id, "memory": memory}
         context.user_text, context.earlier_text = goal, ""
-        call = ToolCall(id=state.turn_id, name="computer_use", arguments={"goal": goal[:500]})
+        call = ToolCall(id=str(uuid4()), name=tool, arguments=arguments)
         created_at = datetime.now(UTC).isoformat(timespec="seconds")
         try:
             result: ToolResult = await _wait_for_turn(

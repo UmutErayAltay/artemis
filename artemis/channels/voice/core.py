@@ -12,7 +12,7 @@ from time import monotonic
 
 from artemis.brain.agent_loop import RunResult
 from artemis.channels.runner import CommandRunner
-from artemis.channels.steering import adds_to_running, is_command
+from artemis.channels.steering import adds_to_running, is_command, is_noise, needs_wake
 from artemis.channels.voice.audio_routing import (
     MAX_DIRECT_AUDIO_BYTES as MAX_DIRECT_AUDIO_BYTES,
 )
@@ -598,7 +598,7 @@ class VoiceController(LiveStepsMixin):
             return
         self.on_transcript(transcript)
         self.on_timing("stt_final", self.clock())
-        # Bilgisayar kipinde çağrılmadan gelen söz yalnız emir biçimindeyse komuttur.
+        # Bilgisayar kipinde "Artemis" denmeden gelen söz.
         overheard = (
             self._steered and not is_ptt
             # Yalnız "Artemis" denince açılan pencere sayılır; yanıt sonrası açılan sayılmaz.
@@ -634,8 +634,11 @@ class VoiceController(LiveStepsMixin):
             # Karar yerel metinle bir kez verildi (_wake_command takip durumunu değiştirir);
             # burada yalnız komut metni bulut sürümüyle değişir.
             command = await self._cloud_command(uid, segment, command)
-        if overheard and command and not is_command(command):
-            self.on_transcript(t("Yok sayıldı; komutsa Artemis diyerek söyle."))
+        if overheard and command and (is_noise(command) or needs_wake(command)):
+            if not is_noise(command):
+                self.on_transcript(
+                    t("Bunun için Artemis diyerek söyle: {text}").format(text=command)
+                )
             self._event(uid, "terminal", outcome="rejected", reason="no_wake")
             return
         # Geçersizleşen yakalama, ekrandaki yeni onayı/çıktıyı kesmemeli: epoch önce (K12 S1).
@@ -645,7 +648,10 @@ class VoiceController(LiveStepsMixin):
         running = self._active
         queued = (
             running is not None and not running.done() and toggle is None
-            and bool(command and self._steered and adds_to_running(command))
+            # Emre benzemeyen söz süren işi kesmez, bitmesini bekler.
+            and bool(command and self._steered and (
+                adds_to_running(command) or (overheard and not is_command(command))
+            ))
         )
         stops = getattr(self.runner, "stops", 0)
         if not queued:

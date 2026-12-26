@@ -7,7 +7,6 @@
   "Tamam.": "Done.",
   "Denedim ama olduğunu ekranda doğrulayamadım.": "I tried, but could not confirm it on screen.",
   "Denedim ama video oynamıyor.": "I tried, but the video is not playing.",
-  "Yok sayıldı; komutsa Artemis diyerek söyle.": "Ignored; if it was a command, say Artemis first.",
   "Bilgisayar kipi": "Computer mode",
   "Bilgisayar kipi açık. Ne yapayım?": "Computer mode is on. What should I do?",
   "Bilgisayar kipi kapandı.": "Computer mode is off.",
@@ -33,5 +32,6 @@
   "Bilgisayarı kullanırken kendi pencereme dokunamam.": "I cannot touch my own window while I use the computer.",
   "Pet yalnız masaüstü uygulamasında taşınır.": "The pet can only be moved in the desktop app.",
   "Ekranda bir şeyi sürükleyemiyorum.": "I cannot drag things on the screen.",
-  "Seçilen ekranın dışına tıklanmaz. Adını söylediğin uygulama başka ekrandaysa ya da simge durumundaysa buraya çekilir. Pet menüsünden ya da \"2. ekranda çalış\" diyerek de seçilir.": "Nothing is clicked outside the chosen screen. An app you name is pulled here if it is on another screen or minimised. You can also choose it from the pet menu or by saying \"work on screen 2\"."
+  "Seçilen ekranın dışına tıklanmaz. Adını söylediğin uygulama başka ekrandaysa ya da simge durumundaysa buraya çekilir. Pet menüsünden ya da \"2. ekranda çalış\" diyerek de seçilir.": "Nothing is clicked outside the chosen screen. An app you name is pulled here if it is on another screen or minimised. You can also choose it from the pet menu or by saying \"work on screen 2\".",
+  "Bunun için Artemis diyerek söyle: {text}": "Say Artemis first for this: {text}"
 }

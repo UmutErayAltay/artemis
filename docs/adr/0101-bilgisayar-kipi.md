@@ -19,8 +19,17 @@ ayrı tur olduğu için açık sekme unutuldu.
 4. Kip açıkken görsel model yüklü, ana pencere küçük kalır; pet üstünde sarı nokta görünür.
 5. Yalnız masaüstü köprüsü kurar. Telegram, CLI, rutin ve dış içerikten gelen metin ekranı yönlendiremez.
 
+**Ek (2026-12-26): kipte söz yok sayılmaz.** Umut: "bilgisayar kipinde yok saymayı kapat, dediğim emirleri de
+yapmıyor". Bir oturumda 26 sözün 10'u atılmıştı, çoğu bir saniyelik gerçek komuttu. 3. maddedeki "kısa ve
+emirle bitiyorsa" koşulu kalktı: her söz iş sayılır. Emre benzemeyen söz süren işi kesmez, bitmesini bekler.
+Yalnız iş istemeyen sözler ("tamam", Whisper'ın sessizlikte uydurduğu "Thank you", Latin harfsiz metin) sessizce
+atlanır. Silme, mesaj, ödeme ve hesap işlerinde "Artemis" zorunluluğu durur; ileti duyulan sözü gösterir.
+
+"X uygulamasını aç" ekranda aranmaz, `open_application` ile açılır ve seçili ekrana alınır; görsel model kapalı
+uygulama için engelli Başlat menüsünü deniyordu. Kalan iş ("..., sonra sekmeye geç") ardından ekranda yapılır.
+
 ## Sınır
 
 Kip açıkken mikrofonun duyduğu her söz, seçili bulut tanıyıcıya gidebilir (kesintisiz kipteki gibi).
-Türkçe dublajlı bir videodaki kısa emir ("kapıyı aç") komut sanılabilir; "Artemis" zorunluluğu Umut'un
-isteğiyle konmadı.
+Hoparlörden gelen Latin harfli konuşma (Türkçe dublaj, İngilizce dizi) da komut sanılır; "Artemis" zorunluluğu
+Umut'un isteğiyle konmadı. Video izlerken kip kapatılmalı ya da kulaklık kullanılmalıdır.

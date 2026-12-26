@@ -244,6 +244,7 @@ async def _bring(
     context.audit.emit(
         "computer_window_focus", turn_id=context.turn_id, screen=target.screen,
         moved=target.move, status="error" if problem else "ok",
+        **({"reason": target.problem or problem} if problem else {}),
     )
     return problem
 

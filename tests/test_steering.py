@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,7 +15,16 @@ from test_voice_core import _continuous, _say
 
 from artemis.brain.agent_loop import AgentLoop, RunResult
 from artemis.channels.runner import CommandRunner
-from artemis.channels.steering import Steering, adds_to_running, is_command, read_command
+from artemis.channels.steering import (
+    Steering,
+    adds_to_running,
+    is_command,
+    is_noise,
+    needs_wake,
+    read_command,
+    read_opening,
+)
+from artemis.tools.base import ToolResult
 
 ACT = (
     "One Piece sekmesini aç", "animeyi başlat", "tam ekrana al", "biraz aşağı kaydır",
@@ -50,6 +60,112 @@ def test_commands_go_to_the_screen_word_for_word(text: str) -> None:
 @pytest.mark.parametrize("text", NOISE)
 def test_overheard_speech_is_not_a_command(text: str) -> None:
     assert not is_command(text)
+
+
+def test_only_empty_talk_is_dropped_and_risky_work_needs_the_name() -> None:
+    for text in ("Thank you.", "www.fema.org", "şuan tamam", "Altyazı M.K.", "テスト です"):
+        assert is_noise(text) and not needs_wake(text), text
+    for text in ("evet", "başlat animeyi", "Paint'e kedi çeler misin?", NOISE[0], "tamam aç"):
+        assert not is_noise(text) and not needs_wake(text), text
+    for text in NOISE[7:12]:
+        assert needs_wake(text), text
+    for text in ("kabul ediyorum", "ödüyorum", "havale yap", "confirm the order"):
+        assert needs_wake(text), text
+    assert not needs_wake("hesap makinesini aç") and not is_noise("www.youtube.com'a git")
+    for text in ("İptal Durdur", "dur lütfen", "dursana", "bekle biraz"):
+        assert read_command(text, True) == ("stop", ""), text
+
+
+def test_a_drawn_out_sound_is_read_at_once() -> None:
+    started = monotonic()
+    assert is_noise("a" * 400) and not is_noise("a" * 400 + " kapat")
+    assert monotonic() - started < 1
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "rest"),
+    [
+        ("Pint uygulamasını açsana", "Paint", ""),
+        ("Resim kezme uygulamasını aç.", "Paint", ""),
+        ("brave i aç, ardından One Piece sekmesine geç", "Brave", "One Piece sekmesine geç"),
+        ("Laude'u açar mısın", "Claude", ""),
+        ("Bint uygulamasını aç", None, ""),
+        ("yazma programını aç", None, ""),
+        ("resim çekme uygulamasını aç", None, ""),
+    ],
+)
+def test_a_named_app_is_opened_not_searched_on_the_screen(
+    tmp_path: Path, text: str, name: str | None, rest: str
+) -> None:
+    opening = read_opening(text, _with_apps(tmp_path))
+    assert opening is not None and (opening.name, opening.rest) == (name, rest)
+
+
+@pytest.mark.parametrize("text", [
+    "One Piece sekmesini aç", "One Piece'i aç", "ayarları aç", "YouTube'u aç", "sesi aç",
+    "Paint'i açıp kedi çiz", "ikinci uygulamayı aç", "menüyü aç",
+])
+def test_things_on_the_page_are_still_done_on_the_screen(tmp_path: Path, text: str) -> None:
+    assert read_opening(text, _with_apps(tmp_path)) is None
+
+
+def _with_apps(tmp_path: Path) -> Any:
+    context = env(tmp_path, mode="auto")[1]
+    apps = {n: f"C:/{n}.exe" for n in ("Paint", "Brave", "Claude", "Discord", "Ayarlar", "Steam")}
+    context.settings = context.settings.model_copy(update={"applications": apps})
+    return context
+
+
+async def test_opening_an_app_then_doing_the_rest(tmp_path: Path) -> None:
+    runner, host, vision, _ = build(tmp_path, replies=(DONE, YES))
+    context, opened = runner.loop.context, []
+    context.settings = context.settings.model_copy(update={"applications": {"Brave": "C:/b.exe"}})
+    context.services["desktop"] = SimpleNamespace(open_application=opened.append)
+    await runner.set_steering(True)
+    calls: list[tuple[str, Any]] = []
+    dispatch = runner.loop.gate.dispatch
+
+    async def spy(call: Any, *args: Any, **kwargs: Any) -> Any:
+        calls.append((call.name, call.arguments))
+        result = await dispatch(call, *args, **kwargs)
+        if call.name == "open_application":
+            result = result.model_copy(update={"success": True, "status": "ok"})
+        return result
+
+    runner.loop.gate.dispatch = spy  # type: ignore[method-assign]
+    result = await runner.run("Brave'i aç, sonra One Piece sekmesine geç")
+    assert opened == ["C:/b.exe"] and result.text == "Tamam." and host.sessions == 1
+    assert calls == [
+        ("open_application", {"name": "Brave"}),
+        ("computer_use", {"goal": "One Piece sekmesine geç"}),
+    ]
+    seen = "\n".join(message.content for prompt in vision.seen for message in prompt)
+    assert "Önceki komut (bitti): \"Brave'i aç\"" in seen
+
+
+@pytest.mark.parametrize(("monitors", "steps"), [(2, 2), (1, 2)])
+async def test_the_rest_does_not_run_in_another_window(
+    tmp_path: Path, monitors: int, steps: int
+) -> None:
+    """Taşınamayan uygulamadan sonra kalan iş yapılmaz; takılı olmayan ekrana taşınmaz."""
+    runner, *_ = build(tmp_path)
+    context, calls = runner.loop.context, []
+    context.settings = context.settings.model_copy(update={
+        "applications": {"Brave": "C:/b.exe"},
+        "computer_use": context.settings.computer_use.model_copy(update={"screen": 2}),
+    })
+    context.services["computer_backend"].monitors = lambda: [(0, 0, 9, 9)] * monitors
+
+    async def dispatch(call: Any, *_: Any) -> ToolResult:
+        calls.append(call.arguments)
+        moved = "ekrana al" not in call.arguments.get("goal", "")
+        return ToolResult(success=moved, status="ok" if moved else "error", message="taşınamadı")
+
+    runner.loop.gate.dispatch = dispatch  # type: ignore[method-assign]
+    await runner.set_steering(True)
+    result = await runner.run("Brave'i aç, sonra merhaba yaz")
+    assert len(calls) == steps
+    assert result.text == ("taşınamadı" if monitors == 2 else "Tamam.")
 
 
 @pytest.mark.parametrize(
@@ -173,16 +289,21 @@ async def test_mode_closes_itself_when_nothing_is_said(tmp_path: Path) -> None:
 
 async def test_voice_needs_no_wake_word_only_while_the_mode_is_on() -> None:
     controller, runner, _, _ = _continuous(
-        ["animeyi başlat", NOISE[0], "tam ekrana al", "Artemis saat kaç", "sesi aç"],
+        ["animeyi başlat", "Thank you.", "yazdığımı sil", "başlat animeyi", "Artemis saat kaç",
+         "sesi aç"],
         continuous=False,
     )
     runner.steering = SimpleNamespace(active=True)
+    shown: list[str] = []
+    controller.on_transcript = shown.append
     try:
-        for start in (50.0, 60.0, 70.0, 80.0):
+        for start in (50.0, 60.0, 70.0, 80.0, 90.0):
             await _say(controller, start)
-        assert runner.commands == ["animeyi başlat", "tam ekrana al", "saat kaç"]
+        assert runner.commands == ["animeyi başlat", "başlat animeyi", "saat kaç"]
+        assert "Bunun için Artemis diyerek söyle: yazdığımı sil" in shown
+        assert not any("Thank" in text and "söyle" in text for text in shown)
         runner.steering.active = False
-        await _say(controller, 90.0)
+        await _say(controller, 100.0)
         assert len(runner.commands) == 3
     finally:
         await controller.close()
