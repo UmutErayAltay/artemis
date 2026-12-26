@@ -212,7 +212,7 @@ def test_release_ema_addon_workflow_builds_smoke_tests_and_writes_manifest() -> 
     build_run = str(steps[build_idx]["run"])
     assert "https://download.pytorch.org/whl/cpu" in build_run
     assert "torch==" in build_run
-    assert "ema-lightning==1.1.2" in build_run
+    assert "ema-lightning==1.2.0" in build_run
     assert "packaging/ema_sidecar.spec" in build_run
 
     dl_run = str(steps[dl_idx]["run"])

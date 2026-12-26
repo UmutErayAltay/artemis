@@ -51,6 +51,7 @@ excludes = [
     "ctranslate2",
     "onnxruntime",
     "piper",
+    "piper_tts",
     "sounddevice",
     "webrtcvad",
     "livekit",

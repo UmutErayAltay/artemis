@@ -694,7 +694,7 @@ class PiperSynthesizer:
     def _load(self) -> Any:
         if self._voice is None:
             try:
-                piper_module = importlib.import_module("piper")
+                piper_module = importlib.import_module("piper_tts")
             except ImportError as error:
                 raise RuntimeError("Piper TTS kurulu değil; `pip install .[voice]`.") from error
             config_path = self.config.piper_config
