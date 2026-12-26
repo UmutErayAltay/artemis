@@ -126,6 +126,7 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 @pytest.fixture(scope="module", autouse=True)
 def qt_app() -> object:
+    pytest.importorskip("PySide6")  # `checks` işinde kurulu değil
     from PySide6.QtWidgets import QApplication
 
     return QApplication.instance() or QApplication([])
