@@ -108,8 +108,8 @@ def test_turkish_letters_and_word_groups(tmp_path: Path) -> None:
     assert store.apply("INSTAGRAN sekmesine geç") == "Instagram sekmesine geç"
     teach(store, "yu tub sekmesine geç", "YouTube sekmesine geç")
     assert store.apply("yu tub'u aç") == "YouTube'u aç"
-    teach(store, "Isparta yazısına tıkla", "Ispartam yazısına tıkla")  # "yazı" yazdırma değildir
-    assert store.apply("ısparta yazısına tıkla") == "Ispartam yazısına tıkla"
+    teach(store, "Isparta yazısını aç", "Ispartam yazısını aç")  # "yazı" yazdırma değildir
+    assert store.apply("ısparta yazısını aç") == "Ispartam yazısını aç"
 
 
 @pytest.mark.parametrize(("wrong", "right"), [
@@ -203,14 +203,56 @@ async def test_learning_through_steering(tmp_path: Path) -> None:
     for text in (WRONG, RIGHT, "dur", WRONG, RIGHT):
         await runner.run(text)
     result = await runner.run(WRONG)
-    assert result.text == "Tamam." and goals[-1] == (RIGHT, RIGHT)
+    assert result.text == "Claude anladım. Tamam." and goals[-1] == (RIGHT, RIGHT)
 
 
 @pytest.mark.parametrize("text", [
-    "Laude'u kapat", "Laude penceresini kapatır mısın", "close Laude", "quit Laude",
+    "Selim'i kapat", "close Selim", "quit Selim", "Selim'i sonlandır", "Selim'i engelle",
+    "block Selim", "Selim'i arşivle", "Selim'i gruptan çıkar", "Selim'i engelle ve ayarları aç",
+    "Selim'i engelleyip ayarları aç", "Selim sohbetini aç", "open the chat with Selim",
+    "Selim'i engelle, ayarları aç", "open settings and block Selim",
+    "Selim silme ekranını aç", "Selim ödeme sayfasını aç",
 ])
-def test_closing_is_never_redirected(text: str) -> None:
-    from artemis.channels.steering import _correction_guard
-
+def test_only_going_somewhere_is_ever_rewritten(text: str) -> None:
     assert _correction_guard(text) is None
-    assert _correction_guard("Laude'u öne getir") is not None
+
+
+@pytest.mark.parametrize("text", [
+    "Laude'u aç", "LAUDE'U AÇ", "Laude sekmesine geçer misin", "open Laude", "switch to Laude",
+])
+def test_navigation_can_be_corrected(text: str) -> None:
+    assert _correction_guard(text) is not None
+
+
+def test_repeating_the_words_undoes_a_wrong_lesson(tmp_path: Path) -> None:
+    """Yanlış ada giden komut başarılı biter; kullanıcı aynı sözü yineleyince çift düşer."""
+    store = make(tmp_path)
+    teach(store)
+    assert say(store, WRONG, True) == RIGHT
+    assert say(store, WRONG, True) == WRONG
+    store.forget()
+    assert store.apply(WRONG) == WRONG and store.count == 0
+
+
+async def test_an_answer_is_never_rewritten(tmp_path: Path) -> None:
+    from time import monotonic
+
+    from artemis.channels.steering import Asked
+
+    runner, *_ = build(tmp_path)
+    await runner.set_steering(True)
+    steering = runner.steering
+    assert steering is not None
+    teach(steering.corrections)
+    seen: list[str] = []
+
+    async def dispatch(call: object, context: object, *_: object) -> ToolResult:
+        seen.append(context.user_text)  # type: ignore[attr-defined]
+        return ToolResult(success=True, status="ok", message="oldu")
+
+    runner.loop.gate.dispatch = dispatch  # type: ignore[method-assign, assignment]
+    steering._asked = Asked("Ayşe'ye mesaj gönder", "Hangisinden?", monotonic() + 60)
+    await runner.run("evet Laude'u aç")
+    assert seen and "Laude" in seen[0] and "Claude" not in seen[0]
+    result = await runner.run(WRONG)
+    assert seen[-1] == RIGHT and result.text == "Claude anladım. Tamam."

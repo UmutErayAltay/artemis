@@ -371,7 +371,14 @@ _VERB_FORM = re.compile(
     rf"m[ıiuü]ş)\w*|(?:{_VERBS}){_FORMS}"
 )
 _SCREEN_WORDS = frozenset({"tam", "ekran", "monitor", "kontrol", "screen", "control"})
-_CLOSING = re.compile(r"(?<!\w)(?:kapa|close|quit|exit)")
+# Öğrenilen ad yalnız tek ve zararsız gitme/açma emrinde kullanılır: "Selim'i engelle", "arşivle",
+# "kapat" gibi sözleri tek tek yasaklamak hep bir fiili dışarıda bırakırdı.
+_NAVIGATION = re.compile(
+    rf"[^,;.:]*(?<!\w)(?:aç|geç|git|gid|getir|göster|dön|başlat|oynat|izle|çal){_FORMS}\W*|"
+    r"\W*(?:(?:please|artemis|ok|okay|now)\W+)*(?:open|launch|start|go to|switch to|show|bring|"
+    r"play|watch)\s[^,;.:]*"
+)
+_LINKED = re.compile(r"(?<!\w)(?:ve|sonra|ardindan|and|then|\w+[iu]p)(?!\w)|sohbet|chat|konusma")
 _TYPING = re.compile(r"(?<!\w)(?:yaz(?!i|a(?!\w))\w*|type|write|say|reply|tell)(?!\w)")
 
 
@@ -393,7 +400,8 @@ def _correction_guard(text: str) -> tuple[object, ...] | None:
         needs_yes(text) or grants_contact(_SEARCH.sub(" ", text)) or _CONTACT.search(_fold(text))
         or re.search(r"[\"“”«»]", text)
         or _TYPING.search(_fold(text))  # `dictated` metinlerini de kapsar
-        or _CLOSING.search(_fold(text))  # yanlış öğrenilen ad başka pencereyi kapatırdı
+        or _NAVIGATION.fullmatch(text.replace("İ", "i").replace("I", "ı").lower()) is None
+        or _LINKED.search(_fold(text))
     ):
         return None
     command = read_command(text, True)
@@ -628,13 +636,18 @@ class Steering:
     async def handle(self, text: str, *, history_external: bool) -> RunResult | None:
         """Söz kipi ilgilendiriyorsa turu burada bitirir; değilse None (olağan tur)."""
         heard = text
-        if self.active:
+        if self._waiting() is not None:
+            # Yanıt, sorulan işle birleşir ("Ayşe'ye mesaj gönder. Kaan"): koruma yalnız yanıtı
+            # görürdü ve öğrenilen ad alıcıyı değiştirebilirdi.
+            self.corrections.forget()
+        elif self.active:
             # Tek uygulama noktası. İzin kuralları (`context.user_text`) düzeltilmiş sözü okur:
             # koruma, riskli ya da başkasına ulaşan hiçbir sözü değiştirmez (ADR 0108).
             text = self.corrections.apply(text)
         command = self._read(text) if self.active else read_command(text, False)
         settings = effective_settings_for_profile(self._loop.context.settings)
         if command is None or not settings.computer_use.enabled:
+            self.corrections.forget()
             return None
         kind, goal = command
         if self._interrupted and _fold(goal).strip(_EDGES) == "durdur":
@@ -648,8 +661,9 @@ class Steering:
         self.set_active(kind != "off")
         reason, record = "completed", None
         direct = kind == "act" and goal == text.strip() and not self._answered and not self._rest
-        if kind in ("off", "stop"):
-            self.corrections.forget()
+        understood = self.corrections.used if direct else ()
+        if not direct:
+            self.corrections.forget()  # yalnız art arda iki ekran işi eşleştirilir
         if kind == "say":
             answer, goal = goal, ""
         elif kind == "screen":
@@ -679,8 +693,9 @@ class Steering:
                 self.corrections.finish(
                     isinstance(last, ToolExchange) and last.result.success
                 )
-            else:
-                self.corrections.forget()
+            if understood:  # yanlış öğrenildiyse kullanıcı hemen duysun
+                names = ", ".join(meant for _heard, meant in understood)
+                answer = f"{t('{name} anladım.').format(name=names)} {answer}"
         elif kind == "on":
             answer = t("Bilgisayar bende. Ne yapayım?")
         elif kind == "off":

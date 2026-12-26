@@ -193,10 +193,11 @@ class Corrections:
             said, used = text, ()
         skipped: tuple[tuple[str, str], ...] = ()
         if used and self._last is not None:
-            turn, ok, ended = self._last
-            # Düzeltilmiş hâli tutmadı ve aynı söz yinelendi: bu kez duyulduğu gibi denenir.
+            turn, _ok, ended = self._last
+            # Düzeltilmiş hâlinden sonra aynı söz yinelendi: bu kez duyulduğu gibi denenir. Yanlış
+            # ada giden komut da "başarılı" biter, o yüzden sonuca bakılmaz.
             if (
-                not ok and turn.applied and now - ended <= WINDOW_SECONDS
+                turn.applied and now - ended <= WINDOW_SECONDS
                 and _key(_words(turn.raw)) == _key(_words(text))
             ):
                 said, used, skipped = text, (), used
@@ -204,6 +205,11 @@ class Corrections:
         for heard, meant in used:
             self._audit.emit("correction_applied", heard=heard, meant=meant)
         return said
+
+    @property
+    def used(self) -> tuple[tuple[str, str], ...]:
+        """Süren komutta uygulanan çiftler."""
+        return self._turn.applied if self._turn is not None else ()
 
     # -- öğrenme --
 
