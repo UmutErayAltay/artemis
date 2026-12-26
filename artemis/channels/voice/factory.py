@@ -7,6 +7,7 @@ import inspect
 import logging
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import AsyncExitStack, contextmanager, suppress
+from pathlib import Path
 from typing import Protocol
 
 from artemis.brain.agent_loop import RunResult
@@ -60,6 +61,12 @@ from artemis.channels.voice.multimodal import (
 )
 from artemis.channels.voice.silero import SileroVAD
 from artemis.channels.voice.smart_turn import SmartTurnDetector
+from artemis.channels.voice.speaker import (
+    SpeakerEmbedder,
+    SpeakerPrint,
+    SpeakerVerifier,
+    speaker_print_path,
+)
 from artemis.channels.voice.telemetry import VoiceTimingEvent
 from artemis.config.model_paths import DEFAULT_NOISE_MODEL_DIR
 from artemis.config.settings import Settings, VoiceConfig, cloud_tts_model
@@ -88,6 +95,7 @@ VOICE_STAGE_MESSAGES: dict[str, str] = {
     "tts_cloud": "bulut ses sentezi başlatılamadı",
     "live_transcript": "canlı yazı modeli yüklenemedi",
     "wake": "uyandırma algılayıcı hazırlanamadı",
+    "speaker": "konuşmacı tanıma hazırlanamadı",
     "vad": "ses algılayıcı (VAD) başlatılamadı",
     "turn_detector": "konuşma sonu algılayıcı başlatılamadı",
     "voice_session": "ses oturumu durdu",
@@ -207,6 +215,39 @@ async def build_wake_spotter(voice: VoiceConfig, on_state: StateCallback) -> Wak
         on_state("wake:unavailable:" + _live_reason(error))
         return None
     return spotter
+
+
+def _speaker_reason(error: Exception) -> str:
+    """``denoise``/``live`` ile aynı ``kind:metin`` kalıbı; deps ve model farklı çözüm ister."""
+    if isinstance(error, ImportError) or (
+        isinstance(error, RuntimeError) and "pip install" in str(error)
+    ):
+        return "deps:sherpa-onnx veya huggingface-hub kurulu değil"
+    if isinstance(error, RuntimeError) and "sha256" in str(error).lower():
+        return "model:konuşmacı modeli sha256 doğrulamasından geçmedi"
+    return "model:konuşmacı modeli indirilemedi veya yüklenemedi"
+
+
+async def build_speaker_verifier(
+    voice: VoiceConfig, state_dir: Path, on_state: StateCallback
+) -> SpeakerVerifier | None:
+    """Ses izi doğrulayıcı (ADR 0107); kurulamazsa ses onsuz sürer, düşüş görünür olur."""
+    if not voice.speaker_print:
+        return None
+    speaker_print = SpeakerPrint(
+        speaker_print_path(state_dir), threshold=voice.speaker_threshold
+    )
+    if speaker_print.corrupt:
+        on_state("speaker:unavailable:corrupt:ses izi dosyası okunamadı, sıfırlanmalı")
+        return None
+    verifier = SpeakerVerifier(SpeakerEmbedder(), speaker_print)
+    try:
+        await _prepare(verifier)
+    except (OSError, ValueError, RuntimeError, ImportError) as error:
+        logger.warning("Ses izi açılamadı, onsuz sürülüyor: %s", error)
+        on_state("speaker:unavailable:" + _speaker_reason(error))
+        return None
+    return verifier
 
 
 RunCommand = Callable[[str], Awaitable[RunResult]]
@@ -569,6 +610,14 @@ async def build_voice_controller(
             wake_spotter = await build_wake_spotter(settings.voice, on_state)
         if wake_spotter is not None:
             cleanup.callback(wake_spotter.close)
+        speaker_verifier: SpeakerVerifier | None = None
+        if settings.voice.speaker_print:
+            with _voice_stage("speaker"):
+                speaker_verifier = await build_speaker_verifier(
+                    settings.voice, settings.state_dir, on_state
+                )
+        if speaker_verifier is not None:
+            cleanup.callback(speaker_verifier.close)
         with _voice_stage("vad"):
             vad = build_vad(settings.voice, on_state)
         with _voice_stage("turn_detector"):
@@ -602,6 +651,7 @@ async def build_voice_controller(
             on_live_text=lambda text: on_state("live:" + text[:200]),
             turn_detector=turn_detector,
             wake_spotter=wake_spotter,
+            speaker_verifier=speaker_verifier,
             should_use_cloud=should_use_cloud,
             local_synthesizer=local_tts,
             audit=runtime.audit,

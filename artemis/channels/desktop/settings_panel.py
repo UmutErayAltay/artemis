@@ -179,6 +179,7 @@ class SettingsPanel(QWidget):
     reverted = Signal()  # config dosyası oturum başındaki hâline döndü; canlı kuruluş gerekir
     # (SyncReport, otomatik_mi): otomatik eşitleme sonucu pencere tarafından baloncukla duyurulur.
     github_synced = Signal(object, bool)
+    speaker_print_cleared = Signal()
     # Alanları settings_pages kurar; burada yalnız tipleri bildirilir.
     notice: _Notice
     retry_button: QPushButton
@@ -250,6 +251,13 @@ class SettingsPanel(QWidget):
     ptt_hotkey_box: QWidget
     ptt_hotkey: QLineEdit
     continuous_mode: QCheckBox
+    speaker_print: QCheckBox
+    speaker_print_status: QLabel
+    speaker_print_reset: QPushButton
+    speaker_print_confirm_box: QWidget
+    speaker_print_confirm_label: QLabel
+    speaker_print_confirm_cancel: QPushButton
+    speaker_print_confirm_ok: QPushButton
     dictation_enabled: QCheckBox
     dictation_hotkey: QLineEdit
     dictation_max_seconds: QSpinBox
@@ -440,6 +448,7 @@ class SettingsPanel(QWidget):
             self.mic_test_button.setEnabled(False)
             self.stt_combo.setEnabled(False)
             self.stt_download.setEnabled(False)
+            self._refresh_speaker_print()
             for binding in PANEL_BINDINGS:
                 getattr(self, binding.widget).setEnabled(False)
             for widget in (self.github_owner, self.repos_dir, self.repos_browse,
@@ -820,6 +829,18 @@ class SettingsPanel(QWidget):
     def _toggle_mic_advanced(self, checked: bool) -> None:
         voice_settings_section.toggle_mic_advanced(self, checked)
 
+    def _refresh_speaker_print(self, settings: Settings | None = None) -> None:
+        voice_settings_section.refresh_speaker_print(self, settings)
+
+    def _ask_reset_speaker_print(self) -> None:
+        voice_settings_section.ask_reset_speaker_print(self)
+
+    def _cancel_reset_speaker_print(self) -> None:
+        voice_settings_section.cancel_reset_speaker_print(self)
+
+    def _confirm_reset_speaker_print(self) -> None:
+        voice_settings_section.confirm_reset_speaker_print(self)
+
     def _toggle_advanced(self, checked: bool) -> None:
         voice_settings_section.toggle_advanced(self, checked)
 
@@ -896,6 +917,7 @@ class SettingsPanel(QWidget):
                     widget.blockSignals(False)
             self._update_cloud_hint()
             self._sync_voice_conditional_boxes()
+            self._refresh_speaker_print(settings)
             if isinstance(self.tts_cloud_box, TtsCloudBox):
                 self.tts_cloud_box.reload_servers()
             self._sync_voice_output_controls()

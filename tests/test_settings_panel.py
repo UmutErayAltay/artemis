@@ -1669,3 +1669,74 @@ def test_calendar_and_mail_details_show_only_while_the_feature_is_on(
     panel.calendar_allow_write.setChecked(True)
     assert shown(panel.mail_smtp_host) and shown(secrets.caldav_password)
     panel.deleteLater()
+
+
+def test_speaker_print_switch_count_and_inline_reset(tmp_path: Path, qt_app) -> None:
+    from artemis.channels.voice.speaker import (
+        READY_SAMPLES,
+        SpeakerPrint,
+        speaker_print_path,
+    )
+
+    path = config(tmp_path)
+    state_dir = load_settings(path).state_dir
+    panel = _panel(path)
+    cleared: list[bool] = []
+    panel.speaker_print_cleared.connect(lambda: cleared.append(True))
+    try:
+        assert panel.speaker_print.isChecked() is False
+        assert panel.speaker_print_status.text() == "0/10 örnek"
+        assert panel.speaker_print_reset.isEnabled() is False
+        assert panel.speaker_print_confirm_box.isHidden()
+
+        # Anahtar açılıp kaydedilir.
+        panel.speaker_print.setChecked(True)
+        assert panel._dirty and panel.has_unsaved
+        assert panel.values()[("voice", "speaker_print")] is True
+        assert save_choices(path, None, values=panel.values())
+        assert load_settings(path).voice.speaker_print is True
+
+        # 6 örnek birikince ilerleme gösterilir.
+        sp = SpeakerPrint(speaker_print_path(state_dir))
+        for _ in range(6):
+            sp.learn((1.0, 0.0, 0.0, 0.0))
+        panel.refresh()
+        assert panel.speaker_print.isChecked() is True
+        assert panel.speaker_print_status.text() == "6/10 örnek"
+        assert panel.speaker_print_reset.isEnabled() is True
+
+        # Satır içi onay: Vazgeç hiçbir şeyi silmez.
+        panel.speaker_print_reset.click()
+        assert panel.speaker_print_reset.isHidden()
+        assert not panel.speaker_print_confirm_box.isHidden()
+        panel.speaker_print_confirm_cancel.click()
+        assert not panel.speaker_print_reset.isHidden()
+        assert panel.speaker_print_confirm_box.isHidden()
+        assert SpeakerPrint(speaker_print_path(state_dir)).count == 6
+
+        # 10 örnek -> Hazır.
+        for _ in range(READY_SAMPLES - 6):
+            sp.learn((1.0, 0.0, 0.0, 0.0))
+        panel.refresh()
+        assert panel.speaker_print_status.text() == "Hazır"
+
+        # Satır içi onay: Evet, sıfırla dosyayı siler ve sayacı sıfırlar.
+        def locked(*_: object, **__: object) -> None:
+            raise PermissionError("kilitli")
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(Path, "unlink", locked)
+            panel.speaker_print_reset.click()
+            panel.speaker_print_confirm_ok.click()
+        assert panel.speaker_print_status.text().startswith("Ses izi silinemedi")
+        assert cleared == [] and speaker_print_path(state_dir).exists()
+
+        panel.speaker_print_reset.click()
+        panel.speaker_print_confirm_ok.click()
+        assert not speaker_print_path(state_dir).exists()
+        assert panel.speaker_print_status.text() == "0/10 örnek"
+        assert panel.speaker_print_reset.isEnabled() is False
+        assert cleared == [True]
+    finally:
+        panel.deleteLater()
+        qt_app.processEvents()

@@ -224,6 +224,10 @@ class VoiceConfig(BaseModel):
     # paylaşır) uyandırma sözü olmayan bölütleri STT'den ÖNCE eler; kararı yine transkript verir.
     wake_backend: Literal["transcript", "kws"] = "transcript"
     wake_kws_threshold: float = Field(default=0.2, gt=0, lt=1)
+    # ADR 0107: bilgisayar kipinde (uyandırmasız) başka kişilerin ve TV sesinin komut
+    # tetiklemesini önlemek için kullanıcının ses izini öğrenir; asla onay veya izin vermez.
+    speaker_print: bool = False
+    speaker_threshold: float = Field(default=0.4, gt=0, lt=1)
     tts_backend: Literal["piper", "edge", "ema", "cloud"] = "piper"
     # ema: yerel Türkçe EMA Lightning (`pip install .[ema]`, torch CPU)
     tts_local_fallback: bool = True

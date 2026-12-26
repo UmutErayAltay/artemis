@@ -175,6 +175,27 @@ def _direct_audio_notice(message: str) -> str:
     )
 
 
+def _speaker_notice(message: str) -> str:
+    kind, _, reason = message.partition(":")
+    if kind == "corrupt":
+        return t(
+            "Ses izi dosyası okunamadı, ses tanıma kapalı. Ayarlar > Ses bölümünde "
+            "Sıfırla'ya bas, sonra sesi kapatıp aç."
+        )
+    if kind == "check":
+        return t("Sesini şu an ayırt edemiyorum; bu sırada başka sesler de komut verebilir.")
+    if kind == "learn":
+        return t("Sesini öğrenirken hata oluştu; yeni örnekler kaydedilmiyor.")
+    fix = (
+        t('Paketleri pip install -e ".[stream]" ile kurun.')
+        if kind == "deps"
+        else t("İnternet bağlantını ve Ayarlar > Ses ayarlarını kontrol et.")
+    )
+    return t("Ses izi açılamadı: {reason}. {fix} Ses onsuz sürüyor.").format(
+        reason=reason, fix=fix
+    )
+
+
 def handle_state(window: DesktopWindow, event: State) -> None:
     if event.request_id is not None and event.request_id != window._active_request:
         return
@@ -284,6 +305,8 @@ def handle_state(window: DesktopWindow, event: State) -> None:
                     reason=reason, fix=fix
                 ),
             )
+    elif event.state == "voice_speaker_unavailable":
+        window._append_chat("Artemis", _speaker_notice(event.message))
     elif event.state == "voice_denoise":
         if event.message.startswith("unavailable:"):
             kind, _, reason = event.message.removeprefix("unavailable:").partition(":")

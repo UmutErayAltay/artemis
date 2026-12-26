@@ -6,5 +6,7 @@
   "Edge MP3 boyut sınırını aştı; durduruldu.": "Edge MP3 exceeded the size limit; stopped.",
   "Edge sesi beklenenden büyük; durduruldu.": "Edge audio was larger than expected; stopped.",
   "Edge sesi için ffmpeg ya da PyAV gerekli.": "ffmpeg or PyAV is required for Edge audio.",
-  "PyAV MP3 çözümleyemedi.": "PyAV could not decode the MP3."
+  "PyAV MP3 çözümleyemedi.": "PyAV could not decode the MP3.",
+  "Başka ses algılandı; komut yok sayıldı.": "Another voice was detected; command ignored.",
+  "konuşmacı tanıma hazırlanamadı": "speaker recognition could not be prepared"
 }
