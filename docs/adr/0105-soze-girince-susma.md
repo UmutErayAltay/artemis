@@ -24,8 +24,11 @@ işler hâlâ "Artemis" istiyordu. Artemis'in sorduğu soruya "evet" denince sor
    İngilizcesi "you have control" / "I have control".
 5. Seçilen ekranla aynı cümledeki iş birlikte yapılır. "Brave'i 2. ekrana al" dendikten sonra kip boyunca orada
    çalışılır; ayar değişmez. "... sohbetine X yaz ve gönder" cümlesinde X tırnağa alınır.
-6. Kip cümleleri, sekme/video kısa yolları (ADR 0104) ve pencere taşıma İngilizce de çalışır. İngilizce emrin süren
-   işi kesmesi yalnız İngilizce arayüzde geçerlidir.
+6. Kip cümleleri, sekme/video kısa yolları (ADR 0104) ve pencere taşıma İngilizce de çalışır. İngilizce durdurma
+   sözü ("wait") süren işi yalnız İngilizce arayüzde keser; "stop" ve "cancel" her zaman keser.
+7. Süren işi yalnız "dur", "iptal", "vazgeç" gibi sözler ve kipi kapatmak keser; sıradakiler de düşer. Öteki
+   her komut sıraya girer ve söylendiği sırayla yapılır. Önceden yeni emir süren işin yerine geçiyordu ve iş yarım
+   kalıyordu (Umut: "dur-iptal demek işi iptal etsin, geri kalan komutlar sıraya eklensin").
 
 ## Sınır
 

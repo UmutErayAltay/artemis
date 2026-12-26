@@ -18,9 +18,8 @@ from artemis.channels.runner import CommandRunner
 from artemis.channels.steering import (
     Asked,
     Steering,
-    adds_to_running,
+    cancels_running,
     dictated,
-    is_command,
     is_noise,
     needs_yes,
     read_command,
@@ -55,13 +54,13 @@ NOISE = (
 @pytest.mark.parametrize("text", ACT)
 def test_commands_go_to_the_screen_word_for_word(text: str) -> None:
     assert read_command(text, True) == ("act", text)
-    assert is_command(text)
+    assert not cancels_running(text)
     assert read_command(text, False) is None
 
 
 @pytest.mark.parametrize("text", NOISE)
-def test_overheard_speech_is_not_a_command(text: str) -> None:
-    assert not is_command(text)
+def test_overheard_speech_does_not_cancel_the_running_step(text: str) -> None:
+    assert not cancels_running(text)
 
 
 def test_only_empty_talk_is_dropped_and_risky_work_is_asked_first() -> None:
@@ -200,10 +199,12 @@ def test_other_uses_of_kontrol_do_not_open_the_mode(text: str) -> None:
 def test_closing_stopping_and_questions() -> None:
     for text in ("bitti", "kontrolü bırak", "Tamam, bilgisayarı bırak.", "bilgisayar kipini kapat"):
         assert read_command(text, True) == ("off", ""), text
-        assert is_command(text)
-    for text in ("mesajı gönder, kapatma", "dur", "Hayır, dur!", "animeyi başlatma", "vazgeç"):
+        assert cancels_running(text)
+    for text in ("mesajı gönder, kapatma", "dur", "Hayır, dur!", "animeyi başlatma", "vazgeç",
+                 "iptal", "iptal et", "işi iptal et", "hepsini iptal et", "işlemi durdur",
+                 "cancel"):
         assert read_command(text, True) == ("stop", ""), text
-        assert is_command(text)
+        assert cancels_running(text)
     assert read_command("saat kaç?", True) is None
 
 
@@ -329,9 +330,10 @@ async def test_noise_does_not_cancel_a_running_step() -> None:
         await controller.close()
 
 
-async def test_bir_de_waits_for_the_running_step_and_dur_stops_both() -> None:
+async def test_commands_wait_for_the_running_step_and_dur_stops_all() -> None:
     texts = [
-        "animeyi başlat", "Bir de tam ekrana al", "bir de geri gel", "bir de aşağı kaydır", "dur",
+        "animeyi başlat", "tam ekrana al", "geri gel", "Artemis", "aşağı kaydır", "sekmeyi kapat",
+        "dur",
     ]
     controller, runner, _, _ = _continuous(texts, continuous=False)
     runner.steering = SimpleNamespace(active=True)
@@ -351,7 +353,7 @@ async def test_bir_de_waits_for_the_running_step_and_dur_stops_both() -> None:
         assert order == ["animeyi başlat"] and runner.cancelled == 0
         gate.set()
         await controller._settle_active()
-        assert order == ["animeyi başlat", "Bir de tam ekrana al"]
+        assert order == ["animeyi başlat", "tam ekrana al"]
         gate.clear()
         # Esc ve Durdur görevi iptal etmez, yalnız turu bitirir: sıradaki yine başlamaz.
         controller._active = asyncio.create_task(asyncio.sleep(0.05))
@@ -361,17 +363,12 @@ async def test_bir_de_waits_for_the_running_step_and_dur_stops_both() -> None:
         await controller._settle_active()
         assert len(order) == 2
         controller._active = asyncio.create_task(asyncio.sleep(30))
-        await _say_without_settling(controller)
-        await _say_without_settling(controller)
+        for _ in range(4):  # "Artemis", iki komut, "dur"
+            await _say_without_settling(controller)
         await controller._settle_active()
         assert order[2:] == ["dur"] and runner.cancelled == 1  # sıradaki de başlamadı
     finally:
         await controller.close()
-
-
-@pytest.mark.parametrize("text", ["sonraki bölüm", "birden aç", "animeyi başlat"])
-def test_other_commands_replace_the_running_step(text: str) -> None:
-    assert not adds_to_running(text)
 
 
 @pytest.mark.parametrize(
@@ -396,7 +393,7 @@ async def test_the_work_screen_is_chosen_by_voice(
     services["computer_backend"].visible_windows = lambda: [front]
     services["desktop_state"] = lambda *state: states.append(state)
     await runner.set_steering(True)
-    assert is_command(text)
+    assert not cancels_running(text)
     assert answer in (await runner.run(text)).text and host.sessions == 0
     assert states == ([("computer_screen", screen)] if screen else [])
 
@@ -476,7 +473,7 @@ def test_the_short_sentence_opens_the_mode(text: str) -> None:
     "kontrol bende", "Tamam, kontrol bende.", "I have control", "I'm done", "give me control",
 ])
 def test_the_short_sentence_closes_the_mode(text: str) -> None:
-    assert read_command(text, True) == ("off", "") and is_command(text)
+    assert read_command(text, True) == ("off", "") and cancels_running(text)
     assert read_command(text, False) is None
 
 
@@ -490,13 +487,13 @@ def test_english_sentences(text: str, expected: str | None) -> None:
     assert (command and command[0]) == expected
 
 
-def test_english_talk_interrupts_only_with_the_english_interface() -> None:
+def test_english_talk_cancels_only_with_the_english_interface() -> None:
     try:
         for text in ("open the door!", "wait", "don't play it", "Don't worry about me"):
-            assert not is_command(text), text
-        assert is_command("stop") and is_command("dur")
+            assert not cancels_running(text), text
+        assert cancels_running("stop") and cancels_running("durdur")
         set_language("en")
-        assert is_command("open the One Piece tab")
+        assert cancels_running("wait") and not cancels_running("open the One Piece tab")
     finally:
         set_language("tr")
 

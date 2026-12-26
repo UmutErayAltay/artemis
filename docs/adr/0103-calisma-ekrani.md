@@ -30,8 +30,8 @@ karakter) yerel modelin bağlamına (~6.600) sığmadığı için modele iki ekr
    - Oturum içinde başlık çubuğundaki "Kapat" ve "Küçült" ile Alt+F4, öndeki pencere adı söylenen değilse çalışmaz: ilk
      pencere kapanınca model alttakini de kapatabilir.
    - "X'i öne getir" modele gitmez; iş kalmadıysa oturum açılmaz, çünkü oturumun bitişi Artemis'in penceresini öne getirir.
-6. "Bir de ...", "sonra ..." ile başlayan sesli komut süren adımı kesmez, bitince başlar. "Dur", Esc ve
-   Durdur düğmesi ikisini de durdurur.
+6. Kipte sesli komut süren adımı kesmez, sıraya girer (ADR 0105 madde 7). "Dur", Esc ve Durdur düğmesi sıradakileri
+   de durdurur.
 
 ## Sınır
 

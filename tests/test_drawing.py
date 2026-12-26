@@ -22,7 +22,7 @@ from artemis.brain.light_mode import (
     wants_screen_action,
 )
 from artemis.brain.models import ToolCall
-from artemis.channels.steering import is_command, read_command
+from artemis.channels.steering import read_command
 from artemis.computer import draw_images, draw_paint
 from artemis.computer.draw_emoji import emoji_for, glyph_strokes
 from artemis.computer.draw_images import ImageSiteError, Sketch, find_sketches, trace_gray
@@ -422,7 +422,7 @@ def test_light_mode_and_steering_send_drawings_to_the_screen_tool() -> None:
         ], text
     light = LightState(names=None, groups=[])
     assert not wants_screen_action(light, "bu cümlenin altını çiz")
-    assert is_command("kedi çiz") and read_command("çizme", True) == ("stop", "")
+    assert read_command("çizme", True) == ("stop", "")
 
 
 def test_refused_image_site_is_not_retried_and_is_told_to_the_user(

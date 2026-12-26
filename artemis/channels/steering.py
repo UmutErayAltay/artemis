@@ -30,7 +30,7 @@ from artemis.computer.draw_request import drawing_request
 from artemis.computer.planner import SessionMemory, StepRecord
 from artemis.computer.session_verify import VIDEO_IDLE
 from artemis.computer.work_window import fold as _fold
-from artemis.computer.work_window import front_screen, is_placement, read_place
+from artemis.computer.work_window import front_screen, read_place
 from artemis.config.work_profile import effective_settings_for_profile
 from artemis.i18n import current_language, t
 from artemis.safety.gate import TurnState
@@ -43,7 +43,6 @@ if TYPE_CHECKING:
     from artemis.brain.agent_loop import AgentLoop
 
 IDLE_SECONDS = 300.0
-MAX_COMMAND_WORDS = 15  # daha uzun söz emir sayılmaz: süren işi kesmez
 
 Kind = Literal["on", "off", "stop", "act", "screen"]
 
@@ -75,7 +74,8 @@ _OFF = re.compile(
 )
 _STOP = re.compile(
     r"(?:(?:artemis|tamam|hayir)\W+)*(?:dur(?:sana|sene|un|ur musun)?|bekle(?:sene|r misin)?|"
-    r"iptal|vazgec(?:tim)?|yapma|stop)"
+    r"(?:(?:bu\s+)?(?:isi|islemi|gorevi|komutu|hepsini)\s+)?iptal|(?:isi|islemi|gorevi)\s+durdur|"
+    r"vazgec(?:tim)?|yapma|stop|cancel)"
     r"(?:\W+(?:dur|durdur|iptal|et|vazgec|lutfen|artik|biraz|simdi|hemen|artemis))*"
 )
 _STOP_EN = re.compile(
@@ -129,13 +129,6 @@ _ANY_SCREEN = re.compile(
     rf"{_LEADS}(?:work\s+(?:on\s+(?:(?:both|all)(?:\s+the)?|any)\s+(?:screen|monitor)s?|"
     r"in\s+the\s+front\s+window)|(?:clear|reset)\s+the\s+screen\s+choice)(?!\w)"
 )
-# Süren işi kesmez, bitince başlar: "Bir de tam ekrana al".
-_ALSO = re.compile(
-    r"\W*(?:artemis\W+)?"
-    r"(?:bir? de|(?:(?:on|bun)dan\s+|daha\s+)?sonra|ardindan|bitince|ayrica|"
-    r"also|after that|and then|then)(?!\w)"
-)
-
 # Emir Türkçe harflerle ve cümlecik sonunda aranır: "bu kış çok soğuk", "bir ara konuşuruz" ve
 # "kapıyı aç dedi" komut değildir.
 _VERBS = (
@@ -285,22 +278,19 @@ def _stops_in_english(text: str) -> bool:
     return bool(_STOP_EN.fullmatch(folded.strip(_EDGES)) or _NEGATED_EN.match(folded))
 
 
-def is_command(text: str) -> bool:
-    """Kısa ve emir biçiminde mi; öyleyse süren işin yerine geçer."""
-    folded = _fold(text)
-    if len(re.findall(r"\w+", folded)) > MAX_COMMAND_WORDS:
-        return False
-    # Türkçe arayüzde İngilizce dizi sesi süren işi kesmesin.
-    english = current_language() == "en"
+def cancels_running(text: str) -> bool:
+    """Süren işi yalnız durdurma, iptal ve kipi kapatma sözü keser; öteki sözler sıraya girer."""
+    bare = _fold(text).strip(_EDGES)
+    if bare == "durdur":
+        return True
     command = read_command(text, True)
-    if command is not None and command[0] in ("off", "stop", "screen"):
-        turkish = _STOP.fullmatch(folded.strip(_EDGES)) or not _stops_in_english(text)
-        return english or command[0] != "stop" or bool(turkish)
-    return (_commands(text, english=english) or is_placement(text)) and not needs_yes(text)
-
-
-def adds_to_running(text: str) -> bool:
-    return _ALSO.match(_fold(text)) is not None
+    if command is None or command[0] not in ("off", "stop"):
+        return False
+    # Türkçe arayüzde İngilizce dizi sesi ("wait", "don't go") süren işi kesmesin.
+    return (
+        command[0] == "off" or current_language() == "en"
+        or _STOP.fullmatch(bare) is not None or not _stops_in_english(text)
+    )
 
 
 def read_command(text: str, active: bool) -> tuple[Kind, str] | None:
