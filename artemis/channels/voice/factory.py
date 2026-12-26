@@ -591,7 +591,9 @@ async def build_voice_controller(
                 )
         with _voice_stage("stt_whisper"):
             local_voice = alias_hotword_config(settings)
-            if cloud_recognizer is not None:
+            # Gemini'de bilgisayar kipi ve yedek yerel metinle çalışır; adlar kalmalı (ADR 0109).
+            gemini = settings.voice.stt_cloud_protocol == "gemini"
+            if cloud_recognizer is not None and not gemini:
                 # Hybrid'de yerel tanıyıcı yalnız uyandırmaya karar verir; tam hotword listesi
                 # "Artemis tarayıcı" gibi kuyruk halüsinasyonu üretiyordu (ADR 0079 eki).
                 local_voice = VoiceConfig.model_validate(

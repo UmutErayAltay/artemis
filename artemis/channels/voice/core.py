@@ -653,6 +653,9 @@ class VoiceController(LiveStepsMixin, SpeakerStepsMixin):
             and not self._is_private_profile()
             and self.cloud_recognizer is not None
             and (self._should_use_cloud is None or self._should_use_cloud())
+            # Bilgisayar kipinde her söz komuttur: Gemini'nin günlük sınırı dolar, her adım
+            # ~1,3 sn gecikirdi. Orada yerel tanıma sürer (ADR 0109).
+            and not (self._steered and self.config.stt_cloud_protocol == "gemini")
         ):
             # Karar yerel metinle bir kez verildi (_wake_command takip durumunu değiştirir);
             # burada yalnız komut metni bulut sürümüyle değişir.

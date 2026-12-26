@@ -184,6 +184,10 @@ def selected_stt_name(panel: SettingsPanel, path: Path | None) -> str | None:
     return stt_catalog.choice_for_path(path, panel._stt_installed.get)
 
 
+# Google sunucusu seçilince önerilen model; kullanıcı listeden değiştirebilir (ADR 0109).
+GEMINI_STT_MODEL = "gemini-transcribe-1"
+
+
 def _installed(panel: SettingsPanel, name: str) -> Path | None:
     """Kurulu model yolu; yalnız arka plan taramasının sonucuna bakılır (GUI'de dosya/HF yok)."""
     return panel._stt_installed.get(name)
@@ -202,6 +206,7 @@ def update_cloud_hint(panel: SettingsPanel) -> None:
     hybrid = panel.hybrid_stt.isChecked()
     on = hybrid or game_cloud
     xai = panel.cloud_protocol.currentData() == "xai"
+    gemini = panel.cloud_protocol.currentData() == "gemini"
     panel.cloud_box.setVisible(on)
     live = on and not panel._demo
     panel.cloud_model.setEnabled(live and not xai)
@@ -209,7 +214,8 @@ def update_cloud_hint(panel: SettingsPanel) -> None:
     edit = panel.cloud_model.lineEdit()
     if edit is not None:
         edit.setPlaceholderText(
-            t("xAI için model gerekmez") if xai else t("Örneğin: whisper-1")
+            t("xAI için model gerekmez") if xai
+            else GEMINI_STT_MODEL if gemini else t("Örneğin: whisper-1")
         )
     name, endpoint = cloud_endpoint(panel)
     needs_key = endpoint is not None and endpoint.api_key
@@ -222,7 +228,11 @@ def update_cloud_hint(panel: SettingsPanel) -> None:
     if not on:
         panel.cloud_stt_hint.setText("")
         return
-    if hybrid:
+    if hybrid and gemini:
+        text = t(
+            "Komut ve dikte sesi Google'a gönderilir; kesintisiz kipte her söz gider."
+        )
+    elif hybrid:
         text = t(
             "Komut sesi seçtiğin bulut sunucusuna gönderilir; kesintisiz kipte her söz gider. "
             "Sunucu eklemek için Ayarlar > Model > Bağlantılar bölümünü kullan."
@@ -235,6 +245,12 @@ def update_cloud_hint(panel: SettingsPanel) -> None:
     if xai:
         text += t(
             " Grok tanıma Türkçeyi resmi olarak doğrulamıyor; hata olursa yerel metne düşer."
+        )
+    if gemini:
+        text += t(
+            " Google ücretsiz kullanımda sesi ürünlerini geliştirmek için kullanabilir ve "
+            "günlük istek sınırı koyar. Sınır dolunca ya da internet kesilince komutları yerel "
+            "tanıma yazar. Bilgisayar kipinde komut sesi gönderilmez."
         )
     if needs_key and not stored_endpoint_key(name) and not panel.cloud_key.text().strip():
         text += t(
@@ -332,7 +348,7 @@ def load_cloud_servers(panel: SettingsPanel) -> None:
 
 
 def cloud_server_picked(panel: SettingsPanel) -> None:
-    """xAI sunucusu seçilince protokol xAI'ye önayarlanır (kullanıcı değiştirebilir)."""
+    """Sunucuya uyan protokolü (Google'da modeli de) önayarlar; kullanıcı değiştirebilir."""
     name = str(panel.cloud_server.currentData() or "")
     try:
         endpoint = load_settings(panel.config_path).endpoints.get(name)
@@ -341,6 +357,14 @@ def cloud_server_picked(panel: SettingsPanel) -> None:
     host = urlparse(endpoint.base_url).hostname or "" if endpoint else ""
     if name == "xai" or host == "x.ai" or host.endswith(".x.ai"):
         panel.cloud_protocol.setCurrentIndex(panel.cloud_protocol.findData("xai"))
+    elif host == "generativelanguage.googleapis.com":
+        panel.cloud_protocol.setCurrentIndex(panel.cloud_protocol.findData("gemini"))
+        if "transcribe" not in panel.cloud_model.currentText():
+            panel.cloud_model.setEditText(GEMINI_STT_MODEL)
+    elif panel.cloud_protocol.currentData() == "gemini":
+        # Google'dan başka sunucuya geçildi: Google'ın ucu ve modeli orada yoktur.
+        panel.cloud_protocol.setCurrentIndex(panel.cloud_protocol.findData("openai"))
+        panel.cloud_model.setEditText("")
 
 
 def _toggle_disclosure(toggle: object, box: QWidget, checked: bool) -> None:

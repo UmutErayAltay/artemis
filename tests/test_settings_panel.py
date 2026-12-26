@@ -647,6 +647,35 @@ def test_cloud_stt_controls_visibility_server_list_and_xai_preselect(tmp_path: P
     panel.deleteLater()
 
 
+def test_google_server_presets_gemini_and_leaving_it_resets(tmp_path: Path) -> None:
+    path = config(tmp_path, cloud=True)
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw["endpoints"]["google"] = {
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai"
+    }
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    panel = _hybrid_panel(path)
+
+    def pick(name: str) -> None:
+        index = panel.cloud_server.findData(name)
+        panel.cloud_server.setCurrentIndex(index)
+        panel.cloud_server.activated.emit(index)
+
+    pick("google")
+    assert panel.cloud_protocol.currentData() == "gemini"
+    assert panel.cloud_model.isEnabled()
+    assert "Google'a gönderilir" in panel.cloud_stt_hint.text()
+    save_choices(path, None, values=panel.values())
+    voice = load_settings(path).voice
+    assert (voice.stt_mode, voice.stt_cloud_protocol, voice.stt_cloud_model) == (
+        "hybrid", "gemini", "gemini-transcribe-1"
+    )
+    pick("bulut")
+    assert panel.cloud_protocol.currentData() == "openai"
+    assert panel.cloud_model.currentText() == ""
+    panel.deleteLater()
+
+
 def test_cloud_server_list_reloads_when_providers_change(tmp_path: Path) -> None:
     path = config(tmp_path, cloud=True)
     panel = _panel(path)

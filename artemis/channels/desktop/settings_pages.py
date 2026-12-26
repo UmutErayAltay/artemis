@@ -492,6 +492,7 @@ def _cloud_stt_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
     panel.cloud_protocol.setAccessibleName(t("Bulut tanıma protokolü"))
     panel.cloud_protocol.addItem(t("OpenAI uyumlu (Whisper)"), "openai")
     panel.cloud_protocol.addItem("xAI Grok", "xai")
+    panel.cloud_protocol.addItem("Google Gemini", "gemini")
     field(cloud_layout, t("Protokol"), panel.cloud_protocol)
     panel.cloud_key = QLineEdit()
     panel.cloud_key.setAccessibleName(t("Bulut tanıma API anahtarı"))

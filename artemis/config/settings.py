@@ -214,7 +214,8 @@ class VoiceConfig(BaseModel):
     stt_cloud_endpoint: str = ""
     stt_cloud_model: str = ""
     # ADR 0050: xAI'nin STT REST ucu OpenAI uyumlu değildir (/stt, model alanı yok).
-    stt_cloud_protocol: Literal["openai", "xai"] = "openai"
+    # ADR 0109: gemini, Google'ın ses yazma ucudur (/interactions).
+    stt_cloud_protocol: Literal["openai", "xai", "gemini"] = "openai"
     # ADR 0047: konuşurken akan YALNIZ GÖSTERİM metni (yerel, `pip install .[stream]`).
     # Model kimliği koda gömülmez; açıkken depo ve sabit revision config'ten gelir.
     live_transcript: bool = False
@@ -1050,7 +1051,7 @@ class Settings(BaseModel):
                 raise ValueError("Bas-konuş kısayolu diğer kısayollarla aynı olamaz.")
         if voice.stt_mode == "hybrid" and (
             voice.stt_cloud_endpoint not in self.endpoints
-            or (voice.stt_cloud_protocol == "openai" and not voice.stt_cloud_model.strip())
+            or (voice.stt_cloud_protocol != "xai" and not voice.stt_cloud_model.strip())
         ):
             raise ValueError(
                 "Karma tanıma için stt_cloud_endpoint endpoints içinde tanımlı ve "

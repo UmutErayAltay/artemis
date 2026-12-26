@@ -110,3 +110,4 @@ Bu dizin Artemis'in mimari kararlarını numaralı kayıtlar olarak tutar; aşa�
 - [0106 — Kısa cevap ve tek cevapta devam adımı](0106-tek-cevapta-devam-adimi.md)
 - [0107 — Ses izi: bilgisayar kipinde başka sesleri yok sayma](0107-ses-izi.md)
 - [0108 — Bilgisayar kipi kullanıcının düzeltmesinden öğrenir](0108-duzeltmelerden-ogrenme.md)
+- [0109 — Gemini ile bulut tanıma](0109-gemini-bulut-tanima.md)

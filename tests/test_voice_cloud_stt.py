@@ -3,7 +3,9 @@
 Ağ yalnız loopback sahte sunucudur; gerçek sır kullanılmaz.
 """
 
+import base64
 import io
+import json
 import wave
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -236,6 +238,97 @@ async def _say(controller: VoiceController) -> None:
     await controller._settle_active()
 
 
+# ---- Gemini (ADR 0109) ----
+
+
+def _gemini_body(*texts: str, status: str = "completed") -> bytes:
+    content = [{"type": "text", "text": text} for text in texts]
+    steps = [{"type": "model_output", "content": content}]
+    return json.dumps({"status": status, "steps": steps}).encode()
+
+
+async def test_gemini_request_shape_and_key_header(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(adapters, "stored_endpoint_key", lambda endpoint_id: "gizli-test")
+    server.body = _gemini_body("Artemis, Brave'i aç.")
+    transcriber, audit = _transcriber(
+        server, api_key=True, stt_cloud_protocol="gemini", stt_language="tr",
+        stt_hotwords=("Artemis", "Brave"),
+    )
+    transcriber.endpoint = EndpointConfig(base_url=server.url + "/openai", api_key=True)
+    pcm = b"\x01\x00" * 160
+    assert await transcriber.transcribe(pcm) == "Artemis, Brave'i aç."
+    path, headers, raw = server.requests[0]
+    assert path == "/v1/interactions"  # OpenAI uyumlu kök değil, Google'ın kendi kökü
+    lowered = {key.lower(): value for key, value in headers.items()}
+    assert lowered["x-goog-api-key"] == "gizli-test" and "authorization" not in lowered
+    body = json.loads(raw)
+    assert body["model"] == "whisper-x"
+    assert body["generation_config"]["transcription_config"] == {
+        "language_codes": ["tr-TR"], "custom_vocabulary": ["Artemis", "Brave"],
+    }
+    with wave.open(io.BytesIO(base64.b64decode(body["input"][0]["data"]))) as wav:
+        assert (wav.getframerate(), wav.readframes(160)) == (16000, pcm)
+    assert [event for event, _ in audit.records] == ["cloud_stt_transfer"]
+
+
+async def test_gemini_auto_language_without_hints_sends_no_options(server: Server) -> None:
+    server.body = _gemini_body("saat kaç")
+    transcriber, _ = _transcriber(server, stt_cloud_protocol="gemini", stt_language="auto")
+    await transcriber.transcribe(b"\x00\x00")
+    assert "generation_config" not in json.loads(server.requests[0][2])
+
+
+@pytest.mark.parametrize("body", [
+    b'{"status": "completed"}', b'{"status": "completed", "steps": []}', _gemini_body(),
+])
+async def test_gemini_silence_is_empty_text(server: Server, body: bytes) -> None:
+    server.body = body
+    transcriber, _ = _transcriber(server, stt_cloud_protocol="gemini")
+    assert await transcriber.transcribe(b"\x00\x00") == ""
+
+
+@pytest.mark.parametrize("body", [
+    b"html", b"[]", b"{}", b'{"text": "x"}', _gemini_body("yarım", status="failed"),
+    b'{"status": "completed", "steps": [5]}',
+    _gemini_body(5),  # type: ignore[arg-type]
+])
+async def test_gemini_malformed_answer_raises(server: Server, body: bytes) -> None:
+    server.body = body
+    transcriber, _ = _transcriber(server, stt_cloud_protocol="gemini")
+    with pytest.raises(RuntimeError):
+        await transcriber.transcribe(b"\x00\x00")
+
+
+def test_gemini_protocol_requires_a_model() -> None:
+    endpoints = {"google": {"base_url": "https://example.com/v1beta"}}
+    voice = {"stt_mode": "hybrid", "stt_cloud_endpoint": "google", "stt_cloud_protocol": "gemini"}
+    with pytest.raises(ValidationError):
+        Settings.model_validate({"endpoints": endpoints, "voice": voice})
+    Settings.model_validate({"endpoints": endpoints, "voice": {**voice, "stt_cloud_model": "m"}})
+
+
+@pytest.mark.parametrize(
+    ("protocol", "steered", "calls"),
+    [("gemini", True, 0), ("gemini", False, 1), ("openai", True, 1)],
+)
+async def test_gemini_is_not_used_in_computer_mode(
+    protocol: str, steered: bool, calls: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(VoiceController, "_steered", property(lambda self: steered))
+    cloud = CloudFake("Artemis, saat kaç?")
+    controller, runner, _ = _controller(
+        ["artemis saat kac"], cloud, stt_cloud_protocol=protocol
+    )
+    try:
+        await _say(controller)
+        assert cloud.calls == calls
+        assert runner.commands == ["saat kaç?" if calls else "saat kac"]
+    finally:
+        await controller.close()
+
+
 async def test_wake_command_uses_cloud_text_and_strips_wake() -> None:
     cloud = CloudFake("Artemis, saat kaç?")
     controller, runner, _ = _controller(["artemis saat kac"], cloud)
@@ -452,6 +545,13 @@ async def test_factory_wires_cloud_recognizer_only_in_hybrid(
     assert isinstance(controller.cloud_recognizer, OpenAICompatibleTranscriber)
     # Hybrid'de yerel tanıyıcı yalnız uyandırma sözcüğünü ipucu alır.
     assert seen[0].stt_hotwords == ("artemis",)
+    # Gemini'de bilgisayar kipi ve yedek yerel metinle çalışır; uygulama adı ipuçları kalır.
+    gemini = _settings(
+        stt_mode="hybrid", stt_cloud_endpoint="bulut", stt_cloud_model="m",
+        stt_cloud_protocol="gemini", stt_hotwords=("Artemis", "tarayıcı"),
+    )
+    await factory.build_voice_controller(_runtime(gemini), lambda _: None, lambda _: None)
+    assert seen[1].stt_hotwords == ("Artemis", "tarayıcı")
     local = await factory.build_voice_controller(
         _runtime(_settings()), lambda _: None, lambda _: None
     )
