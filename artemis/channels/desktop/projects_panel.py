@@ -186,6 +186,14 @@ EDITOR_MAX_HEIGHT = 120
 
 
 
+def _row_text(kind: str, item: dict[str, Any]) -> str:
+    """Liste satırı; görevin ilk satırı da yazılır: aynı projenin iki taslağı ayırt edilsin."""
+    state = t("Taslak") if kind == "draft" else status_label(item)
+    spec = item if kind == "draft" else item.get("spec", {})
+    task = str(spec.get("task", "")).strip().split("\n")[0]
+    return f"{item['project']} · {state}" + (f" · {task}" if task else "")
+
+
 def spec_to_html(kind: str, record: dict[str, Any]) -> str:
     """Taslak/iş ayrıntısı: kalın başlıklar + madde listeleri.
 
@@ -330,7 +338,7 @@ class ProjectsPanel(QWidget):
         prepare_row.addWidget(self.prepare_button)
         prepare_row.addWidget(self.prepare_reason, 1)
         left_lay.addLayout(prepare_row)
-        left_lay.addStretch()  # boşluk eylem satırlarının altında kalır; düğme son editöre yapışık
+        left_lay.addStretch(1)  # boşluk eylem satırlarının altında kalır; düğme son editöre yapışık
 
         # Sağ kart: liste, ayrıntı, eylemler.
         right, right_lay = make_card()
@@ -347,6 +355,7 @@ class ProjectsPanel(QWidget):
         right_lay.addLayout(title_row)
         self.items = QListWidget()
         self.items.setAccessibleName(t("Taslaklar ve işler"))
+        self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.items.currentRowChanged.connect(self._select)
         self.list_stack = QStackedWidget()
         self.list_stack.addWidget(self.items)
@@ -370,7 +379,8 @@ class ProjectsPanel(QWidget):
         actions.addStretch()
         actions.addWidget(self.refresh_button)
         actions.addWidget(self.start_button)
-        actions.addWidget(HelpTip(t(_HELP_START)), 0, Qt.AlignmentFlag.AlignVCenter)
+        self._start_help = HelpTip(t(_HELP_START))
+        actions.addWidget(self._start_help, 0, Qt.AlignmentFlag.AlignVCenter)
         right_lay.addLayout(actions)
         self.start_reason = AutoHideLabel()
         self.start_reason.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -393,12 +403,14 @@ class ProjectsPanel(QWidget):
         cancel_row.addWidget(self.discard_button)
         cancel_row.addWidget(self.clear_button)
         # Düğmeler seçime göre görünür/gizlenir; tek "?" satırın sonunda kalır ve hepsini anlatır.
-        cancel_row.addWidget(HelpTip(t(_HELP_ROW_ACTIONS)), 0, Qt.AlignmentFlag.AlignVCenter)
+        self._row_help = HelpTip(t(_HELP_ROW_ACTIONS))
+        cancel_row.addWidget(self._row_help, 0, Qt.AlignmentFlag.AlignVCenter)
         cancel_row.addStretch()
         right_lay.addSpacing(8)
         right_lay.addLayout(cancel_row)
-        self.notice = make_label("" if demo else t("Durum bekleniyor."), "meta")
+        self.notice = AutoHideLabel()
         right_lay.addWidget(self.notice)
+        right_lay.addStretch()  # ayrıntı gizliyken kartın içeriği yukarıda kalır
 
         self._columns = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self._columns.setSpacing(16)
@@ -911,34 +923,32 @@ class ProjectsPanel(QWidget):
             t("Demo modunda kapalı.") if self._demo else start_reason
         )
         self._set_prepare_primary(kind != "draft")
+        # Boş listede ayrıntı kutusu ve başlatma düğmesi yer tutmasın; "Soldan bir görev yaz…"
+        # yeter. Seçili öğe bir işse başlatılacak bir şey yoktur.
+        self.preview.setVisible(bool(self._items))
+        for widget in (self.start_button, self._start_help):
+            widget.setVisible(kind == "draft")
+        if not self._items:
+            self.start_reason.hide()
         self.question_box.setVisible(record.get("status") == "waiting")
         self.answer_button.setEnabled(enabled and record.get("status") == "waiting")
-        self.clear_button.setEnabled(
-            enabled
-            and any(
-                k == "job" and i.get("status") in FINISHED and not i.get("cleanup_pending")
-                for k, i in self._items
-            )
+        clearable = any(
+            k == "job" and i.get("status") in FINISHED and not i.get("cleanup_pending")
+            for k, i in self._items
         )
+        self.clear_button.setVisible(clearable)
+        self.clear_button.setEnabled(enabled and clearable)
         self.discard_button.setVisible(kind == "draft")
         self.discard_button.setEnabled(enabled and kind == "draft")
-        self.cancel_button.setVisible(kind == "job")
-        self.cancel_button.setEnabled(
-            enabled
-            and record.get("status")
-            in {
-                "queued",
-                "running",
-                "waiting",
-                "cancelling",
-            }
-        )
-        self.release_button.setVisible(kind == "job")
-        self.release_button.setEnabled(
-            enabled
-            and bool(record.get("cleanup_pending"))
-            and record.get("status") not in {"queued", "running", "waiting", "cancelling"}
-        )
+        live = kind == "job" and record.get("status") in {
+            "queued", "running", "waiting", "cancelling",
+        }
+        self.cancel_button.setVisible(live)
+        self.cancel_button.setEnabled(enabled and live)
+        locked = kind == "job" and not live and bool(record.get("cleanup_pending"))
+        self.release_button.setVisible(locked)
+        self.release_button.setEnabled(enabled and locked)
+        self._row_help.setVisible(kind == "draft" or live or locked or clearable)
         self._update_flow(kind, record)
         self._update_chip(kind, record)
 
@@ -968,13 +978,15 @@ class ProjectsPanel(QWidget):
         forced, self._force_update = self._force_update, False
         poll = tool_name == "code_agent_status" and not forced
         # Sessiz yoklama bildirimi ezmez ve değişmeyen listeyi yeniden kurmaz (titreme).
-        if not poll:
+        if not poll or not result.success:
             self.notice.setText(result.message)
         if tool_name == "code_agent_status" and result.success:
             self.status_serial += 1
             if poll and result.data == self._last_status:
                 return
             self._last_status = result.data
+            if reason := result.data.get("unavailable"):
+                self.notice.setText(str(reason))
             status = result.data.get("agent_status")
             if isinstance(status, dict) and status != self._agent_status:
                 self._agent_status = status
@@ -1022,7 +1034,7 @@ class ProjectsPanel(QWidget):
         elif tool_name == "code_agent_prepare" and result.success:
             spec = result.data["spec"]
             self._items.append(("draft", spec))
-            self.items.addItem(f"{spec['project']} · {t('Taslak')}")
+            self.items.addItem(_row_text("draft", spec))
             self.items.setCurrentRow(len(self._items) - 1)
             self._sync_list()
         elif tool_name == "code_agent_answer" and result.success:
@@ -1034,9 +1046,7 @@ class ProjectsPanel(QWidget):
         self.items.clear()
         row = fallback
         for i, (kind, item) in enumerate(self._items):
-            self.items.addItem(
-                f"{item['project']} · " + (t("Taslak") if kind == "draft" else status_label(item))
-            )
+            self.items.addItem(_row_text(kind, item))
             if identity is not None and item.get("job_id", item.get("spec_id")) == identity:
                 row = i
         row = max(0, min(row, len(self._items) - 1))

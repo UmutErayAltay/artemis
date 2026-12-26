@@ -95,7 +95,10 @@ datas += [
 # 6.11.1'in yerleşik kancasında eksik kaldığı için v0.2.5 masaüstü açılışını kırıyordu (2026-11-26).
 # Kuruluysa ikili dosyaları ve verileriyle birlikte toplanır.
 binaries = []
-for _pkg in ("numpy", "ctranslate2", "tokenizers", "huggingface_hub", "faster_whisper"):
+# sherpa_onnx: canlı yazı ve uyandırma ön-kapısı; kurulu uygulamada pip yok, pakette olmalı.
+for _pkg in (
+    "numpy", "ctranslate2", "tokenizers", "huggingface_hub", "faster_whisper", "sherpa_onnx"
+):
     try:
         _datas, _binaries, _hidden = collect_all(_pkg)
     except ImportError:
@@ -115,7 +118,6 @@ excludes = [
     "playwright",
     "pyarrow",
     "fastembed",
-    "sherpa_onnx",
     "tests",
     "pytest",
     "mypy",

@@ -132,6 +132,7 @@ def test_pet_status_description_translates(
         on_approval=lambda: None,
         on_quit=lambda: None,
         on_submit=lambda _text: True,
+        on_steer=lambda: None,
         settings=settings,
         reduced_motion=True,
     )

@@ -3,6 +3,25 @@
 Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır.
 
+## 0.3.0 (2026-12-26)
+
+- Çizim: "Paint'te kedi çiz" deyince Artemis Paint'i açıp fareyle çizer. Büyük bulut modeli resmi kendisi tasarlar, yerel küçük model hazır çizimleri kullanır. İnternetten resim arama Ayarlar'dan açılır, varsayılan kapalıdır; açıkken çizilecek konunun adı (ve istemci kimliği olarak projenin GitHub adresi) Wikimedia'ya gider.
+- Ayarlar: bilgisayar kullanımı kendi sayfasına taşındı ve aç/kapat düğmesi eklendi (önceden yalnız ayar dosyasından açılıyordu). Takvim, posta ve beceri ayrıntıları özellik kapalıyken gizlenir, "Model ve Bağlantılar" sayfasının adı "Modeller" oldu, açıklamalar kısaldı.
+- Bilgisayar kullanımı: "diğer ekranda", "2. ekranda", "soldaki ekranda" deyince o ekranın en üstteki penceresi öne alınır ve iş orada yapılır; o ekranda pencere yoksa hiçbir şeye tıklanmaz, söylenir.
+- Bilgisayar kullanımı: çalışılacak ekran seçilebilir (pet menüsü, Ayarlar ya da "2. ekranda çalış"). İş yalnız o ekranda yapılır; adını söylediğin uygulama başka ekrandaysa ya da simge durumundaysa oraya çekilir. "Brave'i 2. ekrana al" ve "pet'i 2. ekrana taşı" da çalışır.
+- Ses: "Doğrudan sesli komut" açıkken ve beyin modeli sesi dinleyebiliyorsa yerel tanıma Small modele iner, ekran kartı belleği boşalır. Claude modelleri ses almaz: ses eki artık gönderilmez, seçili tanıma modeli kalır ve bu sohbette söylenir (önceden modele ses gidiyor sanılıyordu).
+- Bilgisayar kullanımı hızlandı: "3. sekmeye geç", "One Piece sekmesini aç", "yeni sekme aç", "tam ekran", "aşağı kaydır" ve "videoyu durdur" modele sorulmadan yapılır, sonucu pencereden okunur. "Animeyi başlat"ta video oynamaya başlayınca iş biter, ayrıca doğrulama beklenmez.
+- Bilgisayar kipi: söylediğin söz artık "Yok sayıldı" diye atılmaz ve hiçbir iş için "Artemis" demen gerekmez. Silme, ödeme, paylaşma ve hesap işleri bir kez sorulur, "evet" yeter. "Paint uygulamasını aç" Başlat menüsüyle uğraşmadan uygulamayı açar ve çalışılan ekrana alır. Windows öne almayı engellerse Artemis yeniden dener.
+- Bilgisayar kipi: "Artemis, kontrol sende" ile açılır, "kontrol bende" ile kapanır. Artemis bir şey sorunca "evet" ya da kısa bir yanıt işi sürdürür. "İkinci ekranda çalışmaya başla, ardından videoyu başlat" tek cümlede anlaşılır; başka ekrana aldığın pencere geri çekilmez.
+- Ses: söze girdiğin anda Artemis susar (yaklaşık 0,2 saniye), cümlenin bitmesini beklemez.
+- İngilizce: bilgisayar kipi, sekme, video ve ekran komutları İngilizce de çalışır ("you have control", "go to the third tab", "move Brave to the second screen", "I have control").
+- Ekran kartı: `unload_local_models` açıkken görsel model bilgisayar kipinde de her komuttan 5 saniye sonra boşaltılır; önceden kip kapanana kadar kalıyordu.
+- Pencereler: adı yazıya yanlış dökülen uygulama okunuşundan bulunur ("Cloud", "Laude" Claude'dur). "X'i öne getir" modele sorulmadan yapılır. "X'i öne getir" ya da "X'i 2. ekrana al" derken ad açık pencerelerin hiçbirine uymuyorsa başka pencereye dokunulmaz, söylenir; "X'i kapat" derken öndeki pencere X değilse kapatılmaz.
+- Bilgisayar kipi: iş sürerken söylediğin komutlar sıraya girer ve sırayla yapılır; süren işi yalnız "dur", "iptal" ya da kipi kapatmak keser. "f" tuşu tam ekran yapmazsa Artemis videoya çift tıklamayı dener; takılınca yardımcı modeli en çok 25 saniye bekler (55 saniyeye çıkabiliyordu). Sürükleme gibi yapamadığı işi yapmış gibi göstermez, söyler.
+- Ayarlar: "Kaydet" düğmesi kaydettikten sonra ekranda kalıyordu, düzeltildi. İç sekmeler, Projeler, Otomasyon ve Geçmiş gözden geçirildi: kapalı özelliklerin boş listeleri ve o an işe yaramayan düğmeler gizlenir, basılamayan kırmızı düğmeler soluk görünür, uzun açıklamalar "?" balonuna taşındı.
+- Yerel görsel model: `artemis-vlm-4b` (deneysel, ~3,3 GB) Ayarlar > Modeller > Model Ekle ve Bağlantılar sayfasından tek tıkla kurulur. Kendiliğinden role geçmez; listede seçip "Bilgisayar" düğmesine basın ve kaydedin. OpenAI uyumlu adresle eklenmişse de tıklama ölçeği artık doğru gider.
+- Geçmiş: saatler 3 saat geri (UTC) yazıyordu, artık yerel saatle "Bugün 00:40" gibi görünür. Hatırlatmalar sayfa açılınca kendiliğinden yüklenir. Projeler listesinde görevin adı da yazar.
+
 ## 0.2.20 (2026-12-24)
 
 - Ollama: açılışta yalnız beyin, zor işler, bilgisayar ya da yedek rolünde yerel bir model varsa başlar; listede duran ama rolü olmayan model artık Ollama'yı açtırmaz. Artemis'in başlattığı Ollama'nın açtırdığı cmd pencereleri giderildi.

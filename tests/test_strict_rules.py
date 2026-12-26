@@ -8,8 +8,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import pytest
+
 from artemis.brain.models import Completion, Message
-from artemis.brain.strict_rules import destructive_unrequested, strict_rules_on
+from artemis.brain.strict_rules import (
+    close_unrequested,
+    contact_unrequested,
+    destructive_unrequested,
+    is_close_name,
+    strict_rules_on,
+)
 from artemis.computer.session import ComputerSession, SessionResult
 from artemis.config.settings import ComputerUseConfig, ModelConfig
 
@@ -180,6 +188,104 @@ def test_destructive_unrequested_cases() -> None:
 
     upper_reason = destructive_unrequested("SİL", "duyuruyu oku")
     assert upper_reason is not None
+
+
+def test_closing_needs_the_user_to_ask_for_it() -> None:
+    for text in ("one piece sekmesini aç", "sekmeyi kapatma, sadece geç", "kapama"):
+        assert close_unrequested("sekmeyi kapat", text) is not None
+    for text in ("sekmeyi kapat", "şunu kapatır mısın", "kapa şunu", "close the tab"):
+        assert close_unrequested("x", text) is None
+
+
+def test_sending_and_calling_need_the_user_to_ask() -> None:
+    for text in ("memodolunay yazan sohbete gir whatsapp ta", "ayşe sohbetini aç"):
+        assert contact_unrequested("Gönder", text, text) is not None
+        assert contact_unrequested("Bir mesaj yazın", text, text) is not None
+        assert contact_unrequested("Görüntülü ara", text, text) is not None
+    for text in ("ayşe'ye naber yaz", "kaan'a geliyorum de", "ona mesaj at", "tell him hi"):
+        assert contact_unrequested("Gönder", text, text) is None
+    for text in ("memoyu görüntülü ara", "sesli arar mısın", "video call mom"):
+        assert contact_unrequested("Görüntülü ara", text, text) is None
+    assert contact_unrequested("Ara", "x", "youtube'da kedi bul") is None  # arama düğmesi
+    assert contact_unrequested("Gönder", "ayşe'ye naber yaz", "tamam tekrar dene") is None
+    assert contact_unrequested("Gönder", "memoya merhaba yaz", "memo sohbetine gir") is not None
+
+
+@pytest.mark.parametrize("text", [
+    "whatsapp'ta ayşe sohbetine gir ama mesaj gönderme", "ali sohbetine gir, sakın bir şey yazma",
+    "discord'de memodolunay sohbetine gir", "ayşenin son mesajını oku",
+    "alinin yazdığı sohbete gir", "ayşenin iletisini aç", "don't send anything, open ali",
+])
+def test_sending_is_not_permitted_by_lookalike_words(text: str) -> None:
+    for name in ("Gönder", "Message @ali", "#genel kanalına mesaj gönder", "Write a message..."):
+        assert contact_unrequested(name, text, text) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "whatsapptan ayşeye selam at", "ayşeye konum at", "ayşeye haber ver geç kalacağım",
+    "fotoğrafı ayşeyle paylaş", "ayşeye yaz geliyorum", "mesajı ilet", "bunu ona iletir misin",
+    "ali'ye yazmanı istiyorum", "ayşeye mesaj atar mısın", "kaan'a geliyorum de",
+])
+def test_ordinary_send_requests_pass(text: str) -> None:
+    assert contact_unrequested("Gönder", text, text) is None
+
+
+def test_call_permission_and_bare_replies() -> None:
+    for text in ("ayşe sohbetine gir, sakın arama", "sohbetler arasından ayşeyi aç",
+                 "arama çubuğuna tıkla"):
+        assert contact_unrequested("Sesli arama", text, text) is not None
+    for text in ("annemle görüntülü konuş", "anneme telefon et", "annemi ara", "arar mısın onu"):
+        assert contact_unrequested("Görüntülü ara", text, text) is None
+    earlier = "ayşeye mesaj yaz"
+    assert contact_unrequested("Gönder", "geliyorum yaz", "geliyorum", earlier) is None
+    assert contact_unrequested("Gönder", "x", "mehmet sohbetini aç", earlier) is not None
+
+
+def test_close_permission_needs_a_real_request() -> None:
+    for text in ("don't close the tab", "sekme kapatılmasın", "kapalı sekmeyi geri aç",
+                 "ikinci sekmeye geç"):
+        assert close_unrequested(text, text) is not None
+    for text in ("bu sekmeyi kapat", "sekmeyi kapatır mısın", "kapatmanı istiyorum", "close it"):
+        assert close_unrequested(text, text) is None
+    assert is_close_name("Sekmeyi kapat") and is_close_name("Close tab")
+    assert not is_close_name("Kapat ve kaydet")
+
+
+async def test_tab_close_button_is_blocked_but_popup_close_is_not() -> None:
+    from artemis.computer.actions import Action
+    from artemis.computer.session_guard import InputGuardMixin
+    from artemis.computer.windows import UiElement
+
+    class Guard(InputGuardMixin):
+        def __init__(self) -> None:
+            self._goal = self._user_text = "one piece sekmesini aç"
+            self._audit = type("A", (), {"emit": lambda *_a, **_k: None})()
+            self._backend = _UiaBackend([])
+            self._elements = {
+                1: UiElement(1, "TabItem", "One Piece", (8, 50, 100, 26), True, False),
+                2: UiElement(2, "Button", "Kapat", (110, 54, 13, 18), True, False),
+                3: UiElement(3, "Button", "Kapat", (600, 400, 80, 30), True, False),
+            }
+
+    guard = Guard()
+
+    async def reason(**fields: object) -> str | None:
+        action = Action.model_validate({"reason": "x", **fields})
+        return await guard._destructive_target(action, None, "t")
+
+    assert await reason(type="click_element", element=2) is not None
+    assert await reason(type="click_element", element=3) is None
+    assert await reason(type="key", keys="ctrl+w") is not None
+    guard._user_text = "one piece sekmesini kapat"
+    assert await reason(type="click_element", element=2) is None
+    assert await reason(type="key", keys="ctrl+w") is None
+
+
+def test_everyday_words_that_look_like_destructive_stems_are_clickable() -> None:
+    for name in ("Ödev taslağı - Belgeler", "Ödevler", "Silivri hava durumu", "Kaldırım taşı"):
+        assert destructive_unrequested(name, "3. sekmeyi aç") is None
+    for name in ("Öde", "Ödeme yap", "Ödevi sil", "Kaldır"):
+        assert destructive_unrequested(name, "3. sekmeyi aç") is not None
 
 
 def test_destructive_unrequested_family_permission_comes_from_user_text() -> None:

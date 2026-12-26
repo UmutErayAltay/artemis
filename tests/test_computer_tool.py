@@ -246,7 +246,8 @@ async def test_happy_path_is_verified_on_screen(tmp_path: Path) -> None:
     assert result.external is True and result.content_kind == "screen"
     assert result.data == {"reason": "done", "steps": 1, "verified": True}
     assert "Bitti." in result.message and "Ekranda doğrulandı" in result.message
-    assert backend.calls == [("click", 2, 1, "left", False)]
+    # Yerel model 0-1000 ölçeğinde nokta verir: (2, 1) küçük ekranda köşeye düşer.
+    assert backend.calls == [("click", 0, 0, "left", False)]
     assert host.sessions == 1 and host.steps == ["Adım 1: deneme"]
     assert state.tainted is True
 
@@ -728,7 +729,7 @@ async def test_context_user_text_reaches_the_session(
     tool = gate.registry.get("computer_use")
     assert tool is not None
     await tool.execute(tool.args_model(goal="dosyayı sil"), context)
-    assert recorded == {"user_text": context.user_text}
+    assert recorded == {"user_text": context.user_text, "earlier_text": ""}
     assert recorded["user_text"] == "dosyayı sil"
 
 
@@ -909,3 +910,89 @@ def test_build_chain_wires_allow_image_fallback_false(tmp_path: Path) -> None:
     routers = chain._providers
     assert len(routers) == 1
     assert routers[0]._allow_image_fallback is False
+
+
+def test_named_window_is_picked_only_when_unambiguous() -> None:
+    from artemis.computer.work_window import pick_window
+    from artemis.tools.system_control import WindowInfo
+
+    def win(number: int, title: str, process: str, active: bool = False) -> WindowInfo:
+        return WindowInfo(id=number, title=title, process=process, active=active)
+
+    own = win(1, "Artemis", "Artemis", True)
+    brave = win(2, "One Piece 1123 - Brave", "brave")
+    mail = win(3, "Gelen Kutusu - Brave", "brave")
+    chat = win(4, "WhatsApp", "ApplicationFrameHost")
+    windows = [own, mail, brave, chat]
+
+    def picked(goal: str) -> int | None:
+        found = pick_window(goal, windows)
+        return found.id if found else None
+
+    assert picked("whatsapp ta ayşe sohbetine gir") == 4
+    assert picked("tarayıcıda one piece sekmesini aç") == 2
+    assert picked("şunu kapat") is None
+    assert pick_window("brave de sekmeyi aç", [win(2, "x - Brave", "brave", True), mail]) is None
+    paint = win(5, "Adsız - Paint", "mspaint")
+    assert pick_window("bi painti öne al", [*windows, paint]) == paint
+    # Öndeki uygulama başkaysa ya da adı geçiyorsa "sekme" tarayıcı sanılmaz.
+    code = win(6, "main.py - Visual Studio Code", "Code", True)
+    assert pick_window("bu sekmeyi kapat", [code, mail]) is None
+    assert picked("not defterinde ikinci sekmeye geç") is None
+    assert picked("ikinci sekmeye geç") in (2, 3)
+    settings = win(7, "Ayarlar", "ApplicationFrameHost")
+    assert pick_window("whatsappta ayşe sohbetini aç", [own, settings, chat]) == chat
+
+
+async def test_wrong_window_id_falls_back_to_the_window_the_user_named(tmp_path: Path) -> None:
+    from artemis.tools.system_control import SystemOutcome, WindowInfo
+
+    class Fake:
+        calls: list[tuple[int, str]] = []
+
+        def list_windows(self) -> SystemOutcome:
+            paint = WindowInfo(id=13, title="Adsız - Paint", process="mspaint", active=False)
+            return SystemOutcome("ok", "1 pencere", windows=(paint,))
+
+        def control_window(self, window_id: int, action: str, *, screen: int | None = None):  # type: ignore[no-untyped-def]
+            self.calls.append((window_id, action))
+            if window_id != 13:
+                return SystemOutcome("error", "Pencere bulunamadı.")
+            return SystemOutcome("ok", "Tamam.")
+
+    gate, context, *_ = env(tmp_path, mode="auto")
+    context.services["system_control"] = fake = Fake()
+    call = ToolCall(id="w", name="window_control", arguments={"window_id": 1, "action": "focus"})
+    context.user_text = "şu pencereyi öne al"
+    assert not (await gate.dispatch(call, context, TurnState(), lambda *_: True)).success
+    context.user_text = "bi painti öne al"
+    assert (await gate.dispatch(call, context, TurnState(), lambda *_: True)).success
+    assert fake.calls == [(1, "focus"), (1, "focus"), (13, "focus")]
+
+
+@pytest.mark.parametrize(("works", "sessions"), [(True, 0), (False, 1)])
+async def test_pausing_the_video_goes_to_the_player_first(
+    tmp_path: Path, works: bool, sessions: int
+) -> None:
+    """"Videoyu durdur" ekrana bakmadan yapılır; oynatıcı yanıt vermezse ekranda denenir."""
+    from artemis.tools.system_control import SystemOutcome
+
+    gate, context, host, *_ = env(tmp_path, mode="auto", replies=(DONE, YES))
+    asked: list[tuple[str, str]] = []
+
+    class Player:
+        def media_session(self, action: str, target: str) -> SystemOutcome:
+            asked.append((action, target))
+            return SystemOutcome("ok" if works else "error", "Duraklatıldı.")
+
+        def list_windows(self) -> SystemOutcome:
+            return SystemOutcome("ok", "", windows=())
+
+    context.services["system_control"] = Player()
+    context.user_text = "Animeyi durdur"
+    call = ToolCall(id="m", name="computer_use", arguments={"goal": "Animeyi durdur"})
+    # Önceki ekran işi geçmişi lekeler; otomatik kipte yine de onay sorulmaz.
+    state = TurnState(history_external=True)
+    result = await gate.dispatch(call, context, state, lambda *_: False)
+    assert result.success is True
+    assert asked == [("pause", "video")] and host.sessions == sessions

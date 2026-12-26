@@ -59,7 +59,8 @@ def test_deleting_calendar_section_with_running_check_does_not_abort(tmp_path: P
         return None
 
     section = CalendarMailSection(
-        tmp_path / "config.yaml", calendar=QVBoxLayout(), mail=QVBoxLayout()
+        tmp_path / "config.yaml", calendar=QVBoxLayout(), caldav=QVBoxLayout(),
+        mail=QVBoxLayout(), smtp=QVBoxLayout(),
     )
     thread = None
     try:

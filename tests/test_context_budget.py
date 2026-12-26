@@ -8,11 +8,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from pydantic import BaseModel, ConfigDict
 
 from artemis.brain.agent_loop import AgentLoop
 from artemis.brain.context_budget import (
+    DROPPED_TOOL_OUTPUT,
     GROUP_PRIORITY,
+    drop_old_tool_outputs,
     estimate_messages_tokens,
     estimate_request_tokens,
     estimate_tool_tokens,
@@ -401,3 +404,49 @@ async def test_big_history_read_file_keeps_routed_tools_across_agent_loop_steps(
         estimate_request_tokens(second_messages, second_tools) + output_reserve(6144, 1024)
         <= 6144
     )
+
+
+def test_old_tool_outputs_are_dropped_whole_until_the_request_fits() -> None:
+    # 2026-12-21 gerçek turu: araç çıktıları birikince tur 6185 > 6144 ile bitmişti.
+    model = ModelConfig(
+        provider="ollama", model="fixture", input_per_million=Decimal(0),
+        output_per_million=Decimal(0), context_window=6144,
+    )
+    big = "x" * int(4000 * CHARS_PER_TOKEN / 2)
+    messages = [Message(role="user", content="sekmeyi aç")]
+    for number in range(4):
+        messages.append(Message(
+            role="assistant", content="",
+            tool_calls=[ToolCall(id=str(number), name="window_list", arguments={})],
+        ))
+        messages.append(Message(role="tool", content=big, tool_call_id=str(number)))
+    assert drop_old_tool_outputs(messages, [], model, max_output_tokens=1024) >= 1
+    outputs = [m.content for m in messages if m.role == "tool"]
+    assert outputs[0] == DROPPED_TOOL_OUTPUT and outputs[-1] == big
+    assert estimate_request_tokens(messages, []) <= 6144 - output_reserve(6144, 1024)
+    before = [m.content for m in messages]
+    assert drop_old_tool_outputs(messages, [], model, max_output_tokens=1024) == 0
+    assert [m.content for m in messages] == before
+
+
+@pytest.mark.parametrize("history", [2100, 2400])
+def test_screen_request_keeps_computer_use_when_tools_are_trimmed(history: int) -> None:
+    # 2026-12-24: `screen_computer` öncelikte sonda olduğu için ilk giden `computer_use` oluyordu.
+    from artemis.brain.light_mode import LightState, names_for_groups, route_groups
+
+    def kept(text: str) -> set[str]:
+        groups = route_groups(text)
+        names = names_for_groups(groups, text)
+        light = LightState(groups=groups, names=names)
+        definitions = [d for d in discover_tools().definitions() if names and d.name in names]
+        messages = [Message(role="system", content="x" * 3600),
+                    Message(role="user", content="y" * 4 * history)]
+        fit = fit_tools_to_context(
+            messages, definitions, _local_6k(), max_output_tokens=1024, user_text=text,
+            history_texts=[], light=light,
+        )
+        assert fit.trimmed
+        return {tool.name for tool in fit.tools}
+
+    assert "computer_use" in kept("brave de açık olan en sağdan 4. sekmeyi aç")
+    assert "computer_use" not in kept("ekranda ne yazıyor, uygulamaları listele, brave aç")

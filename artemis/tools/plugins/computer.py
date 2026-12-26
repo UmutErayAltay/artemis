@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import threading
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -26,17 +27,21 @@ from artemis.brain.models import Completion, Message
 from artemis.brain.providers import Provider
 from artemis.brain.router import ProviderRouter
 from artemis.brain.strict_rules import strict_rules_on
+from artemis.computer.drawing import draw_in_paint, wanted_drawing
+from artemis.computer.quick import media_request
 from artemis.computer.session import (
     ComputerSession,
     ScreenBusyError,
     SessionMemory,
     SessionResult,
 )
+from artemis.computer.work_window import NoWindow, Target, bring, choose_target, screen_keeper
 from artemis.config.settings import Settings
 from artemis.config.work_profile import is_local_only_profile
 from artemis.i18n import t
-from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult
+from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult, run_blocking
 from artemis.tools.registry import register_tool
+from artemis.tools.system_control import SystemControl
 
 _REASON_TEXT = {
     "done": "Model işi bitirdiğini bildirdi",
@@ -69,6 +74,7 @@ class ComputerUse(BaseTool):
         "Ekranı görüp fareyle ve klavyeyle verilen hedefi yapar (yalnız masaüstü uygulaması). "
         "Ön planda Artemis varken başka bir uygulamayla (ör. tarayıcı, oynatıcı) etkileşecekse "
         "önce window_list ve window_control ile hedef pencereyi öne getir. "
+        "Paint'te çizim de yapar; o zaman hedef yalnız konuyu söyler: \"Paint'te kedi çiz\". "
         "Hassas adımlar ayrıca sorulur, Esc'e iki kez basmak durdurur."
     )
     args_model = ComputerUseArguments
@@ -96,7 +102,10 @@ class ComputerUse(BaseTool):
         config = settings.computer_use
         if not config.enabled:
             return ToolResult(
-                message=t("Bilgisayar kullanımı kapalı: computer_use.enabled: true gerekir.")
+                message=t(
+                    "Bilgisayar kullanımı kapalı. Ayarlar'da Bilgisayar Kullanımı bölümünden "
+                    "açılır."
+                )
             )
         host = context.services.get("computer_host")
         if host is None:
@@ -106,6 +115,24 @@ class ComputerUse(BaseTool):
                     "Telegram kanalında) çalışır; durdurma ve adım onayı burada yok."
                 )
             )
+        backend = context.services.get("computer_backend")
+        if backend is None:
+            from artemis.computer import windows  # yalnız Windows'ta işe yarar; geç yüklenir
+
+            backend = windows
+        control = _window_control(context)
+        if (media := media_request(args.goal)) is not None and control is not None:
+            # Doğrudan oynatıcıya gider; oynatıcı yanıt vermezse ekranda denenir.
+            outcome = await run_blocking(control.media_session, *media)
+            if outcome.status == "ok":
+                return ToolResult(success=True, status="ok", message=outcome.message)
+        drawing = wanted_drawing(args.goal, context)
+        if drawing is not None:  # ekran görüntüsü modele gitmez, görsel model gerekmez
+            try:
+                with host.session() as (stop, on_step, _):
+                    return await draw_in_paint(drawing, context, backend, stop, on_step)
+            except ScreenBusyError:
+                return _screen_busy()
         names = vision_models(settings)
         # Görüntüyü yakalamadan ÖNCE reddedilir: gizli profilde ve izinsiz bulut kullanımında
         # yalnız yerel (ollama) model kalır.
@@ -136,11 +163,6 @@ class ComputerUse(BaseTool):
                 planner = provider
             elif p_names:
                 planner = _build_chain(p_names, settings, context.audit)
-        backend = context.services.get("computer_backend")
-        if backend is None:
-            from artemis.computer import windows  # yalnız Windows'ta işe yarar; geç yüklenir
-
-            backend = windows
 
         # Eylem belleği yalnız AYNI kullanıcı mesajı (turn_id) içinde çağrılar arasında taşınır;
         # yeni mesajda taze başlar (kullanıcı kararı). Yalnız RAM'de, services dict'inde durur.
@@ -153,17 +175,39 @@ class ComputerUse(BaseTool):
 
         sink = context.services.get("computer_frame_sink")
         frame_sink = cast(Callable[[tuple[bytes, ...]], None] | None, sink)
+        try:
+            # Kipte "Brave'i 2. ekrana al" dendiyse sonraki iş onu geri çekmesin.
+            box = context.services.get("computer_screen")
+            screen = cast(int, box[0]) if box else config.screen
+            target = await choose_target(args.goal, screen, backend, control)
+        except NoWindow as missing:  # öndeki pencerede sürdürmek yanlış yerde tıklamak olurdu
+            return ToolResult(message=str(missing))
+        if target.pet:
+            notify = context.services.get("desktop_state")
+            if notify is None:
+                return ToolResult(message=t("Pet yalnız masaüstü uygulamasında taşınır."))
+            cast(Callable[[str, str], object], notify)("pet_screen", str(target.pet))
+        elif _DRAG.search(target.goal) and not _SLIDER.search(target.goal):
+            # Sürükleme eylemi yok; model başka yere tıklayıp "bitti" diyordu (2026-12-25).
+            return ToolResult(message=t("Ekranda bir şeyi sürükleyemiyorum."))
+        if not target.goal:  # "Brave'i öne getir": oturum açılırsa sonunda Artemis öne gelirdi
+            if problem := await _bring(target, control, context):
+                return ToolResult(message=problem)
+            index = target.pet or target.screen
+            where = t("{n}. ekranda.").format(n=index) if index else t("Öne getirdim.")
+            return ToolResult(success=True, status="ok", message=where)
         stack = ExitStack()
         try:
             stop, on_step, approve = stack.enter_context(host.session())
         except ScreenBusyError:
-            return ToolResult(
-                message=t(
-                    "Başka bir bilgisayar kullanımı oturumu (masaüstü ya da Telegram) "
-                    "ekranı kullanıyor; o bitince yeniden deneyin."
-                )
-            )
+            return _screen_busy()
         with stack:
+            if problem := await _bring(target, control, context):
+                return ToolResult(message=problem)
+            if target.screen:
+                config = config.model_copy(
+                    update={"screen": target.screen, "active_monitor_only": True}
+                )
             session = ComputerSession(
                 provider=cast(Provider, provider),
                 backend=backend,
@@ -181,17 +225,61 @@ class ComputerUse(BaseTool):
                 on_frame=frame_sink,
                 strict=any(strict_rules_on(settings.models.get(name)) for name in names),
                 planner=cast(Provider | None, planner),
+                keep_front=screen_keeper(target, backend, control) if control else None,
+                context_window=min(settings.models[name].context_window for name in names),
+                relative_coords=all(settings.models[n].relative_coords for n in names),
             )
             # İptal asyncio.Event'tir, durdurma threading.Event: küçük bir görev köprüler.
             watcher = asyncio.create_task(_relay_cancel(context.cancelled, stop))
             try:
                 result = await session.run(
-                    args.goal, context.turn_id, context.deadline, user_text=context.user_text
+                    target.goal,
+                    context.turn_id,
+                    context.deadline,
+                    user_text=context.user_text,
+                    earlier_text=context.earlier_text,
                 )
             finally:
                 watcher.cancel()
         return _to_tool_result(result)
 
+
+async def _bring(
+    target: Target, control: SystemControl | None, context: ToolContext
+) -> str | None:
+    if control is None or target.window is None:
+        return None
+    problem = await bring(target, control)
+    box = context.services.get("computer_screen")
+    chosen = box or context.settings.computer_use.screen  # seçim yoksa öndeki pencere izlenir
+    if problem is None and target.asked and isinstance(box, list) and chosen:
+        box[:] = [target.screen]
+    context.audit.emit(
+        "computer_window_focus", turn_id=context.turn_id, screen=target.screen,
+        moved=target.move, status="error" if problem else "ok",
+        **({"reason": target.problem or problem} if problem else {}),
+    )
+    return problem
+
+
+def _screen_busy() -> ToolResult:
+    return ToolResult(
+        message=t(
+            "Başka bir bilgisayar kullanımı oturumu (masaüstü ya da Telegram) "
+            "ekranı kullanıyor; o bitince yeniden deneyin."
+        )
+    )
+
+
+def _window_control(context: ToolContext) -> SystemControl | None:
+    service = context.services.get("system_control")
+    if service is None and "computer_backend" not in context.services:
+        service = SystemControl(timeout=context.settings.system_control.timeout_seconds)
+    return cast(SystemControl | None, service)  # None: sahte ekranlı ölçüm gerçek pencere görmez
+
+
+_DRAG = re.compile(r"(?<!\w)sürükle(?!me|yici)", re.IGNORECASE)
+_SLIDER = re.compile(r"(?<!\w)(?:çubu|kaydırıcı|slider|ses(?!s))", re.IGNORECASE)  # tıkla da olur
 
 # 429 sonrası model bu süre boyunca atlanır; oturum genelde bundan kısa sürer.
 _COOLDOWN_SECONDS = 120.0
@@ -316,7 +404,10 @@ def _to_tool_result(result: SessionResult) -> ToolResult:
         message=t("{text} ({steps} adım).{detail}").format(
             text=t(_REASON_TEXT[result.reason]), steps=result.steps, detail=detail
         ),
-        data={"reason": result.reason, "steps": result.steps},
+        data={
+            "reason": result.reason, "steps": result.steps,
+            **({"question": result.summary} if result.reason == "ask_user" else {}),
+        },
         external=True,
         content_kind="screen",
     )

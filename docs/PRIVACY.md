@@ -40,7 +40,7 @@ Out of the box, optional cloud and external integrations are **disabled**:
 
 ### 4. Screen, Clipboard, Files, and Local Storage
 
-- `allow_cloud_file_content` (`false`), `allow_cloud_clipboard` (`false`), `perception.screen_enabled` (`false`), `perception.allow_cloud_screen` (`false`), `computer_use.enabled` (`false`), `selection_actions.enabled` (`false`), and `dictation.enabled` (`false`) are all disabled by default.
+- `allow_cloud_file_content` (`false`), `allow_cloud_clipboard` (`false`), `perception.screen_enabled` (`false`), `perception.allow_cloud_screen` (`false`), `computer_use.enabled` (`false`), `computer_use.draw_web_images` (`false`; when on, the name of the thing to draw, plus this project's GitHub address as the client identity, is sent to Wikipedia and Wikimedia Commons), `selection_actions.enabled` (`false`), and `dictation.enabled` (`false`) are all disabled by default.
 - Raw microphone audio and screenshots are kept in memory only and are not persisted to disk.
 - Local state (`state_dir`, `audit.jsonl`, `memory.sqlite3`) is stored on your device. On Windows, optional SQLite conversation memory encryption at rest is available via Windows DPAPI (`memory.encrypt_at_rest`: the code default is `false`; `config/config.example.yaml` and the packaged install set it to `true`). Setting `persist_memory: false` disables writing conversation memory to disk.
 

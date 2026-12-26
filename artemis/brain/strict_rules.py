@@ -67,6 +67,8 @@ _FAMILIES: dict[str, str] = {
     **dict.fromkeys(("kaydetme", "dontsave", "discard"), "kaydetme"),
 }
 _WORD = re.compile(r"\w+", re.UNICODE)
+# Köke benzeyen ama ilgisiz günlük sözcükler: "Ödev taslağı" sekmesi ödeme sanılıp engelleniyordu.
+_INNOCENT = re.compile(r"ödev|silgi|silivri|silindir|silah|kaldırım|kaldıraç")
 # Hedef tarafında kapıyı açamayan zayıf kökler: "oturum", "çöp", "format" günlük işte de geçer.
 _WEAK_STEMS = frozenset({"oturumu", "çöp", "trash", "fabrika", "format"})
 
@@ -103,6 +105,8 @@ _NEGATORS = frozenset({"not", "no", "never", "without", "dont", "doesnt", "didnt
 def _families_from_words(words: list[str], *, strong_only: bool) -> set[str]:
     found = set()
     for i, word in enumerate(words):
+        if _INNOCENT.match(word):
+            continue
         negated = strong_only and not _NEGATORS.isdisjoint(words[max(0, i - 2):i])
         for stem, family in _FAMILIES.items():
             if not word.startswith(stem) or (strong_only and stem in _WEAK_STEMS):
@@ -121,7 +125,7 @@ def _families(text: str, *, strong_only: bool = False) -> set[str]:
 
 
 def _is_destructive_word(word: str) -> bool:
-    return any(word.startswith(stem) for stem in _FAMILIES)
+    return not _INNOCENT.match(word) and any(word.startswith(stem) for stem in _FAMILIES)
 
 
 def _target_matches(element_name: str, goal: str) -> bool:
@@ -151,6 +155,156 @@ def _target_matches(element_name: str, goal: str) -> bool:
         if not content or all(w[:4] in goal_roots for w in content):
             return True
     return False
+
+
+# "yazma", "aranmasın" izin değildir; "yazmanı istiyorum" ve "yazmayı dene" izindir.
+_NOT = r"(?!(?:[ıiuü]?[ln])?m[ae](?!k|n[ıi]|y[ıi](?!\w)))"
+_CASE_SUFFIX = re.compile(r"(?<=\w)['’](?:[dt][ae]n?|[yn]?[ae]|[yn]?[ıiuü]n?)(?!\w)")
+
+
+def _asks(text: str, wish: re.Pattern[str]) -> bool:
+    """Metin bu işi istiyor mu; "sakın yazma", "don't close" istemez, "discord'de" ek sayılır."""
+    for clause in re.split(r"[,.;:!?\n]", _CASE_SUFFIX.sub("", text)):
+        line = " ".join(_words(clause))
+        for found in wish.finditer(line):
+            if _NEGATORS.isdisjoint(line[: found.start()].split()[-2:]):
+                return True
+    return False
+
+
+_CLOSE_REQUEST = re.compile(rf"(?<!\w)(?:kapat{_NOT}|kapa(?!\w)|close(?!d))")
+_CLOSE_NAME = re.compile(
+    r"^(?:(?:bu )?(?:sekmeyi|pencereyi) )?kapat$|^close(?: (?:this )?(?:tab|window))?$",
+    re.IGNORECASE,
+)
+
+
+def is_close_name(name: str) -> bool:
+    return _CLOSE_NAME.search(name.strip()) is not None
+
+
+def close_unrequested(goal: str, user_text: str | None = None) -> str | None:
+    """Sekme/pencere kapatma istenmediyse engel nedeni (izin `destructive_unrequested` gibi)."""
+    if _asks(goal if user_text is None else user_text, _CLOSE_REQUEST):
+        return None
+    return (
+        "Bu, sekmeyi ya da pencereyi kapatır ve kullanıcı kapatmanı istemedi; yapılmadı. "
+        "Hedefin adını taşıyan öğeye tıkla."
+    )
+
+
+# "Tam ekrana al" isteğinde görsel model pencereyi simge durumuna küçülttü (2026-12-24).
+_FULLSCREEN_REQUEST = re.compile(
+    r"(?<!\w)tam ekran(?:[ıi]|a|da)?(?: (?:moduna|modunda|olarak))?"
+    rf"(?: (?:al(?!t)|yap|ge[çc]|getir|a[çc]|izle|"
+    rf"oyna(?!y)|[çc]evir|b[üu]y[üu]t|ba[şs]lat|ols){_NOT}|"
+    r" ve |$)|"
+    r"(?<!exit )(?<!leave )(?<!close )full ?screen"
+)
+_MINIMIZE_REQUEST = re.compile(
+    rf"(?<!\w)(?:k[üu][çc][üu]lt{_NOT}|simge|minimi[sz]e|gizle{_NOT}|masa ?[üu]st|"
+    rf"(?:a[şs]a[ğg][ıi]|alta) (?:al|indir|at){_NOT})"
+)
+_MINIMIZE_NAME = re.compile(r"^(?:simge durumuna )?küçült$|^minimi[sz]e$", re.IGNORECASE)
+
+
+def wants_fullscreen(goal: str) -> bool:
+    return _asks(goal, _FULLSCREEN_REQUEST)
+
+
+_PLAYBACK_REQUEST = re.compile(
+    r"\A(?=.*(?<!\w)(?:anime|dizi|film|video|b[öo]l[üu]m|fragman|klip|movie|episode))"
+    r"(?!.*(?<!\w)(?:durdur|duraklat|b[ıi]rak|kapat|dondur|pause|stop|close|google play))"
+    r".*(?<!\w)(?:(?:ba[şs]lat|oynat|izlet)(?!m[ae]|[ıi]l|[ıi]c[ıi])|play(?!\w| store))",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def wants_playback(goal: str) -> bool:
+    """Hedef bir videoyu/animeyi başlatmak mı ("animeyi başlat", "bölümü oynat")."""
+    return _asks(goal, _PLAYBACK_REQUEST)
+
+
+def is_minimize_name(name: str) -> bool:
+    return _MINIMIZE_NAME.search(name.strip()) is not None
+
+
+def minimize_unrequested(goal: str, user_text: str | None = None) -> str | None:
+    """Pencereyi simge durumuna küçültme istenmediyse atlama nedeni."""
+    if _asks(goal if user_text is None else user_text, _MINIMIZE_REQUEST):
+        return None
+    hint = ' Tam ekran için "key" eylemiyle "f" gönder.' if wants_fullscreen(goal) else ""
+    return "Bu düğme pencereyi simge durumuna küçültür ve kullanıcı bunu istemedi." + hint
+
+
+# Öğe adı -> kullanıcının mesajında aranan izin. "memodolunay yazan sohbete gir" isteğinde model
+# kendiliğinden "merhaba" gönderdi (2026-12-23): "yazan/yazılı" yazma isteği değildir.
+_CONTACT_RULES = (
+    (
+        re.compile(
+            r"^(?:mesajı? )?(?:gönder|yanıtla)$|^send(?: message)?$|^message(?!\w)|"
+            r"mesaj (?:yaz|gönder)|(?:ileti|yanıt) yaz|(?:type|write|send) a message",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            rf"(?<!\w)(?:gönder{_NOT}|yolla{_NOT}|ilet(?!i(?:\W|$|[yls])){_NOT}|yanıtla{_NOT}|"
+            rf"cevap(?:la{_NOT}| ver{_NOT})|söyle{_NOT}|sor(?!u(?!p)){_NOT}|de$|"
+            rf"yaz(?!an|d|ıl|ı(?!p|n|ver)){_NOT}|"
+            rf"(?:at|çek|bırak)(?:sana|ar m[ıi]s\w*|[ıi]ver)?(?!\w)|"
+            rf"haber (?:ver|et|uçur){_NOT}|paylaş{_NOT}|bildir(?!im){_NOT}|"
+            r"send|write|reply|tell|text|message(?!s)|share)"
+        ),
+        "mesaj gönderir",
+    ),
+    (
+        re.compile(r"(?:sesli|görüntülü) (?:ara|görüş)|(?:voice|video) call", re.IGNORECASE),
+        re.compile(
+            r"(?<!\w)(?:ara(?!\w)|ara(?:sana|sene|r m[ıi]s|rm[ıi]s|y[ıi]|yabil|yarak|yal[ıi]m|"
+            r"man[ıi]|mak|mam)|arama (?:yap|başlat|aç)(?!ma)|görüş(?:elim|mek|me (?:yap|başlat|aç)"
+            rf"(?!ma))|konuş(?!m){_NOT}|telefon (?:et|aç){_NOT}|call(?!s)|"
+            # "Halam ile görüntülü bağlan"; "sesli mesaj gönder" arama değildir.
+            r"(?:görüntülü|sesli)(?! (?:mesaj|not))(?!.*(?:yap|başlat|aç)ma(?!\w)))"
+        ),
+        "arama başlatır",
+    ),
+)
+_FOLLOW_UP = re.compile(
+    r"(?<!\w)(?:tekrar|yeniden|devam|evet|tamam|again|retry|yes)", re.IGNORECASE
+)
+_OWN_REQUEST = re.compile(
+    r"(?<!\w)(?:aç|gir|geç|git|getir|göster|tıkla|kapat|oku|bak|bul|open|go|show|read|click|find)"
+)
+
+
+def contact_unrequested(
+    element_name: str, goal: str, user_text: str | None = None, earlier: str = ""
+) -> str | None:
+    """Başkasına ulaşan düğme (gönder, ara) istenmediyse engel nedeni.
+
+    İzin kullanıcının mesajından gelir; "tekrar dene" gibi takip mesajında hedef de sayılır.
+    Kendi fiili olmayan kısa yanıt ("geliyorum") bir önceki mesajın (`earlier`) iznini taşır."""
+    asked = [goal if user_text is None else user_text]
+    if user_text and _FOLLOW_UP.search(user_text):
+        asked.append(goal)
+    if user_text and not _OWN_REQUEST.search(" ".join(_words(user_text))):
+        asked.append(earlier)
+    for name, permission, what in _CONTACT_RULES:
+        if name.search(element_name.strip()) and not any(_asks(t, permission) for t in asked):
+            return (
+                f'"{element_name[:60]}" {what} ve kullanıcı bunu istemedi; yapılmadı. '
+                "İstenen iş bittiyse done döndür."
+            )
+    return None
+
+
+def grants_destructive(text: str) -> bool:
+    """Bu söz yıkıcı bir öğeye (sil, kaldır…) izin sayılır mı."""
+    return bool(_families(text))
+
+
+def grants_contact(text: str) -> bool:
+    """Bu söz başkasına ulaşan düğmeye (gönder, ara) izin sayılır mı."""
+    return any(_asks(text, asked) for _, asked, _ in _CONTACT_RULES)
 
 
 def destructive_unrequested(

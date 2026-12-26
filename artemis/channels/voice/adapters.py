@@ -1058,7 +1058,8 @@ class FallbackSynthesizer:
             # Yedeğe geçerken birincil kaynaklar (ffmpeg süreci vb.) hemen bırakılır; yalnız
             # close()'a bırakmak yedek konuşurken süreci açık tutardı. close() tekrar güvenlidir.
             try:
-                await self.primary.close()
+                release = getattr(self.primary, "release", self.primary.close)
+                await release()
             except (OSError, RuntimeError) as close_error:
                 logger.warning("Birincil TTS kapatılamadı (%s).", type(close_error).__name__)
             local_text = strip_emotion_tags(text, self.strip_tags)

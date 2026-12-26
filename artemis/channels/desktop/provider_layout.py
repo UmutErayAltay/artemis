@@ -24,6 +24,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from artemis.brain.local_model_installer import (
+    ARTEMIS_VLM_4B_MODEL_NAME,
+    install_artemis_vlm_4b,
+)
 from artemis.channels.desktop.form_kit import (
     _HeightForWidthBox,
     button_row,
@@ -33,7 +37,7 @@ from artemis.channels.desktop.form_kit import (
     meta_label,
 )
 from artemis.channels.desktop.local_model_box import LocalModelBox
-from artemis.channels.desktop.page_kit import SettingsTabWidget
+from artemis.channels.desktop.page_kit import AutoHideLabel, SettingsTabWidget
 from artemis.channels.desktop.retranslate import set_i18n_context
 from artemis.channels.desktop.widgets import with_help
 from artemis.i18n import t
@@ -57,7 +61,7 @@ PRESETS: tuple[tuple[str, str, str, bool], ...] = (
     ("Ollama", "ollama", "http://127.0.0.1:11434/v1", False),
 )
 
-FORM_MAX_WIDTH = 640  # Model ekle / Bağlantılar formu
+FORM_MAX_WIDTH = 720  # Model ekle / Bağlantılar formu; öteki ayar sayfalarıyla aynı
 PARALLEL_TEST = 4
 PARALLEL_CHOICES: tuple[int, ...] = (2, 3, 4, 6, 8)
 
@@ -113,13 +117,24 @@ def build_provider_tabs(section: ProviderSection, layout: QVBoxLayout) -> None:
     section.local_model_box = LocalModelBox(demo=section._demo)
     section.local_model_box.setMaximumWidth(FORM_MAX_WIDTH)
     manage_layout.addWidget(section.local_model_box)
+    section.screen_model_box = LocalModelBox(
+        demo=section._demo,
+        installer=install_artemis_vlm_4b,
+        model=ARTEMIS_VLM_4B_MODEL_NAME,
+        info=t(
+            "Qwen3-VL-4B (LoRA, Apache-2.0, ~3.3 GB) — ekranı görüp tıklayan deneysel model. "
+            "Ollama ile yerel ve ücretsiz çalışır, sohbet modelinin yerini almaz."
+        ),
+    )
+    section.screen_model_box.setMaximumWidth(FORM_MAX_WIDTH)
+    manage_layout.addWidget(section.screen_model_box)
     build_add_box(section, manage_layout)
     build_connections_box(section, manage_layout)
     manage_layout.addStretch(1)
     section.tabs.addTab(manage_tab, t("Model Ekle ve Bağlantılar"))
 
-    section.status = QLabel()
-    section.status.setWordWrap(True)
+    section.status = AutoHideLabel()
+    section.status.setObjectName("providerStatus")
     # Uzun yol/adres tek "sözcük" sayılıp sütunu genişletmesin (yatay kaydırma çıkmasın).
     section.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     layout.addWidget(section.status)
@@ -141,7 +156,7 @@ def _build_light_row(section: ProviderSection, chat_layout: QVBoxLayout) -> None
 
 def build_models_box(section: ProviderSection, layout: QVBoxLayout) -> None:
     model_box, models = group(
-        t("Modeller"),
+        t("Eklenen modeller"),
         t("Eklediğin modeller. Beyin olan model sohbetlere cevap verir."),
         divided=False,
     )
@@ -431,7 +446,9 @@ def build_connections_box(section: ProviderSection, layout: QVBoxLayout) -> None
     section.connection_toggle = QPushButton(t("Bağlantı ekle veya düzenle"))
     section.connection_toggle.setObjectName("ghost")
     section.connection_toggle.setCheckable(True)
-    layout.addWidget(divider())
+    line = divider()
+    line.setMaximumWidth(FORM_MAX_WIDTH)
+    layout.addWidget(line)
     layout.addWidget(section.connection_toggle, 0, Qt.AlignmentFlag.AlignLeft)
     section.connection_box, conn = group(
         t("Bağlantılar"),
@@ -471,10 +488,10 @@ def build_connections_box(section: ProviderSection, layout: QVBoxLayout) -> None
     ))
     section.test_button = QPushButton(t("Bağlantıyı test et"))
     section.test_button.clicked.connect(section._test_connection)
-    section.save_button = QPushButton(t("Kaydet"))
+    section.save_button = QPushButton(t("Bağlantıyı kaydet"))
     section.save_button.setObjectName("primary")
     section.save_button.clicked.connect(section._save)
-    section.delete_button = QPushButton(t("Sil"))
+    section.delete_button = QPushButton(t("Bağlantıyı sil"))
     section.delete_button.setObjectName("danger")
     section.delete_button.clicked.connect(section._delete)
     conn.addLayout(button_row(

@@ -127,3 +127,11 @@ def test_light_prompts_say_sent_is_not_failure() -> None:
 
     assert "status=sent başarısızlık değildir" in LIGHT_SYSTEM_PROMPT
     assert "status=sent is not a failure" in prompts_en.LIGHT_SYSTEM_PROMPT
+
+
+def test_small_window_keeps_light_mode_when_it_is_switched_off() -> None:
+    # 6144'te tam istem sığmaz; kapalı kip her komutu "bağlam aşıldı" hatasına çeviriyordu.
+    model = ModelConfig(provider="ollama", model="artemis-4b", input_per_million=0,
+                        output_per_million=0, light_mode=False, context_window=6144)
+    assert light_mode_on(model, ENDPOINTS) is True
+    assert light_mode_on(model.model_copy(update={"context_window": 8192}), ENDPOINTS) is False

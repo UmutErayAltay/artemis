@@ -68,6 +68,10 @@ class SkillsSection(QWidget):
         valid.addWidget(self.valid_area)
         invalid_box, invalid = group(t("Geçersiz dosyalar"))
         layout.addWidget(invalid_box)
+        folder_box, folder = group(t("Beceri klasörü"))
+        layout.addWidget(folder_box)
+        self._valid_box = valid_box
+        self._invalid_box, self._folder_box = invalid_box, folder_box
         self.invalid_list = QListWidget()
         self.invalid_list.setAccessibleName(t("Geçersiz beceri dosyaları"))
         self.invalid_area = ListWithEmpty(
@@ -97,14 +101,14 @@ class SkillsSection(QWidget):
         self.open_button = QPushButton(t("Klasörü göster"))
         self.choose_button = QPushButton(t("Klasör seç…"))
         self.refresh_button = QPushButton(t("Yenile"))
-        invalid.addWidget(meta_label(t("Beceri dosyalarını bu klasöre .md olarak koy:")))
+        folder.addWidget(meta_label(t("Beceri dosyalarını bu klasöre .md olarak koy:")))
         self.folder_label = meta_label("")
         self.folder_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        invalid.addWidget(self.folder_label)
-        invalid.addLayout(button_row(
+        folder.addWidget(self.folder_label)
+        folder.addLayout(button_row(
             self.choose_button, self.open_button, self.refresh_button,
         ))
-        invalid.addWidget(meta_label(
+        folder.addWidget(meta_label(
             t("Beceri metni yerel bir dosyadır; bulut modele giden istemin parçası olur, "
               "başka bir kullanıcı metni gibi. Beceri izin vermez: her adım normal onaydan geçer."),
         ))
@@ -139,7 +143,7 @@ class SkillsSection(QWidget):
         else:
             if not self._settings.skills.enabled:
                 self.valid_area.show_empty(t("Beceriler kapalı"))
-                self.invalid_area.show_empty(t("Beceriler kapalı"))
+                self.notice.setText(t("Kutuyu açıp Kaydet'e basınca becerilerin burada görünür."))
             else:
                 self.folder_label.setText(str(skills_dir(self._settings)))
                 catalog = load_skills(self._settings)
@@ -163,10 +167,17 @@ class SkillsSection(QWidget):
                 else:
                     self.invalid_area.show_empty(t("Geçersiz dosya yok"))
         enabled = self._settings is not None and self._settings.skills.enabled
+        # Kapalıyken yalnız "Beceriler kapalı" görünür; çalışmayan düğme gösterilmez.
+        for widget in (
+            self._folder_box, self.delete_button, self.edit_button, self.try_button,
+        ):
+            widget.setVisible(enabled)
+        self._valid_box.setVisible(enabled or self._settings is None)
+        self._invalid_box.setVisible(enabled and bool(self.invalid_list.count()))
         self.open_button.setEnabled(enabled and not self._demo)
         # Boş-etkin durumda tek birincil eylem boş durumdaki düğmedir; üstteki yalnız liste
-        # doluyken ya da özellik kapalıyken görünür (UX-09).
-        self.new_button.setVisible(not enabled or bool(self.valid_list.count()))
+        # doluyken görünür (UX-09).
+        self.new_button.setVisible(enabled and bool(self.valid_list.count()))
         self.new_button.setEnabled(enabled and not self._demo)
         self._selection_changed()
         self.choose_button.setEnabled(self._settings is not None and not self._demo)

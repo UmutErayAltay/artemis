@@ -362,7 +362,8 @@ def test_data_panel_reminders_and_empty_translate() -> None:
                 },
             ),
         )
-        assert en_panel.items.item(0).text() == "Delivery unverified · 2026-10-27 12:00 · Call"
+        row = en_panel.items.item(0).text()  # yıl yalnız geçmiş yıllarda yazılır
+        assert row.startswith("Delivery unverified · 27 Oct") and row.endswith(" 12:00 · Call")
 
         empty_res = ToolResult(
             success=True, status="ok", message="ok", data={"reminders": []}

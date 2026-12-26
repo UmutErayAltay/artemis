@@ -10,6 +10,7 @@ Arka uç, onay ve saat enjekte edilir, bu yüzden testler gerçek fareye/klavyey
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 from collections import Counter
 from collections.abc import Awaitable, Callable
@@ -81,6 +82,7 @@ from artemis.computer.planner import (
     StepRecord as StepRecord,
 )
 from artemis.computer.session_guard import InputGuardMixin
+from artemis.computer.session_quick import QuickMixin
 from artemis.computer.session_types import (
     _DEADLINE_MARGIN,
     _MAX_BLOCKS,
@@ -101,7 +103,7 @@ from artemis.computer.session_types import (
 from artemis.computer.session_types import SCREEN_LOCK as SCREEN_LOCK
 from artemis.computer.session_types import ScreenBusyError as ScreenBusyError
 from artemis.computer.session_types import SessionResult as SessionResult
-from artemis.computer.session_verify import VERIFY_NOT_RUN, VerifyMixin
+from artemis.computer.session_verify import F_FAILED, VERIFY_NOT_RUN
 from artemis.config.settings import ComputerUseConfig
 
 if TYPE_CHECKING:
@@ -109,10 +111,11 @@ if TYPE_CHECKING:
 
 _render_elements = render_elements
 
+_STRATEGIST_SECONDS = 25.0
 _STAT_KEYS = ("observe_ms", "model_ms", "act_ms", "settle_ms", "prompt_tokens", "output_tokens")
 
 
-class ComputerSession(VerifyMixin, InputGuardMixin):
+class ComputerSession(QuickMixin, InputGuardMixin):
     def __init__(
         self,
         *,
@@ -132,6 +135,9 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         on_frame: Callable[[tuple[bytes, ...]], None] | None = None,
         strict: bool = False,
         planner: Provider | None = None,
+        context_window: int | None = None,
+        relative_coords: bool = False,
+        keep_front: Callable[[], Awaitable[str | None]] | None = None,
     ) -> None:
         # Verilen bellek aynı mesajdaki önceki çağrıdan gelir: kayıtları "önceki çağrı" olur.
         self._memory = memory if memory is not None else SessionMemory()
@@ -163,9 +169,14 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._on_frame = on_frame
         self._layout: _Layout | None = None
         self._strict = strict
+        # Yürütücü modelin bağlam penceresi: kalabalık öğe listesi buna göre kısaltılır.
+        self._context_window = context_window
+        self._keep_front = keep_front  # seçilen ekrandan çıkan ön planı düzeltir (ADR 0103)
+        self._relative_coords = relative_coords  # yerel görsel model: 0-1000 ölçeği
         self._goal = ""
         # Kullanıcının kendi mesajı (ADR 0078); None: eski davranış, aile izni hedeften.
         self._user_text: str | None = None
+        self._earlier_text = ""
         # ADR 0073: o adımın UI Automation öğeleri (id -> UiElement); her adım başında sıfırlanır.
         self._elements: dict[int, UiElement] = {}
         self._step_has_image = False
@@ -186,6 +197,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._toggles_last: dict[str, str] = {}
         # Doğrulama başarısızlığı sonrası düzeltme turu: oturum başına en çok bir.
         self._retry_used = False
+        self._fullscreen_tried = False
+        self._playing_read: tuple[int, bool | None] | None = None  # (adım, video oynuyor mu)
         # Uygulanan adımlardan biri hassassa düzeltme turu açılmaz (yan etki tekrarlanmasın).
         self._sensitive_applied = False
 
@@ -196,7 +209,9 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         deadline: float | None,
         *,
         user_text: str | None = None,
+        earlier_text: str = "",
     ) -> SessionResult:
+        self._earlier_text = earlier_text
         limit = self._clock() + self._config.max_minutes * 60
         if deadline is not None:
             limit = min(limit, deadline - _DEADLINE_MARGIN)
@@ -266,6 +281,9 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._toggles_last = {}
         self._retry_used = False
         self._sensitive_applied = False
+        self._fullscreen_tried = False
+        self._playing_read = None
+        self._open_quick(goal)
         prev_snapshot: ObservationSnapshot | None = None
         last_applied_action: Action | None = None
         while True:
@@ -284,6 +302,13 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             if isinstance(view, SessionResult):
                 return view
             self._track_toggles(view.elements)
+            self._count_ms("observe_ms", started)
+            quick = await self._quick_step(view, turn_id, limit)
+            if isinstance(quick, SessionResult):
+                return quick
+            if quick:
+                continue
+            started = self._clock()
             layout = view.layout
             messages, curr_snapshot = await self._build_step_messages(
                 goal, view, prev_snapshot, last_applied_action
@@ -299,6 +324,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
                 self._stalled_steps += 1
             elif action.observed:
                 self._stalled_steps = 0
+            if action.type == "done":
+                action = await self._fullscreen_step() or action
             if action.type == "done":
                 result = await self._verify(goal, turn_id, action.text or "", limit)
                 if not self._should_retry_verify(result):
@@ -407,6 +434,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
 
     async def _observe_step(self, limit: float) -> _StepView | SessionResult:
         """Adımın ekranlarını ve (kipe göre) UIA/OCR öğelerini alır; hybrid'de görüntüyü ekler."""
+        if self._keep_front is not None and (problem := await self._keep_front()):
+            return self._result("error", problem)
         observation = self._config.observation
         with_uia = observation in ("uia", "both", "hybrid")
         step_images = observation in ("screen", "both") or (
@@ -436,8 +465,9 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
                     return recaptured
                 screens, elements = recaptured
                 layout = self._layout
-            self._elements = {item.id: item for item in elements}
-            elements_block = "\n" + _render_elements(elements)
+            shown = self._fit(elements, len(screens) if step_images else 0)
+            self._elements = {item.id: item for item in shown}
+            elements_block = "\n" + _render_elements(shown, self._marks)
         self._step_has_image = step_images
         return _StepView(screens, layout, elements, elements_block, step_images)
 
@@ -561,6 +591,8 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             with_uia=self._config.observation in ("uia", "both", "hybrid"),
             limit=limit,
         )
+        if action.type == "key" and action.keys == "f" and not await self._became_fullscreen():
+            self._memory.add(StepRecord(note=F_FAILED))
         self._count_ms("settle_ms", started)
         self._emit_step()
         if self._stalled_steps >= 2:
@@ -663,15 +695,22 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             return None
         self._strategist_calls += 1
         screens_context = await self._read_window_context()
-        verdict = await consult_strategist_decision(
-            goal=goal,
-            reason_text=reason_text,
-            memory=memory,
-            elements_block=elements_block,
-            screens=captured,
-            screens_context=screens_context,
-            ask_fn=lambda msgs: self._ask(msgs, limit, parse_strategy, provider=self._planner),
-        )
+        verdict: StrategyVerdict | None = None
+        # Zincirin tamamı için tek süre: yanıt vermeyen model 45 sn, görüntü kabul etmeyen yedeği
+        # 10 sn daha bekletiyordu (2026-12-25); danışma işi durdurmaya değmez.
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(_STRATEGIST_SECONDS):
+                verdict = await consult_strategist_decision(
+                    goal=goal,
+                    reason_text=reason_text,
+                    memory=memory,
+                    elements_block=elements_block,
+                    screens=captured,
+                    screens_context=screens_context,
+                    ask_fn=lambda msgs: self._ask(
+                        msgs, limit, parse_strategy, provider=self._planner
+                    ),
+                )
         if self._stop.is_set() or self._clock() >= limit:
             verdict = None
         self._audit.emit(

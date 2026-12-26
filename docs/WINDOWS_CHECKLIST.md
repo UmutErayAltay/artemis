@@ -41,7 +41,7 @@ kapanınca içeriksiz rapor `state_dir/voice-telemetry/` altına yazılır (ADR 
   hemen ardından "artemis" demeden söylenen cümle takip komutu olur.
 - [ ] Hoparlörle (kulaklıksız) uzun bir yanıt: Artemis kendi sesini söz sanıp kendini
   susturuyor mu? Yankı giderme açık/kapalı ayrı denenmeli.
-- [ ] Gürültü (öksürük, masa vuruşu) sesi kesmiyor (ADR 0040).
+- [ ] Söze girer girmez Artemis susuyor; öksürük ve masa vuruşu en çok iki kez kesiyor (ADR 0105).
 
 ### A3. Streaming yanıt (ADR 0043)
 - [ ] Uzun bir soru: ilk cümle model bitmeden duyuluyor; tur sonunda cümle tekrarlanmıyor.

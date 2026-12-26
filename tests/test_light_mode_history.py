@@ -632,7 +632,11 @@ async def test_invariant_fail_closed_private_history_in_agent_loop_after_rule3(
 # ------------------------------------------------------------------ Hafif kip dışı değişmez
 
 
-@pytest.mark.parametrize("model", [None, _cloud_model(), _local_model(light_mode=False)])
+# 8192'den küçük pencerede `light_mode: false` yok sayılır (`FULL_PROMPT_MIN_WINDOW`).
+@pytest.mark.parametrize("model", [
+    None, _cloud_model(),
+    _local_model(light_mode=False).model_copy(update={"context_window": 32768}),
+])
 async def test_non_light_mode_is_completely_unchanged(
     tmp_path: Path, model: ModelConfig | None
 ) -> None:

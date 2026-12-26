@@ -419,7 +419,7 @@ def test_subscription_connection_writes_valid_cli_model(
     section.show()
     assert section.add_connection.currentData() == section_module.CLI_KEY  # tek seçenek
     assert section.cli_test_button.isVisible()
-    assert "/bin/claude" in section.status.text()
+    assert section.status.text() == ""  # bulunan CLI'nin yolu gösterilmez, yalnız eksiği söylenir
     assert [section.model_name.itemText(i) for i in range(3)] == ["haiku", "sonnet", "opus"]
     section.model_name.setEditText("sonnet")
     section.make_primary.setChecked(True)

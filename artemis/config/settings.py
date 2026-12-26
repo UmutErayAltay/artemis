@@ -85,6 +85,22 @@ class ModelConfig(BaseModel):
     # (yerel/ücretsiz modelde açık); açık değer otomatiği ezer.
     light_mode: bool | None = None
 
+    @property
+    def relative_coords(self) -> bool:
+        """Tıklama noktasını piksel yerine 0-1000 ölçeğinde veren model (Qwen3-VL ailesi).
+
+        `artemis-vlm-4b` bu ölçekle eğitildi; OpenAI uyumlu uçtan eklenince de aynıdır."""
+        return self.provider == "ollama" or self.model.startswith("artemis-vlm-4b")
+
+    @property
+    def hears_audio(self) -> bool:
+        """Ses eki modele ulaşır mı? Claude ses almaz; aradaki vekil sunucu eki hata vermeden
+        atıyor (2026-12-26: sesli ve sessiz istek aynı 193 token), bu yüzden retten anlaşılmaz."""
+        return (
+            self.provider in ("openai_compatible", "openrouter")
+            and "claude" not in self.model.lower()
+        )
+
     @model_validator(mode="after")
     def validate_endpoint_use(self) -> Self:
         if (self.provider == "openai_compatible") != (self.endpoint is not None):
@@ -120,7 +136,7 @@ class VoiceConfig(BaseModel):
     turn_max_silence_ms: int = Field(default=1600, ge=200, le=5000)
     # Smart Turn "tur tamam" olasılığı eşiği.
     turn_threshold: float = Field(default=0.5, gt=0, lt=1)
-    # Eski config uyumluluğu; söz kesme artık nihai STT doğrulamasını bekler (ADR 0040).
+    # Kesintisiz bu kadar konuşma duyulunca Artemis susar (ADR 0105).
     barge_in_ms: int = Field(default=180, ge=100, le=1000)
     require_wake_during_output: bool = True
     # ADR 0042: konuşurken uyandırmasız doğrulanmış söz yalnız susturur, komut çalıştırmaz.
@@ -734,6 +750,9 @@ class ComputerUseConfig(BaseModel):
     # Çoklu monitörde yalnızca ön plan penceresinin bulunduğu monitörü yakalar (VLM tokenini
     # yarıya indirir); varsayılan kapalı (tüm monitörler ayrı PNG gider).
     active_monitor_only: bool = False
+    # ADR 0103: işin yapılacağı ekran (1: ana ekran, sonrakiler soldan sağa); 0: öndeki pencere
+    # hangi ekrandaysa. Adı geçen uygulama başka ekrandaysa buraya çekilir.
+    screen: int = Field(default=0, ge=0, le=8)
     step_delay_seconds: float = Field(default=0.3, ge=0, le=3)
     # ADR 0039 ek karar: "auto" oturum içi hassas adımları ve başlangıcı sormaz
     # (`computer_use`, `window_control`, `screen_read`, ADR 0077 ile `open_url`, 2026-11-18 ek
@@ -750,6 +769,8 @@ class ComputerUseConfig(BaseModel):
     # Doğrulama başarısız olunca modele kanıtı verip bir düzeltme turu açar; bench
     # karşılaştırması için kapatılabilir.
     verify_retry: bool = True
+    # ADR 0102: hafif kipte çizim için internetten resim arar; çizilecek konu dışarı gider.
+    draw_web_images: bool = False
 
 
 _HOTKEY_MODIFIERS = frozenset({"alt", "ctrl", "shift", "win"})
@@ -981,6 +1002,9 @@ class Settings(BaseModel):
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     anthropic_base_url: str = "https://api.anthropic.com/v1"
     ollama_base_url: str = "http://127.0.0.1:11434"
+    # Tur bitince (bilgisayar kipinde 5 sn sonra) yerel Ollama modelleri boşaltılır; sonraki komut
+    # yeniden yükleme süresini (RTX 6 GB'ta 2,5-3 sn) bekler. Kapalıyken Ollama 5 dk sonra boşaltır.
+    unload_local_models: bool = False
 
     @field_validator("openrouter_base_url", "anthropic_base_url", "ollama_base_url")
     @classmethod

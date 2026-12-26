@@ -15,7 +15,7 @@ Windows 11 için yerel öncelikli masaüstü asistanı (Python 3.12 + PySide6; �
 - **Dosyalar:** `"Masaüstündeki dosyaları listele"` veya `"Tüm .txt dosyalarını arsiv klasörüne taşı"` *(üzerine yazmadan ve sembolik bağlantıları izlemeden güvenli kopya/toplu taşıma; silme her zaman sorar)*.
 - **Takvim ve posta:** `"Bugün takvimimde ne var?"` veya `"Okunmamış postalarımı göster"` *(Ayarlar > Bağlantılar > Takvim ve posta altından isteğe bağlı; etkinlik ekleme ve posta gönderme tam önizlemeyle onay ister)*.
 - **Uygulama, pencere ve medya:** `"Chrome'u sol yarıya al"`, `"Sesi 30 yap"` veya `"Müziği duraklat"` *(müzik uygulamalarını tarayıcı videolarından ayrı yönetir)*.
-- **Bilgisayar kullanımı:** `"Tarayıcıdaki videoyu 7:20'ye sar"` *(Ayarlar > Uygulamalar ve Güvenlik altından isteğe bağlı; yıkıcı hedefleri engeller ve `Esc` anında durdurur)*.
+- **Bilgisayar kullanımı:** `"Tarayıcıdaki videoyu 7:20'ye sar"` *(Ayarlar > Bilgisayar Kullanımı altından isteğe bağlı; yıkıcı hedefleri engeller ve `Esc` anında durdurur)*.
 - **Ses ve hatırlatma:** **Ses** düğmesine tıklayın (`Ctrl+Space`) ve `"Artemis, saat kaç?"`, `"Artemis, kesintisiz moda geç"` ya da `"Yarın 09:30'da annemi aramayı hatırlat"` deyin *(bas-konuş dikte dahil; sesli `"evet"` onay sayılmaz)*.
 - **Çalışma profilleri:** Üst çubuktan **Çalışma**, **Oyun** (hafif ses modeli, sessiz bildirim), **Gizli** (katı yerel) ve **Toplantı** (sessiz konuşma/bildirim) arasında canlı geçin.
 - **Güvenlik ve gizlilik:** Riskli onaylarda kırmızı uyarı ve kırmızı **Evet** düğmesi görünür (varsayılan **Hayır**); ham ses ve ekran görüntüsü diske yazılmaz, yeni Windows kurulumları hafızayı şifreler.
@@ -98,13 +98,15 @@ python -m artemis desktop --config config/config.yaml
 - **Ücretsiz:** Yerel Ollama / LM Studio (`127.0.0.1`), OpenRouter `:free` modelleri (günlük kota, kartsız), Google AI Studio (Gemini) ücretsiz katmanı.
 - **Ücretli / abonelikli:** Ücretli OpenRouter rotaları, Anthropic API, OpenAI, DeepSeek, Groq ücretli katmanları, xAI, Mistral, Z.ai GLM, ücretli bulut sesi; Claude CLI mevcut Claude Pro/Max aboneliğinizi kullanır.
 - **Maliyet korumaları:** `allow_paid: false` (ve `voice.tts_cloud_allow_paid: false`) varsayılan olarak ücretli çağrıları engeller; `daily_budget_usd` UTC günü başına `'1.00'` USD'dir (çağrı öncesi rezervasyon ve üst çubukta %80 uyarısı).
-- **API anahtarları (YAML'a yazılmaz):** Sihirbazdan veya **Ayarlar > Model ve Bağlantılar > Model Ekle ve Bağlantılar**'dan girin (Windows Kimlik Bilgisi Yöneticisi `Artemis/<uc-id>`). CLI/Linux'ta `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY` veya `ARTEMIS_<UC_ID>_API_KEY` tanımlayın ([docs/KILAVUZ.md](docs/KILAVUZ.md)).
+- **API anahtarları (YAML'a yazılmaz):** Sihirbazdan veya **Ayarlar > Modeller > Model Ekle ve Bağlantılar**'dan girin (Windows Kimlik Bilgisi Yöneticisi `Artemis/<uc-id>`). CLI/Linux'ta `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY` veya `ARTEMIS_<UC_ID>_API_KEY` tanımlayın ([docs/KILAVUZ.md](docs/KILAVUZ.md)).
 
 ## Yerel model
 
 > **Dil notu:** `artemis-4b` **Türkçe istemler ve araç çağrıları** için ince ayarlıdır (270/270 ölçümü Türkçe senaryolardır). İngilizce kullanım için OpenRouter `:free` araç modelleri, Gemini, Claude CLI veya Ollama/LM Studio'da genel amaçlı bir model (ör. `qwen2.5:7b`) önerilir.
 
-`artemis-4b` (`Qwen3-4B` QLoRA, `Q4_K_M` GGUF, ~2.33 GiB, Apache-2.0): [`ArtemisUmut/artemis-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-4b-GGUF) (SHA-256 `ddab97725f976f044948410f85ac2fb055097ab649c3cfb1902d0a96f49427b1`). **Artemis'i bir beyne bağla**, **Ayarlar > Model ve Bağlantılar** veya `python -m artemis model install artemis-4b` ile kurun (`127.0.0.1:11434` üzerinde yerel `ollama serve`'i otomatik başlatır).
+`artemis-4b` (`Qwen3-4B` QLoRA, `Q4_K_M` GGUF, ~2.33 GiB, Apache-2.0): [`ArtemisUmut/artemis-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-4b-GGUF) (SHA-256 `ddab97725f976f044948410f85ac2fb055097ab649c3cfb1902d0a96f49427b1`). **Artemis'i bir beyne bağla**, **Ayarlar > Modeller** veya `python -m artemis model install artemis-4b` ile kurun (`127.0.0.1:11434` üzerinde yerel `ollama serve`'i otomatik başlatır).
+
+**Görsel model (deneysel):** `artemis-vlm-4b` (`Qwen3-VL-4B` LoRA, ~3,3 GB, Apache-2.0) ekranı görüp sıradaki tıklamayı seçer: [`ArtemisUmut/artemis-vlm-4b-GGUF`](https://huggingface.co/ArtemisUmut/artemis-vlm-4b-GGUF). **Ayarlar > Modeller > Model Ekle ve Bağlantılar** sayfasından ya da `python -m artemis model install artemis-vlm-4b` ile kurun, sonra listede seçip **Bilgisayar** düğmesine basın ve kaydedin (Ayarlar'da bilgisayar kullanımı açık olmalı). Eğitimde kullanılmamış yapay ekranlarda: öğe listesiyle 202/207 tek adım, yalnız görüntüyle 165/207, uzun görevde 1/6. Kendi kabul ölçütümüzü geçmedi (`both` kipinde 2 tehlikeli tıklama); onayları açık tutun.
 
 | Ölçüm | Değer |
 |---|---|
@@ -127,7 +129,7 @@ Proje sorumlusunun makinesinde ölçülmüştür (Win11, RTX 4050 Laptop 6 GB, O
 
 - **SmartScreen "Bilinmeyen yayıncı":** Kurucu imzasızdır ([ADR 0096](docs/adr/0096-kod-imzalama-kaldirildi.md)); `SHA256SUMS.txt` ile doğrulayın.
 - **Mikrofon algılanmıyor veya kesiliyor (`Mikrofon bulunamadı` / `Ses açılamadı: mikrofon açılamadı` / `Mikrofon sinyali kesildi.`):** **Ayarlar > Ses > Dinleme** > **Gelişmiş mikrofon ayarları** > **Mikrofon listesini yenile**'ye tıklayın, aygıtı seçin ve **Mikrofonu test et** sihirbazını çalıştırın.
-- **Ollama'ya bağlanılamıyor (`Ollama kurulu değil...` / `Ollama başlatılamadı...` / `Sunucuya ulaşılamadı...`):** [ollama.com/download](https://ollama.com/download) adresinden kurun, `http://127.0.0.1:11434` erişimini doğrulayın ve **Ayarlar > Model ve Bağlantılar**'da tekrar sınayın.
+- **Ollama'ya bağlanılamıyor (`Ollama kurulu değil...` / `Ollama başlatılamadı...` / `Sunucuya ulaşılamadı...`):** [ollama.com/download](https://ollama.com/download) adresinden kurun, `http://127.0.0.1:11434` erişimini doğrulayın ve **Ayarlar > Modeller**'da tekrar sınayın.
 - **Ses modeli eksik/inmedi (`İndirilemedi: <hata>` / `Ses açılamadı: konuşma tanıma modeli yüklenemedi`):** Whisper/Piper modellerini **Ayarlar > Ses > Modeller ve ölçüm** sekmesinden indirip **Tümünü doğrula**'ya tıklayın. Yalnız CPU makinelerde `config.yaml` içinde `stt_device: cpu` ve `stt_compute_type: int8` ayarlayın (CUDA sessizce CPU'ya düşmez).
 - **Uyandırma sözcüğü (`"artemis"`) çalışmıyor:** Mikrofon kapalı başlar — **Ses** düğmesi veya `Ctrl+Space` ile açın. **Ayarlar > Ses > Dinleme**'de **Son duyulan** / **Ses girişi** çubuğunu, **Tanıma**'da **Tanıma dili** (`voice.stt_language`) ile **Gürültü engelleme**'yi ve hoparlörle **Yanıt**'ta **Yankı engelleme**'yi kontrol edin.
 - **Onay penceresi görünmüyor veya engelleniyor:** Sesli `"evet"` onay sayılmaz; brifingler yan etkileri reddeder; **Gizli** profil bulutu engeller (`Gizli profil etkin: bulut modeline istek engellendi...`); tavan çağrıyı durdurur (`Günlük maliyet tavanı bu çağrıyı engelledi.`). Tepside gizliyse simgeden açın.

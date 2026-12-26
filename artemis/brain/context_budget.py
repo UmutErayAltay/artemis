@@ -16,6 +16,7 @@ from artemis.brain.light_mode import (
     TOOL_GROUPS,
     LightState,
     route_groups,
+    wants_screen_action,
 )
 from artemis.brain.models import Message
 from artemis.config.settings import ModelConfig
@@ -146,6 +147,38 @@ def _ordered_external_tools(
     )
 
 
+DROPPED_TOOL_OUTPUT = (
+    "[Eski araç çıktısı bağlam sınırı için kaldırıldı; gerekiyorsa aracı yeniden çağır.]"
+)
+
+
+def drop_old_tool_outputs(
+    messages: list[Message],
+    definitions: Sequence[ToolDefinition],
+    model: ModelConfig | None,
+    *,
+    max_output_tokens: int,
+) -> int:
+    """İstek pencereye sığmıyorsa turun eski araç çıktılarını en eskiden başlayarak kaldırır.
+
+    Uzun turda her adım çıktı ekler; önce araçlar kırpılıyor, sonra tur "bağlam aşıldı" hatasıyla
+    bitiyordu (2026-12-21). En son araç çıktısı ve kullanıcı/asistan mesajları korunur. Çıktı
+    kısaltılmaz, bütün olarak değişir: yarım kalan veri çerçevesi modele talimat gibi gitmesin."""
+    window = getattr(model, "context_window", None) if model is not None else None
+    if not isinstance(window, int) or isinstance(window, bool) or window <= 0:
+        return 0
+    budget = window - output_reserve(window, max_output_tokens)
+    outputs = [i for i, message in enumerate(messages) if message.role == "tool"][:-1]
+    dropped = 0
+    for index in outputs:
+        if estimate_request_tokens(messages, definitions) <= budget:
+            break
+        if len(messages[index].content) > len(DROPPED_TOOL_OUTPUT):
+            messages[index] = messages[index].model_copy(update={"content": DROPPED_TOOL_OUTPUT})
+            dropped += 1
+    return dropped
+
+
 def fit_tools_to_context(
     messages: Sequence[Message],
     definitions: Sequence[ToolDefinition],
@@ -242,6 +275,13 @@ def fit_tools_to_context(
             return
         if allow_partial:
             for tool in additions:
+                _try_add_tool(tool)
+
+    # `screen_computer` öncelikte sonda; pencere içi iş istendiğinde ilk kırpılan `computer_use`
+    # oluyor ve iş hiç yapılamıyordu (2026-12-24). Tek başına sığıyorsa önce o alınır.
+    if light is not None and wants_screen_action(light, user_text):
+        for tool in definitions:
+            if tool.name == "computer_use":
                 _try_add_tool(tool)
 
     # Niyet eşleşen gruplar bütün olarak sığmazsa, ilgisiz gruplara geçmeden önce kendi

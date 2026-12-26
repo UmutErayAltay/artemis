@@ -9,15 +9,16 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 from pydantic import ValidationError
 
 from artemis.brain import prompts_en
-from artemis.brain.models import Message, ToolCall
+from artemis.brain.models import Completion, Message, ToolCall
 from artemis.brain.tiering import _ACTIONS  # çok adımlı istek eylem fiilleri (tek kaynak)
+from artemis.computer.draw_request import drawing_request
 from artemis.config.settings import EndpointConfig, ModelConfig, Settings
 from artemis.tools.base import BaseTool, Risk, ToolDefinition, ToolResult, normalize_risk
 from artemis.tools.registry import ToolRegistry
@@ -42,12 +43,17 @@ def is_local_model(model: ModelConfig, endpoints: Mapping[str, EndpointConfig]) 
     return endpoint is not None and is_local_endpoint(endpoint.base_url)
 
 
+FULL_PROMPT_MIN_WINDOW = 8192
+
+
 def light_mode_on(model: ModelConfig | None, endpoints: Mapping[str, EndpointConfig]) -> bool:
     """Açık `light_mode` değeri kazanır; yoksa yerel ya da ücretsiz (`:free`) modelde açık."""
     if model is None or model.kind != "chat":
         return False
     if model.light_mode is not None:
-        return model.light_mode
+        # Tam istem tek başına ~5 bin token: 6144'lük pencerede kip kapatılınca her komut
+        # "bağlam aşıldı" hatasıyla bitiyordu (2026-12-24).
+        return model.light_mode or model.context_window < FULL_PROMPT_MIN_WINDOW
     name = model.model.lower()
     if model.provider != "ollama" and _STRONG_CLOUD.search(name):
         # Yerel proxy (127.0.0.1) arkasındaki bulut modeli yerel değildir; güçlü modelde
@@ -148,7 +154,9 @@ _KEYWORDS: dict[str, str] = {
     r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|"
     r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
     "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
-    r"görüntü|whatsapp|discord|sohbet(?:i(?:ni)?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)",
+    r"anime\w*|dizi(?:yi|nin|de)?(?!\w)|film(?:i|in|de)?(?!\w)|(?:şimdi|hemen) izle|"
+    r"görüntü|whatsapp|discord|sohbet(?:i(?:n[ei])?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)|"
+    r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*|çiz(?:sene|er|ebilir|in|iver)?(?!\w)",
     # "VS Code" uygulama adıdır; kod ajanı grubunu açıp araç setini taşırıyordu.
     "code_agent": r"kod(?!\w)|kodu|kodla|(?<!vs )(?<!visual studio )code|codex|"
     r"proje|project|ajan|agent|commit|repo|"
@@ -411,7 +419,7 @@ def names_for_groups(groups: list[str], text: str) -> set[str] | None:
     if "screen_computer" in groups:
         names |= {"window_list", "window_control"}
         if any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(text)):
-            names -= {"web_search", "web_fetch"}
+            names -= {"web_search", "web_fetch", "app_alias_remember", "app_alias_forget"}
     return None if len(names) > MAX_NARROWED_TOOLS else names
 
 
@@ -430,10 +438,18 @@ class LightState:
     check_kind: str = "files"
     # Hedefsiz silme isteği; geçmişte hedef geçiyorsa agent_loop kapatır.
     ambiguous_target: bool = False
+    # "Tekrar dene" yalnız başına iş anlatmaz; tekrarlanan isteğin metni burada durur.
+    retried_text: str = ""
+    # Ekran işini model hiç başlatmadıysa kod bir kez başlatır (`forced_screen_call`).
+    screen_forced: bool = False
+    # Evet/hayır sorusu (`screen_question`) tur başına bir kez sorulur.
+    screen_asked: bool = False
+    # Tur dış içerikle başladı (ek dosya, görüntü): kod kendiliğinden ekran işi başlatmaz.
+    external_start: bool = False
 
 
 def start_light(
-    text: str, settings: Settings, model_alias: str | None
+    text: str, settings: Settings, model_alias: str | None, *, tainted: bool = False
 ) -> LightState | None:
     """Turun modeli için kip açıksa yönlendirmeyi yapar; kapalıysa None (bugünkü davranış)."""
     model = settings.models.get(model_alias or settings.primary_model)
@@ -444,6 +460,7 @@ def start_light(
         groups=groups,
         names=names_for_groups(groups, text),
         ambiguous_target=ambiguous_target(text),
+        external_start=tainted,
     )
 
 
@@ -941,9 +958,22 @@ SCREEN_CHECK_MESSAGE = (
     "tıkla\") tek bir computer_use çağrısıyla ver. Yapamıyorsan işin yapılmadığını açıkça söyle; "
     "yapılmış gibi anlatma."
 )
-# Ekranda tıklamayı gerektiren iş: yalnız "tıkla" fiili ya da rastgele bir videoya girme.
+# Pencerenin içinde yapılan iş: tıklama, rastgele video, sekmeye/sohbete geçme, arama ya da
+# kullanıcının açıkça "bilgisayarı kullanarak" demesi. "Yeni sekme" open_url ile de açılabilir.
 _SCREEN_ACTION_INTENT = re.compile(
-    r"(?<!\w)(?:tıkla\w*|click\w*|rastgele (?:bir )?video\w*)", re.IGNORECASE
+    r"(?<!\w)(?:tıkla\w*|click\w*|rastgele (?:bir )?video\w*|"
+    r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*|"
+    r"(?<!yeni )sekme(?:yi|ye|sini|sine)\s+(?:aç|geç|git|getir|dön|kapat)\w*|"
+    r"sohbet(?:i(?:n[ei])?|e)\s+(?:gir|aç|geç)\w*|"
+    r"(?:görüntülü|sesli)\s+ara(?!\w)|"
+    # Sayfadaki oynatıcı medya oturumu açmadan görünmez, media_control başlatamaz (2026-12-24:
+    # "animeyi başlatsana" VLC/PotPlayer sorusuyla bitti). "Videoyu oynat" dışarıda: duraklatılmış
+    # videoyu media_control tek çağrıda sürdürür.
+    r"(?:anime|dizi|film|bölüm)(?:y?[iıuü]|s[iıuü]n[iıuü])\s+(?:\w+\s+)?"
+    r"(?:başlat|oynat|izlet)\w*|"
+    r"(?:başlat|oynat)\w*\s+(?:\w+\s+)?(?:anime|dizi|film|bölüm)(?:y?[iıuü])(?!\w)|"
+    r"(?:şimdi|hemen) izle(?:['’]?(?:ye|yi)\s+(?:bas|tıkla)\w*)?(?!\w))",
+    re.IGNORECASE,
 )
 
 
@@ -1030,6 +1060,165 @@ def _request_clauses(text: str) -> int:
     return sum(1 for part in _CLAUSE_SPLIT.split(text) if part and _CLAUSE_VERB.search(part))
 
 
+def wants_screen_action(light: LightState, user_text: str) -> bool:
+    asked = f"{light.retried_text} {user_text}"
+    drawing = drawing_request(light.retried_text or user_text) is not None
+    return light.screen_forced or drawing or any(map(_SCREEN_ACTION_INTENT.search, _texts(asked)))
+
+
+_ADMITS_UNDONE = re.compile(
+    r"\w+[ae]?m[ae]d[ıi]\w*|\w+(?:am|em)[ıi]yorum|olmadı|başarısız|engelle\w*|mümkün değil|"
+    r"could not|couldn't|can't|cannot|failed|not (?:done|completed)",
+    re.IGNORECASE,
+)
+
+
+def inherit_groups(light: LightState, text: str, previous: str, *, retry: bool) -> None:
+    """Kendi işini anlatmayan takip mesajı önceki isteğin gruplarını devralır."""
+    tool_only = names_only_screen_tool(text)
+    if light.groups and not tool_only:
+        return
+    retry = retry or tool_only
+    inherited = list(dict.fromkeys([*route_groups(previous), *light.groups]))
+    if inherited:
+        light.groups = inherited
+        light.retried_text = previous if retry else ""
+        light.names = names_for_groups(inherited, light.retried_text or text)
+
+
+# Kodun kendiliğinden başlatması için emir ya da rica şart: "açma", "neden kapattın", "açtın mı"
+# niyet kalıbına uyar ama iş istemez.
+_VERB = r"(?:aç|gir|geç|git|getir|dön|kapat|tıkla|ara|başlat|oynat|izlet|izle|bas|click|open|close)"
+# Kullanıcı aracı kendisi söylüyorsa fiil yanlış yazılmış olabilir ("... sekmeye tıkal").
+_NAMES_SCREEN_TOOL = (
+    r"(?:computer[\s_-]?use(?: ile| kullan(?:arak|ıp))|bilgisayar\w* kullan(?:arak|ıp))"
+)
+_EXPLICIT_REQUEST = re.compile(
+    rf"(?<!\w)(?:(?:{_VERB}|al|draw|çiz(?:ebilir misin(?:iz)?)?)"
+    r"(?:sana|sene|[ıi]ver(?:sene)?|[ıi]n|[ıiae]?r m[ıi]s[ıi]n(?:[ıi]z)?)?|"
+    rf"{_NAMES_SCREEN_TOOL})(?!\w)",
+    re.IGNORECASE,
+)
+_ONLY_SCREEN_TOOL = re.compile(
+    rf"\s*(?:tamam |hayır |o zaman )?{_NAMES_SCREEN_TOOL}(?: \w+)?[\s.!]*", re.IGNORECASE
+)
+
+
+def names_only_screen_tool(text: str) -> bool:
+    """"computer use ile yap": yolu söyler ama işi söylemez, iş önceki istektedir."""
+    return any(_ONLY_SCREEN_TOOL.fullmatch(v) for v in _texts(text))
+
+
+_NOT_A_REQUEST = re.compile(
+    rf"(?<!\w)(?:{_VERB}m[ae]\w*|deneme|yapma|sakın|neden|niye|niçin|nasıl|nedir|neler|ne ol\w*|"
+    r"don't|do not|why|how|what|hatırlat\w*|html|python|javascript|css|event|fonksiyon\w*|"
+    r"yazan (?:bir )?(?:buton|düğme)\w*)(?!\w)",
+    re.IGNORECASE,
+)
+# Yalnız pencere hazırlayan araçlar; başka bir araç çalıştıysa iş ekran işi değildi.
+# `screen_read` de hazırlıktır: model ekranı okuyup tıklamadan "tıkladım" diyordu (2026-12-24).
+_PREPARES_SCREEN = frozenset(
+    {"open_application", "open_url", "window_list", "window_control", "screen_read"}
+)
+
+
+class _TurnSoFar(Protocol):
+    @property
+    def record_steps(self) -> Sequence[object]: ...
+
+    @property
+    def denied(self) -> set[str]: ...
+
+
+def forced_screen_call(
+    light: LightState, user_text: str, offered: set[str], turn: _TurnSoFar
+) -> list[ToolCall]:
+    """Açıkça istenen pencere içi işi model başlatmadan turu bitiriyorsa `computer_use` çağrısı.
+
+    `gercek_hayat` ölçümü (2026-12-23): `artemis-4b` 32 koşunun yalnız birinde aracı kendisi
+    çağırdı; uygulamayı açıp "yaptım" dedi. Çağrı yine SafetyGate'ten geçer, tur başına birdir.
+    Kullanıcı bu turda bir çağrıyı reddettiyse kod kendiliğinden başlatmaz. `offered` bütçe
+    kırpmasından önceki listedir: uzun geçmişte modele sunulmayan aracı kod yine çağırabilir."""
+    if (
+        light.screen_forced
+        or turn.denied
+        or "computer_use" not in offered
+        or any(
+            c.name not in _PREPARES_SCREEN
+            for s in turn.record_steps
+            for c in getattr(s, "tool_calls", ())
+        )
+        or not wants_screen_action(light, user_text)
+        or (not light.retried_text and names_only_screen_tool(user_text))
+        or not _EXPLICIT_REQUEST.search(f"{light.retried_text} {user_text}")
+        or _NOT_A_REQUEST.search(f"{light.retried_text} {user_text}")
+    ):
+        return []
+    light.screen_forced = True
+    goal = (light.retried_text or user_text).strip()[:500]
+    return [ToolCall(id=_new_call_id(), name="computer_use", arguments={"goal": goal})]
+
+
+# Yalnız işaret eden istek ("onu başlat") önceki konuşmayı gerektirir; modelin hedefi kalır.
+_POINTS_BACK = re.compile(
+    r"(?<!\w)(?:onu|bunu|şunu|onları|bunları|şunları|aynısını|it|that|them)(?!\w)", re.IGNORECASE
+)
+
+
+def keep_own_words(
+    light: LightState | None, user_text: str, turn: _TurnSoFar, completion: Completion
+) -> Completion:
+    """Modelin ilk `computer_use` hedefini kullanıcının kendi cümlesiyle değiştirir.
+
+    "animeyi başlatır mısın?" "Anime oynatıcısını aç…" olunca başka dizi açıldı (2026-12-24)."""
+    if (
+        light is None
+        or not any(c.name == "computer_use" for c in completion.tool_calls)
+        # Başka araç çalıştıysa modelin hedefi onun sonucunu (panodaki adres) taşıyor olabilir.
+        or any(
+            c.name not in _PREPARES_SCREEN
+            for s in turn.record_steps
+            for c in getattr(s, "tool_calls", ())
+        )
+        or not wants_screen_action(light, user_text)
+        or (not light.retried_text and names_only_screen_tool(user_text))
+        or not _EXPLICIT_REQUEST.search(f"{light.retried_text} {user_text}")
+        or _NOT_A_REQUEST.search(f"{light.retried_text} {user_text}")
+        or _POINTS_BACK.search(light.retried_text or user_text)
+    ):
+        return completion
+    goal = (light.retried_text or user_text).strip()[:500]
+    calls = [
+        c.model_copy(update={"arguments": {"goal": goal}}) if c.name == "computer_use" else c
+        for c in completion.tool_calls
+    ]
+    return completion.model_copy(update={"tool_calls": calls})
+
+
+def screen_unverified_note() -> str:
+    if prompts_en.is_english():
+        return "(Note: the requested step inside the window was not completed in this turn.)"
+    return "(Not: pencere içinde istenen adım bu turda tamamlanmadı.)"
+
+
+def screen_task_unverified(
+    light: LightState | None, user_text: str, answer: str, succeeded_tools: Sequence[str]
+) -> bool:
+    """Pencere içi iş istendi, `computer_use` başarmadı ama yanıt bunu söylemiyor mu.
+
+    Pencereyi açmak ya da öne getirmek başarılı bir araçtır; bu yüzden `unbacked_action_claim`
+    susar ve "videoya tıkladım" kullanıcıya uyarısız gider (2026-12-14, 2026-12-20)."""
+    return (
+        light is not None
+        and "screen_computer" in light.groups
+        and "computer_use" not in succeeded_tools
+        and wants_screen_action(light, user_text)
+        and not _is_clarification(answer)
+        and "?" not in answer
+        and not _ADMITS_UNDONE.search(answer)
+    )
+
+
 def needs_completion_check(
     light: LightState | None,
     user_text: str,
@@ -1062,8 +1251,10 @@ def needs_completion_check(
     if (
         "screen_computer" in light.groups
         and "computer_use" not in succeeded_tools
+        # Kod aracı zaten başlattıysa durdurulan ya da doğrulanamayan iş ikinci kez istenmez.
+        and not light.screen_forced
         and not _is_clarification(answer)
-        and any(_SCREEN_ACTION_INTENT.search(v) for v in _texts(user_text))
+        and wants_screen_action(light, user_text)
     ):
         light.check_kind = "screen"
         return True

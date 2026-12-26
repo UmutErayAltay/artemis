@@ -13,7 +13,11 @@ from typing import TYPE_CHECKING
 from PySide6.QtWidgets import QMessageBox, QPushButton
 
 from artemis.channels.desktop.chat_widgets import _VOICE_LABELS
-from artemis.channels.desktop.settings_io import save_computer_mode
+from artemis.channels.desktop.settings_io import (
+    save_computer_mode,
+    save_computer_screen,
+    write_screen,
+)
 from artemis.channels.desktop.window_layout import auto_mode_tooltip, fit_topbar
 from artemis.channels.desktop.window_theme import STATUS_TONES, dot_style, refresh_tones
 from artemis.i18n import t
@@ -129,6 +133,38 @@ def show_continuous(window: DesktopWindow, on: bool) -> None:
     window._show_voice_state(window._voice_state)
 
 
+def show_steering(window: DesktopWindow, on: bool) -> None:
+    """Bilgisayar kipi: pet rozeti ve ses durumu; pencere kip boyunca ekranı örtmez."""
+    window._steering = on
+    window.pet.set_steering(on)
+    window._show_voice_state(window._voice_state)
+
+
+def toggle_steering(window: DesktopWindow) -> None:
+    """Pet tıkı ve menüsü: kipi değiştirir; açarken ses kapalıysa mikrofonu da açar."""
+    on = not window._steering
+    if not window.bridge.set_steering(on):
+        window.pet.say(t("Açılamadı: Ayarlar'dan Bilgisayar Kullanımı'nı aç."))
+        return
+    if on and window._voice_state in {"off", "error"}:
+        window.voice_button_click()
+
+
+def choose_screen(window: DesktopWindow, screen: int) -> None:
+    """Pet menüsü ve sesli komut: çalışılacak ekran hemen uygulanır ve kaydedilir."""
+    applied = window.bridge.set_computer_screen(screen)
+    try:
+        save_computer_screen(window._config_path, screen)
+    except (OSError, ValueError):
+        applied = False
+    if not applied:
+        window._set_status(t("Ekran seçimi kaydedilemedi"), "error")
+    combo = window.settings_panel.computer_screen
+    combo.blockSignals(True)
+    write_screen(combo, screen)
+    combo.blockSignals(False)
+
+
 def set_status(window: DesktopWindow, text: str, tone: str) -> None:
     # Durum düz metindir; ton yalnız yanındaki noktanın rengini belirler.
     window._status_full = text
@@ -146,6 +182,8 @@ def show_voice_state(window: DesktopWindow, state: str) -> None:
     text = t(_VOICE_LABELS.get(state, _VOICE_LABELS["off"]))
     if window._continuous:
         text += " · " + t("Kesintisiz")
+    if window._steering:
+        text += " · " + t("Bilgisayar kipi")
     window.voice_state.setText(text)
     window.overlay.voice_state.setText(text)
     on = state in {"preparing", "listening", "awaiting_command", "thinking", "speaking"}

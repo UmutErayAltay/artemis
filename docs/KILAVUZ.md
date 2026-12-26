@@ -209,9 +209,12 @@ Yanıt, model yazarken cümle cümle seslendirilir (`voice.streaming`,
 metni ve araç sonucu görülmeden söylenen “kapattım/gönderdim” gibi cümleler
 seslendirilmez. Ollama, OpenRouter/OpenAI uyumlu, Anthropic ve `claude_cli` akar; akmayan
 sağlayıcıda (ve demo kipinde) yanıt tamamı gelince söylenir.
-Gürültü veya yalnız VAD etkinliği seslendirmeyi kesmez; söz kesme cümle sonu
-sessizliği ve nihai STT doğrulamasını bekler
-([ADR 0040](adr/0040-validated-playback-interruption.md)).
+Söze girildiği anda (yaklaşık 0,2 sn) Artemis susar; cümlenin bitmesi beklenmez. Kesen ses iki kez
+söz çıkmazsa (yankı, gürültü) canlı yazıda ilk sözcük beklenir
+([ADR 0105](adr/0105-soze-girince-susma.md)).
+**Bilgisayar kipi:** “Artemis, kontrol sende” açar, “kontrol bende” kapatır (İngilizcesi “you have
+control” / “I have control”). Kip açıkken “artemis” denmez; silme, ödeme, paylaşma ve hesap işleri
+bir kez sorulur ([ADR 0101](adr/0101-bilgisayar-kipi.md)).
 **Gürültü engelleme** (varsayılan kapalı): ayarlardaki "Gürültü engelleme" onay kutusu veya
 `voice.noise_suppression` mikrofonu DeepFilterNet3 ile işlemcide temizler, ekran kartı gerekmez;
 yankı gidermez, model pakete dahildir (indirme yok) ve yaklaşık 34 ms gecikme ekler ([ADR 0037](adr/0037-noise-suppression.md),
@@ -237,7 +240,7 @@ Varsayılan kapalı. `voice.live_transcript: true` ya da panelde "Canlı yazı (
 konuşurken pet balonunda metin kelime kelime akar. **Yalnız gösterimdir**: komut hâlâ
 large-v3 sonucundan çıkar, canlı metin uyandırma/yankı/söz kesme kararına girmez
 ([ADR 0047](adr/0047-live-transcript.md)). Yerelde, işlemcide çalışır; ses makineden çıkmaz.
-Kurulum: `pip install -e ".[stream]"` ve config'te `live_transcript_model` /
+Kurulum: Windows kurucusunda hazırdır (kaynaktan `pip install -e ".[stream]"`) ve config'te `live_transcript_model` /
 `live_transcript_revision` (örnek: `config/config.example.yaml`).
 
 Model [mihu turkish-stt-66m-v2](https://huggingface.co/mihuai/turkish-stt-66m-v2) olup
@@ -546,7 +549,7 @@ onaysız çalışır, dış içerik okunduktan sonraki turda kullanıcı onayı 
 
 ## Bilgisayar kullanımı ve otomatik onay
 
-`computer_use.enabled: true` iken `computer_use` aracı tek onayla bir oturum başlatır: her adımda
+Ayarlar > Bilgisayar Kullanımı'ndan açılır (`computer_use.enabled: true`). Açıkken `computer_use` aracı tek onayla bir oturum başlatır: her adımda
 model ekranın gözlemini alır, fare/klavye eylemi döner, bitişte sonuç ekrandan doğrulanır.
 Gözlem `computer_use.observation` ile seçilir: `uia` (varsayılan) yalnız pencerenin öğe listesini
 metin olarak verir, görsel olmayan model de çalışır; `screen` ekran görüntüsü, `both` ikisini,
@@ -554,6 +557,13 @@ metin olarak verir, görsel olmayan model de çalışır; `screen` ekran görün
 görüntü kipleri görüntü kabul eden model ister. Öğe listesi de görüntü de buluta yalnız
 `perception.allow_cloud_screen: true` iken gider; kapalıyken yalnız Ollama modeli kullanılır. Terminal, Artemis'in kendisi ve parola yöneticisi
 engelli uygulamalardır; **Esc** her an oturumu durdurur.
+
+**Çalışacağı ekran** (pet menüsü, Ayarlar > Bilgisayar Kullanımı ya da kipte "2. ekranda çalış";
+`computer_use.screen`): iş yalnız seçilen ekranda yapılır, adı geçen uygulama başka ekrandaysa ya da
+simge durumundaysa oraya çekilir. Seçim yoksa öndeki pencerede çalışılır. "X'i öne getir" ve "X'i
+2. ekrana al" derken ad yanlış yazılsa da ("Cloud" Claude'dur) okunuşundan bulunur; uyan pencere yoksa
+hiçbirine dokunulmaz. "X'i kapat" ve "X'i küçült" öndeki pencere X değilse uygulanmaz
+([ADR 0103](adr/0103-calisma-ekrani.md)).
 
 **Otomatik onay** (üst çubuktaki düğme ya da Ayarlar > Uygulamalar > "Otomatik bilgisayar
 kullanımı"): bilgisayar kullanımı adımları sormadan çalışır. Açarken risk uyarısı çıkar,

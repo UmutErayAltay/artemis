@@ -153,6 +153,7 @@ def test_prompt_taint_survives_new_chat_and_settings_restart_until_prompt_cleare
         _restart_settings=True,
         _active_request="r1",
         _append_chat=lambda *_args: None,
+        _show_steering=lambda *_args: None,
         _show_voice_state=lambda *_args: None,
         pet=SimpleNamespace(set_busy=lambda *_args: None),
         _demo=True,

@@ -266,9 +266,9 @@ Güncel zincir, uçtan uca:
 - STT: yerel faster-whisper ya da karma kip (yerel uyandırma + bulut komut;
   [ADR 0079](adr/0079-stt-precision-and-hybrid-cloud.md), protokol [ADR 0050](adr/0050-xai-grok-ve-stt-protokolu.md)).
   Canlı yazı yalnız gösterimdir ([ADR 0047](adr/0047-live-transcript.md)).
-- Yanıt cümle cümle seslendirilir ([ADR 0043](adr/0043-streaming-voice-response.md)). Söz kesme yalnız doğrulanmış
-  kesin transkriptle olur ([ADR 0040](adr/0040-validated-playback-interruption.md)); uyandırmasız söz yalnız
-  susturur, komut çalıştırmaz ([ADR 0042](adr/0042-wake-free-barge-in.md)).
+- Yanıt cümle cümle seslendirilir ([ADR 0043](adr/0043-streaming-voice-response.md)). Kullanıcı söze
+  girince ses hemen kesilir ([ADR 0105](adr/0105-soze-girince-susma.md)), iş ise yalnız kesin transkriptle iptal
+  olur ([ADR 0040](adr/0040-validated-playback-interruption.md)); kip dışında uyandırmasız söz yalnız susturur, komut çalıştırmaz ([ADR 0042](adr/0042-wake-free-barge-in.md)).
 - Ölçüm: ortak ilişkilendirilmiş zamanlama ve telemetri (`telemetry_report` varsayılan açık;
   [ADR 0041](adr/0041-common-voice-telemetry.md)). Dosya güdümlü gecikme ölçümü:
   `python -m bench.voice_latency --canli --wav ...`. Söylenen uygulama adları

@@ -23,15 +23,20 @@ class SessionCore:
     _audit: _Audit
     _config: ComputerUseConfig
     _own_pid: int
+    _context_window: int | None = None
+    _goal: str = ""
+    _fg_title: str | None = None
+    _marks: dict[int, str] = {}  # noqa: RUF012 - `_fit` örnekte yeniden atar
     _stop: threading.Event
     _clock: Callable[[], float]
     _sleep: Callable[[float], Awaitable[None]]
     _on_frame: Callable[[tuple[bytes, ...]], None] | None
     _layout: _Layout | None
-    _goal: str
     _user_text: str | None
+    _earlier_text: str = ""
     _elements: dict[int, UiElement]
     _step_has_image: bool
+    _relative_coords: bool = False
     _last_used_vision: bool
     _steps: int
     _mode: Callable[[], str]

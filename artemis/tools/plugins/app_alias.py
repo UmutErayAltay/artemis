@@ -54,6 +54,13 @@ def _is_uninstaller_target(application: str, context: ToolContext) -> bool:
     return any(word in haystack for word in UNINSTALL_WORDS)
 
 
+def _names_target(said: str, application: str) -> bool:
+    """Kullanıcının mesajı hedef uygulamayı (tam adı ya da ayırt edici bir sözcüğü) anıyor mu."""
+    if normalize(application) in said:
+        return True
+    return any(len(word) >= 4 and word in said for word in map(normalize, application.split()))
+
+
 @register_tool
 class RememberApplicationAlias(BaseTool):
     name = "app_alias_remember"
@@ -96,9 +103,10 @@ class RememberApplicationAlias(BaseTool):
                 message=t("Hedef uygulama izin listesinde tam adla bulunamadı."),
             )
         said = normalize(context.user_text or "")
-        if key in said and normalize(target.name) not in said:
-            # Kullanıcı yanlış adı bu mesajda söyledi ama doğrusunu söylemedi: model takma adı
-            # kendisi öğrenip yanlış duyma korumasını aşamaz ("Breyv'i kapat" -> Brave).
+        if not _names_target(said, target.name):
+            # Doğru adı bu mesajda kullanıcı söylemeli: model takma adı kendisi öğrenip yanlış
+            # duyma korumasını aşamaz ("Breyv'i kapat" -> Brave) ya da önceki turdaki bir içerik
+            # adını uygulamaya bağlayamaz ("5. sekmeyi aç" -> "One Piece" = Brave, 2026-12-21).
             return ToolResult(
                 status="error",
                 message=t(

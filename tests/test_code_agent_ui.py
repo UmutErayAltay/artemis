@@ -786,7 +786,19 @@ def test_discard_button_only_for_a_draft_and_emits_typed_request(
     panel.set_busy(False)
     job = {"job_id": "j", "project": "alfa", "status": "done", "spec": _spec()}
     _status_with(panel, jobs=[job], drafts=[], message="j")
-    assert panel.discard_button.isHidden() and not panel.cancel_button.isHidden()
+    # Biten işte durdurulacak bir şey yok; düğme yalnız süren işte görünür.
+    assert panel.discard_button.isHidden() and panel.cancel_button.isHidden()
+    _status_with(panel, jobs=[{**job, "status": "running"}], drafts=[], message="j")
+    assert not panel.cancel_button.isHidden() and panel.cancel_button.isEnabled()
+    panel.close()
+
+
+def test_quiet_poll_shows_why_jobs_are_unavailable(tmp_path: Path, app: QApplication) -> None:
+    panel = _panel(_old_shape(tmp_path), ["alfa"])
+    data = {"projects": ["alfa"], "drafts": [], "jobs": [], "unavailable": "İş deposu kilitli."}
+    result = ToolResult(success=True, status="ok", message="x", data=data)
+    panel.accept_result("code_agent_status", result)
+    assert panel.notice.text() == "İş deposu kilitli."
     panel.close()
 
 

@@ -496,12 +496,13 @@ def build_voice_output_controls(panel: SettingsPanel, speech: QVBoxLayout) -> No
 
     preview_row = QHBoxLayout()
     preview_row.setSpacing(8)
-    panel.tts_preview_button = QPushButton(t("Sesi Test Et / Önizle"))
-    panel.tts_preview_button.setAccessibleName(t("Sesi Test Et / Önizle"))
+    panel.tts_preview_button = QPushButton(t("Sesi dinle"))
+    panel.tts_preview_button.setAccessibleName(t("Sesi dinle"))
     panel.tts_preview_status = meta_label("")
     panel.tts_preview_status.setAccessibleName(t("Ses önizleme durumu"))
     preview_row.addWidget(panel.tts_preview_button)
     preview_row.addWidget(panel.tts_preview_status, 1, Qt.AlignmentFlag.AlignVCenter)
+    preview_row.addStretch()  # durum satırı gizliyken düğme satıra yayılmasın
     speech.addLayout(preview_row)
 
     panel.tts_preview_thread = None
@@ -519,7 +520,7 @@ def sync_voice_output_controls(panel: SettingsPanel) -> None:
     panel.tts_cloud_consent.setVisible(backend in ("edge", "cloud"))
     running = is_thread_running(panel.tts_preview_thread)
     panel.tts_preview_button.setEnabled(not panel._demo)
-    label = t("Önizlemeyi durdur") if running else t("Sesi Test Et / Önizle")
+    label = t("Önizlemeyi durdur") if running else t("Sesi dinle")
     panel.tts_preview_button.setText(label)
 
 

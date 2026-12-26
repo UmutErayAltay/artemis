@@ -7,6 +7,7 @@ import io
 import json
 import struct
 import sys
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -272,6 +273,61 @@ async def test_sidecar_cancel_mid_stream_kills_and_restarts_lazily(tmp_path: Pat
         await asyncio.wait_for(synth.close(), timeout=5.0)
 
 
+async def test_kept_warm_sidecar_is_ready_before_and_after_an_interrupted_answer(
+    tmp_path: Path,
+) -> None:
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    synth = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(script), str(log_dir)),
+    )
+
+    def pids() -> list[str]:
+        return (log_dir / "pids.log").read_text(encoding="utf-8").splitlines()
+
+    async def warmed() -> None:
+        task = synth._warm_task
+        assert task is not None
+        await asyncio.wait_for(asyncio.shield(task), timeout=10.0)
+
+    try:
+        synth.keep_warm()
+        await warmed()
+        assert len(pids()) == 1  # hiç istek gelmeden açıldı
+        await asyncio.wait_for(_collect_chunks(synth, "Merhaba"), timeout=10.0)
+        assert len(pids()) == 1
+
+        cancelled = asyncio.Event()
+        async for _ in synth.stream("SLOW", cancelled):
+            cancelled.set()
+        await warmed()
+        assert len(pids()) == 2  # söz kesildikten sonra kendiliğinden hazır
+    finally:
+        await asyncio.wait_for(synth.close(), timeout=5.0)
+    assert synth._warm_task is None and synth._proc is None
+
+
+async def test_failing_warm_up_is_tried_once_and_close_stops_it(tmp_path: Path) -> None:
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    broken = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"), sidecar_cmd=(sys.executable, "-c", "raise SystemExit(1)")
+    )
+    broken.keep_warm()
+    task = broken._warm_task
+    assert task is not None
+    await asyncio.wait_for(asyncio.shield(task), timeout=10.0)  # hata dışarı sızmaz
+    assert broken._warm_task is task  # kendini yeniden kurup döngüye girmez
+    await broken.close()
+
+    closing = EmaSynthesizer(
+        VoiceConfig(tts_backend="ema"),
+        sidecar_cmd=(sys.executable, str(script), str(log_dir)),
+    )
+    closing.keep_warm()
+    await asyncio.wait_for(closing.close(), timeout=5.0)
+    assert closing._warm_task is None and closing._proc is None
+
+
 async def test_sidecar_unexpected_exit_raises_without_hanging(tmp_path: Path) -> None:
     script, log_dir = _write_fake_sidecar(tmp_path)
     synth = EmaSynthesizer(
@@ -401,3 +457,41 @@ async def test_stream_refuses_to_start_outdated_addon(
         await _collect_chunks(synth, "Merhaba")
     assert str(error.value) == EMA_OUTDATED_MSG
     assert not started
+
+
+async def test_addon_is_verified_once_per_started_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Açılıştan sonraki ikinci istek 13.535 dosyayı boşuna yeniden özetliyordu (2026-12-24).
+    script, log_dir = _write_fake_sidecar(tmp_path)
+    synth = EmaSynthesizer(VoiceConfig(tts_backend="ema"), addon_dir=tmp_path)
+    checks: list[int] = []
+
+    def no_ema() -> None:
+        raise ImportError
+
+    def resolve() -> tuple[str, ...]:
+        checks.append(1)
+        return (sys.executable, str(script), str(log_dir))
+
+    monkeypatch.setattr(synth, "_load", no_ema)
+    monkeypatch.setattr(synth, "_resolve_sidecar_cmd", resolve)
+    try:
+        synth.keep_warm()
+        for text in ("Bir", "İki", "Üç"):  # ilki ısınma sürerken gelir
+            await asyncio.wait_for(_collect_chunks(synth, text), timeout=10.0)
+        assert len(checks) == 1
+
+        await synth.release()
+        await asyncio.wait_for(_collect_chunks(synth, "Dört"), timeout=10.0)
+        assert len(checks) == 2 and synth._keep_warm
+    finally:
+        await asyncio.wait_for(synth.close(), timeout=5.0)
+
+
+def test_verification_stops_when_the_app_closes(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_bytes(b"a")
+    stop = threading.Event()
+    stop.set()
+    with pytest.raises(InterruptedError):
+        ema_pin.tree_digest(tmp_path, stop)

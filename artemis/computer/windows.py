@@ -18,7 +18,7 @@ import functools
 import logging
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any
@@ -550,6 +550,36 @@ def hover(x: int, y: int) -> None:
     _send([_move_event(x, y)])
 
 
+# Fare olayları birleştirilir: uygulama yavaşsa arada kalan noktalar düşer ve köşeler yuvarlanır.
+_DRAG_STEP_SECONDS = 0.008
+
+
+def drag(
+    points: Sequence[tuple[int, int]], should_continue: Callable[[], bool] | None = None
+) -> bool:
+    """Sol düğme basılı, noktaları sırayla gezer (Paint kalemi; ADR 0102). Kesilirse False.
+
+    Düğme her durumda bırakılır; aksi hâlde kullanıcının faresi basılı kalırdı."""
+    _require_windows()
+    down, up = _BUTTON_FLAGS["left"]
+    _send([_move_event(*points[0])])
+    time.sleep(_DRAG_STEP_SECONDS)
+    if should_continue is not None and not should_continue():
+        return False
+    try:
+        _send([_mouse(0, 0, 0, down)])
+        for point in points[1:]:
+            time.sleep(_DRAG_STEP_SECONDS)
+            if should_continue is not None and not should_continue():
+                return False
+            _send([_move_event(*point)])
+        time.sleep(_DRAG_STEP_SECONDS)
+        return True
+    finally:
+        _send([_mouse(0, 0, 0, up)])
+        time.sleep(_DRAG_STEP_SECONDS)
+
+
 def scroll(x: int, y: int, notches: int) -> None:
     """Pozitif = aşağı (tekerlek deltası negatif), WHEEL_DELTA = 120."""
     _require_windows()
@@ -719,6 +749,13 @@ def focused_name(
     timeout: float, runner: Callable[..., Any] | None = None
 ) -> str | None:
     """Odaktaki denetimin UI Automation adını döndürür; okunamazsa veya boşsa None (ADR 0078)."""
+    return _powershell_line(_FOCUS_NAME_SCRIPT, timeout, runner)
+
+
+def _powershell_line(
+    script: str, timeout: float, runner: Callable[..., Any] | None
+) -> str | None:
+    """Sabit betiği gizli PowerShell'de çalıştırır; tek satır çıktı, hata/boşta None."""
     if sys.platform != "win32":
         return None
     import base64
@@ -726,7 +763,7 @@ def focused_name(
 
     from artemis.tools.platform import child_environment
 
-    encoded = base64.b64encode(_FOCUS_NAME_SCRIPT.encode("utf-16-le")).decode("ascii")
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     command = [
         "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
         "-EncodedCommand", encoded,
@@ -743,6 +780,38 @@ def focused_name(
         return None
     name = (completed.stdout or "").replace("\r", " ").replace("\n", " ").strip()[:200].strip()
     return name or None
+
+
+# Müzik çalarlar sayılmaz: Spotify çalarken "video oynuyor" denmesin.
+# ponytail: başka sekmedeki video da "oynuyor" sayılır; o durumda karar yine modeldedir.
+_PLAYING_SCRIPT = r"""$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
+  $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+$mgr = [type]('Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager' +
+  ', Windows.Media.Control, ContentType=WindowsRuntime')
+$task = $asTask.MakeGenericMethod($mgr).Invoke($null, @($mgr::RequestAsync()))
+if (-not $task.Wait(3000)) { exit 4 }
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
+do {
+  foreach ($s in $task.Result.GetSessions()) {
+    if ($s.SourceAppUserModelId -notmatch 'spotify|music|deezer|tidal|itunes|winamp|foobar' -and
+      "$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing') { 'playing'; exit 0 }
+  }
+  Start-Sleep -Milliseconds 300
+} while ($clock.ElapsedMilliseconds -lt $waitMs)
+'idle'
+"""
+
+
+def media_playing(
+    runner: Callable[..., Any] | None = None, *, wait: float = 4.0
+) -> bool | None:
+    """Müzik dışı bir medya oturumu oynuyor mu; başlaması `wait` sn beklenir, okunamazsa None."""
+    script = f"$waitMs = {int(wait * 1000)}\n{_PLAYING_SCRIPT}"
+    out = _powershell_line(script, 10.0, runner)
+    return {"playing": True, "idle": False}.get(out or "")
 
 
 @dataclass(frozen=True)

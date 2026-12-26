@@ -219,6 +219,8 @@ _WINDOW_NATIVE_TYPE = "\n".join(
         '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);',
         '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);',
         '  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);',
+        '  [DllImport("user32.dll")] public static extern void mouse_event('
+        "uint f, int x, int y, int d, UIntPtr e);",
         '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
         '  [DllImport("user32.dll")]',
         "  public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);",
@@ -352,6 +354,9 @@ WINDOW_CONTROL_SCRIPT = "\n".join(
         "  switch ($action) {",
         "    'focus' {",
         "      if ([ArtemisWin]::IsIconic($h)) { [void][ArtemisWin]::ShowWindow($h, 9) }",
+        "      # Neden: Windows öne geçmeyi yalnız son girdiyi üreten sürece verir; boş fare olayı",
+        "      # (hareket ve tık yok) bu hakkı alır (PowerToys'un yöntemi).",
+        "      [ArtemisWin]::mouse_event(0, 0, 0, 0, [UIntPtr]::Zero)",
         "      [void][ArtemisWin]::SetForegroundWindow($h)",
         "      if ([ArtemisWin]::GetForegroundWindow() -ne $h) {",
         "        $fg = [ArtemisWin]::GetForegroundWindow()",

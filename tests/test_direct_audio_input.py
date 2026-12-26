@@ -18,7 +18,7 @@ import pytest
 from artemis.brain.agent_loop import AgentLoop, RunResult
 from artemis.brain.conversation import ConversationContext, TurnRecord
 from artemis.brain.errors import MediaRejectedError, ProviderError
-from artemis.brain.models import Completion, Message
+from artemis.brain.models import AUDIO_NOTE, Completion, Message
 from artemis.brain.providers import (
     AnthropicProvider,
     ClaudeCliProvider,
@@ -527,3 +527,39 @@ def test_settings_panel_direct_audio_input_persists(
     finally:
         panel.deleteLater()
         app.processEvents()
+
+
+async def test_audio_and_its_note_never_reach_claude(tmp_path: Path) -> None:
+    # Vekil sunucu Claude'a giden sesi hatasız atıyordu; model olmayan kaydı duymuş gibi yanıtladı.
+    model = _settings(tmp_path).models["gemini"].model_copy(update={"model": "claude-haiku-5-5"})
+    router = ProviderRouter.__new__(ProviderRouter)
+    audits: list[str] = []
+    router._emit_audit = lambda event, **_: audits.append(event)  # type: ignore[method-assign]
+    router._image_rejected = set()
+    message = Message(role="user", content="Pint aç" + AUDIO_NOTE, audio_wav=WAV)
+    [sent], has_audio, _ = router._prepare_media_messages([message], model, "haiku")
+    assert (sent.content, sent.audio_wav, has_audio) == ("Pint aç", None, False)
+    assert audits == ["audio_input_fallback"]
+
+
+@pytest.mark.parametrize(("deaf", "text"), [(True, "discord aç"), (False, "diskort aç")])
+async def test_cloud_stt_still_runs_when_the_brain_cannot_hear(deaf: bool, text: str) -> None:
+    calls: list[str] = []
+
+    async def run_cmd(text: str, **_kw: Any) -> RunResult:
+        calls.append(text)
+        return RunResult(text="oldu", stop_reason="completed", turn_id="t1")
+
+    ctrl = VoiceController(
+        types.SimpleNamespace(run=run_cmd, cancel_current=lambda: True),  # type: ignore[arg-type]
+        VoiceConfig(direct_audio_input=True), _FakeMic(), _FakeVAD(),
+        _FakeRecognizer(["Artemis diskort aç"]), _FakeTTS(), _FakeSink(),
+        run_command=run_cmd, cloud_recognizer=_FakeRecognizer(["Artemis discord aç"]),
+        brain_deaf=deaf,
+    )
+    try:
+        await ctrl._handle_utterance(AudioSegment(PCM, 0.0, 1.0))
+        await ctrl._settle_active()
+    finally:
+        await ctrl.close()
+    assert calls == [text]

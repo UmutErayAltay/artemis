@@ -153,6 +153,7 @@ def make_pet(
         on_approval=lambda: None,
         on_quit=lambda: None,
         on_submit=lambda text: True,
+        on_steer=lambda: None,
         settings=QSettings(str(ini), QSettings.Format.IniFormat),
         reduced_motion=True,  # rastgele göz kırpma/bakış yok: çıktı tekrarlanabilir
     )

@@ -107,6 +107,7 @@ def _pet_widget(tmp_path: Path, *, reduced_motion: bool = True):
         on_approval=lambda: None,
         on_quit=lambda: None,
         on_submit=lambda _text: True,
+        on_steer=lambda: None,
         settings=settings,
         reduced_motion=reduced_motion,
         pets_dir=tmp_path / "pets",
@@ -168,6 +169,8 @@ def test_item3_click_after_quick_deactivate_does_not_reopen(tmp_path: Path) -> N
 
     _app()
     pet = _pet_widget(tmp_path)
+    steered: list[bool] = []
+    pet._on_steer = lambda: steered.append(True)
     try:
         pet._quick.open()
         assert pet._quick.isVisible()
@@ -194,12 +197,12 @@ def test_item3_click_after_quick_deactivate_does_not_reopen(tmp_path: Path) -> N
         pet.mousePressEvent(press)
         pet.mouseReleaseEvent(release)
         pet._dispatch_clicks()
-        assert not pet._quick.isVisible()
+        assert not pet._quick.isVisible() and steered == []  # yalnız kutuyu kapattı
 
         pet.mousePressEvent(press)
         pet.mouseReleaseEvent(release)
         pet._dispatch_clicks()
-        assert pet._quick.isVisible()
+        assert steered == [True]
     finally:
         pet.close()
 

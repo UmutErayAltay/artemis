@@ -54,3 +54,9 @@ onay sesle verilmemelidir.
 **Sonuç:** Doğrudan sesli komutlar açık kullanıcı izniyle tek adımda bellek içi ekran
 bağlamı kazanır; gizli profilde, tek kapı eksikliğinde veya diske yazma riskinde hiçbir
 ekran görüntüsü üretilmez ve tüm yan etkiler ekranda `SafetyGate` onayına bağlı kalır.
+
+**Ek (2026-12-26): yerel tanıma modeli.** Doğrudan ses açıksa ve beyin modeli ses alıyorsa
+(`ModelConfig.hears_audio`) yerel tanıma hafif modele (`small`) iner; komutu beyin sesten anlar,
+yerelde uyandırma kalır. Claude ses almaz ve aradaki vekil sunucu eki hatasız atıyordu: bu modelde
+ses eki ve notu gönderilmez, seçili tanıma modeli kalır, durum sohbette söylenir. Bilgisayar
+kipine yalnız yazı gider; hafif modelin hataları orada komuta yansır.

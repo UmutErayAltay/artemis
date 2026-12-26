@@ -46,5 +46,7 @@ konuşurken yazının akmasını istiyor. Kullanıcının 33 gerçek klibinde ö
    `LiveTranscriber` protokolüyle takılabilir. Bu ADR yalnız yerel sherpa-onnx'i ekler.
 
 **Sonuçlar:** ek bağımlılık yalnız `[stream]` ekstrasındadır (`sherpa-onnx`, `huggingface-hub`).
+Güncelleme (2026-12-24): kurulu uygulamada pip olmadığından `sherpa-onnx` Windows kurucusuna girer
+(28 MB); ağırlıklar yine dağıtılmaz, özellik açılınca iner.
 Canlı doğruluk %15,4 WER olduğundan metin yalnız ipucudur; yanlış okunan bir canlı kelime hiçbir
 eylem başlatmaz. Windows'ta gerçek mikrofon ve gerçek modelle kabul denemesi ayrıca yapılmalıdır.

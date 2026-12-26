@@ -98,6 +98,9 @@ class EmaSynthesizer:
         self._sidecar_errors: dict[int, str] = {}
         self._sidecar_lock = asyncio.Lock()
         self._req_id = 0
+        self._keep_warm = False
+        self._warm_task: asyncio.Task[None] | None = None
+        self._verify_stop = threading.Event()
 
     def _load(self) -> Any:
         if self._tts is None:
@@ -114,9 +117,10 @@ class EmaSynthesizer:
                 # K9-5/K10-1: kurulumdan sonra exe veya _internal ağacı değişti mi.
                 # Her (yeniden) başlatmada tekrarlanır: _kill_sidecar bayrağı sıfırlar.
                 # Doğrulama başarısızsa sürüm işaretçisine bakılmaksızın exe asla çalışmaz.
+                stop = self._verify_stop = threading.Event()
                 try:
                     ema_pin.verify_ema_executable(exe)
-                    ema_pin.verify_ema_tree(exe.parent)
+                    ema_pin.verify_ema_tree(exe.parent, stop=stop)
                 except RuntimeError as error:
                     if not ema_addon.addon_matches_target_version(exe.parent):
                         raise RuntimeError(EMA_OUTDATED_MSG) from error
@@ -138,6 +142,27 @@ class EmaSynthesizer:
         with self._inference_lock:
             self._tts.say(t("Merhaba."))
 
+    def keep_warm(self) -> None:
+        """Sesli oturumda yan süreci önden yükler; söz kesilip kapanınca yeniden hazırlar.
+
+        İlk isteğe kalınca eklentinin özet denetimi (soğukta 89 sn) ve PyTorch açılışı (2,6 sn)
+        ilk yanıtı geciktiriyordu; hazırken ilk ses 0,2 sn'de geliyor (2026-12-24).
+        """
+        self._keep_warm = True
+        self._schedule_warm()
+
+    def _schedule_warm(self) -> None:
+        if self._keep_warm and (self._warm_task is None or self._warm_task.done()):
+            self._warm_task = asyncio.create_task(self._warm())
+
+    async def _warm(self) -> None:
+        try:
+            async for _ in self.stream(t("Merhaba."), asyncio.Event()):
+                pass
+        except (OSError, RuntimeError) as error:
+            # Aynı hatayı ilk gerçek istek kullanıcıya bildirir.
+            logger.warning("EMA önden hazırlanamadı (%s).", type(error).__name__)
+
     async def stream(self, text: str, cancelled: asyncio.Event) -> AsyncIterator[PCMChunk]:
         if not text.strip():
             return
@@ -145,14 +170,12 @@ class EmaSynthesizer:
             try:
                 self._load()
             except ImportError:
-                cmd = await asyncio.to_thread(self._resolve_sidecar_cmd)  # özet event loop dışında
+                pass  # paketli uygulama: yan süreç kullanılır
             else:
                 async for chunk in self._stream_in_process(text, cancelled):
                     yield chunk
                 return
-        else:
-            cmd = self._sidecar_cmd
-        async for chunk in self._stream_sidecar(cmd, text, cancelled):
+        async for chunk in self._stream_sidecar(text, cancelled):
             yield chunk
 
     async def _stream_in_process(
@@ -299,7 +322,6 @@ class EmaSynthesizer:
 
     async def _stream_sidecar(
         self,
-        cmd: tuple[str, ...],
         text: str,
         cancelled: asyncio.Event,
     ) -> AsyncIterator[PCMChunk]:
@@ -308,6 +330,13 @@ class EmaSynthesizer:
         async with self._sidecar_lock:
             if cancelled.is_set():
                 return
+            cmd: tuple[str, ...] = ()
+            if self._proc is None or self._proc.returncode is not None:
+                # Yalnız yeni süreç açılırken doğrulanır. Kilidin içinde: ısınma sürerken gelen
+                # istek ikinci bir özet başlatmaz. Özet event loop dışında hesaplanır.
+                cmd = await asyncio.to_thread(self._resolve_sidecar_cmd)
+                if cancelled.is_set():
+                    return
             proc = await self._ensure_sidecar(cmd)
             assert proc.stdin is not None and proc.stdout is not None
             self._req_id += 1
@@ -389,8 +418,23 @@ class EmaSynthesizer:
                 if not completed and self._proc is proc:
                     # İstek bitmeden çıkıldı (iptal veya erken durdurma): yan süreç yeniden kurulur.
                     await self._kill_sidecar()
+                if not completed:
+                    self._schedule_warm()
+
+    async def release(self) -> None:
+        """Yan süreci bırakır ama oturum sürer: sonraki başarılı kullanımda yine hazır tutulur."""
+        keep_warm = self._keep_warm
+        await self.close()
+        self._keep_warm = keep_warm
 
     async def close(self) -> None:
+        self._keep_warm = False
+        self._verify_stop.set()
+        warm, self._warm_task = self._warm_task, None
+        if warm is not None and not warm.done():
+            warm.cancel()
+            with suppress(asyncio.CancelledError):
+                await warm
         proc = self._proc
         if proc is None:
             return

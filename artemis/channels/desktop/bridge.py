@@ -77,6 +77,7 @@ from artemis.channels.runtime import (
     Runtime,
     create_runtime,
 )
+from artemis.channels.steering import Steering
 from artemis.channels.telegram.api import TelegramClient, build_telegram_client
 from artemis.channels.voice.adapters import SoundDeviceMicrophone as SoundDeviceMicrophone
 from artemis.channels.voice.contracts import VoiceConfigError
@@ -715,6 +716,13 @@ class DesktopBridge:
                 on_session_start=self._on_computer_session_start,
                 on_session_end=self._on_computer_session_end,
             )
+            self._runtime.context.services["desktop_state"] = (
+                lambda state, message: self._events.put(State(state, message))
+            )
+            self._runtime.runner.steering = Steering(
+                self._runtime.agent,
+                lambda on: self._events.put(State("steering", "on" if on else "off")),
+            )
         except Exception as error:  # noqa: BLE001 - İşçi sınırında traceback/sır sızdırmadan arızayı GUI'ye taşır.
             self._events.put(
                 Failed(
@@ -1045,6 +1053,9 @@ class DesktopBridge:
         if state.startswith("game:"):
             self._events.put(State("voice_game", state.removeprefix("game:")))
             return
+        if state.startswith("direct:"):
+            self._events.put(State("voice_direct", state.removeprefix("direct:")))
+            return
         if state.startswith("heard:"):
             self._events.put(State("voice_heard", state.removeprefix("heard:")))
             return
@@ -1178,6 +1189,24 @@ class DesktopBridge:
             return False
         return True
 
+    def set_steering(self, on: bool) -> bool:
+        """Bilgisayar kipini açar/kapatır (GUI thread'i); kapatmak süren ekran adımını da keser."""
+        runtime, loop = self._runtime, self._loop
+        if runtime is None or loop is None or not self._ready.is_set() or self._shutdown:
+            return False
+        if on and not runtime.context.settings.computer_use.enabled:
+            return False
+        host = runtime.context.services.get("computer_host")
+        steering = runtime.runner.steering
+        running = steering is not None and steering.running
+        if not on and (running or isinstance(host, ComputerHost) and host.active):
+            self.cancel_active()
+        try:
+            asyncio.run_coroutine_threadsafe(runtime.runner.set_steering(on), loop)
+        except RuntimeError:
+            return False
+        return True
+
     def _set_continuous_on_worker(self, enabled: bool) -> None:
         controller = self._voice_controller
         if controller is not None:
@@ -1191,6 +1220,10 @@ class DesktopBridge:
         `ComputerUseConfig.mode` ile aynıdır (accept | auto); başka değer reddedilir.
         """
         return profile_bridge.set_computer_mode(self, mode)
+
+    def set_computer_screen(self, screen: int) -> bool:
+        """Bilgisayar kullanımının ekranı (0: öndeki pencere); Uygula beklemez."""
+        return profile_bridge.update_computer_use(self, {"screen": screen})
 
     def set_work_profile(self, profile: str) -> bool:
         """Çalışma profilini çalışan runtime'da günceller; Uygula beklemez."""

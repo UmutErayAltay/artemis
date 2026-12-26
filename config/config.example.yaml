@@ -415,9 +415,11 @@ memory:
 #   max_minutes: 5           # 0.5-30
 #   screenshot_width: 1280   # 640-2560
 #   active_monitor_only: false # true: çoklu monitörde yalnız ön plan penceresinin ekranını yakalar (VLM tokenini yarıya indirir)
+#   screen: 0                # 0: öndeki pencere | 1: ana ekran | 2, 3...: soldan sağa; iş yalnız o ekranda yapılır, adı geçen uygulama oraya çekilir (ADR 0103)
 #   step_delay_seconds: 0.3  # 0-3
 #   mode: accept             # accept: adımlar sorulur | auto: sormaz (Esc durdurur)
 #   observation: uia         # uia: yalnız UI Automation öğe listesi (varsayılan; görsel olmayan model de çalışır) | screen: görüntü | both: ikisi birden | hybrid: öğe listesi, gerektiğinde (boş liste, OCR yedeği, engel) görüntü (ADR 0073, 0078)
+#   draw_web_images: false   # true: "Paint'te ... çiz" isteğinde hazır çizim yoksa internette (Wikimedia) resim arar; yalnız çizilecek konu dışarı gider (ADR 0102)
 
 # Dikte kipi (ADR 0057): kısayola bas, konuş, tekrar bas; tanınan metin odaktaki uygulamaya
 # yazılır. Komut DEĞİLDİR: metin geçmişe ya da hafızaya gitmez; modele de gitmez, yalnız
@@ -493,3 +495,6 @@ memory:
 openrouter_base_url: https://openrouter.ai/api/v1
 anthropic_base_url: https://api.anthropic.com/v1
 ollama_base_url: http://127.0.0.1:11434
+# true: iş biter bitmez yerel Ollama modelleri ekran kartından boşaltılır; sonraki komut modelin
+# yeniden yüklenmesini (2,5-3 sn) bekler.
+unload_local_models: false

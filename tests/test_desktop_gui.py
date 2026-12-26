@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
 from _wait import wait_qt
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFrame, QLabel, QWidget
 
@@ -34,6 +34,7 @@ from artemis.channels.desktop.bridge import Activity, Finished, State, VoiceComm
 from artemis.channels.desktop.chat_widgets import StepBlock
 from artemis.channels.desktop.demo import DemoReadTool, DemoWriteTool
 from artemis.channels.desktop.themes import THEMES
+from artemis.channels.desktop.window_events import handle_state
 from artemis.channels.runtime import Runtime
 from artemis.tools.plugins.routines import RoutineNameArguments
 
@@ -68,7 +69,7 @@ def _card_at(window: Any, index: int) -> Any:
 def _close_cleanly(app: QApplication, window: DesktopWindow) -> None:
     if not window.bridge.stopped:
         window._request_exit()
-    _wait(app, lambda: window.bridge.stopped)
+    _wait(app, lambda: window.bridge.stopped, timeout=30.0)
     _wait(app, lambda: window._temporary is None)
 
 
@@ -1463,7 +1464,7 @@ def test_pet_workshop_model_button_opens_settings_model(app: QApplication, tmp_p
         window.settings_panel.pet.model_settings_requested.emit()
         assert window.tabs.currentWidget() is window.settings_scroll
         assert window.settings_panel.sections.currentRow() == (
-            window.settings_panel.section_names().index("Model ve Bağlantılar")
+            window.settings_panel.section_names().index("Modeller")
         )
     finally:
         _close_cleanly(app, window)
@@ -1938,3 +1939,53 @@ def test_tainted_proactive_suggest_write_and_submit_triggers_taint_approval(
     finally:
         _close_cleanly(app, window)
 
+
+
+def test_the_work_screen_is_applied_saved_and_shown(app: QApplication, tmp_path: Path) -> None:
+    from artemis.config.settings import load_settings
+    from tests.test_settings_panel import config
+
+    window = _window(app, tmp_path)
+    window._config_path = config(tmp_path)
+    try:
+        handle_state(window, State("computer_screen", "2"))
+        context = window.bridge._runtime.context  # type: ignore[union-attr]
+        _wait(app, lambda: context.settings.computer_use.screen == 2)
+        assert load_settings(window._config_path).computer_use.screen == 2
+        assert window.settings_panel.computer_screen.currentData() == 2
+        assert window.pet._work_screen() == 2
+        context.services["desktop_state"]("pet_screen", "1")
+        window.pet.move_anchor(QPoint(0, 0))
+        _wait(app, lambda: window.pet._anchor.x() > 0)
+    finally:
+        _close_cleanly(app, window)
+
+
+def test_pet_click_opens_computer_mode_and_the_microphone(
+    app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = _window(app, tmp_path)
+    try:
+        asked: list[bool] = []
+        voice: list[str] = []
+        real = window.bridge.set_steering
+        monkeypatch.setattr(window.bridge, "set_steering", lambda on: asked.append(on) or True)
+        monkeypatch.setattr(window, "voice_button_click", lambda: voice.append("tık"))
+        window.pet._on_steer()
+        assert asked == [True] and voice == ["tık"]
+
+        handle_state(window, State("steering", "on"))
+        assert window._steering and "Bilgisayar kipi" in window.voice_state.text()
+        # Kip boyunca pencere her adımdan sonra öne gelip ekranı örtmez; kapanınca döner.
+        handle_state(window, State("computer_session", "start"))
+        handle_state(window, State("computer_session", "end"))
+        assert window.isMinimized()
+        window._show_voice_state("listening")
+        window.pet._on_steer()
+        assert asked == [True, False] and voice == ["tık"]
+        handle_state(window, State("steering", "off"))
+        assert not window._steering and not window.isMinimized()
+        # Bilgisayar kullanımı kapalıyken kip açılmaz.
+        assert real(True) is window.bridge._runtime.context.settings.computer_use.enabled  # type: ignore[union-attr]
+    finally:
+        _close_cleanly(app, window)

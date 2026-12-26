@@ -24,7 +24,6 @@
   "Piper sesi ({voice}) kurulu değil; Ses > Modeller ve ölçüm sekmesinden indirebilirsin.": "Piper voice ({voice}) is not installed; you can download it in Voice > Models & metrics.",
   "Piper sesi": "Piper voice",
   "Piper sesi Türkçe; İngilizce yanıtlar için Edge ya da bulut ses seç.": "The Piper voice is Turkish; for English replies, choose Edge or a cloud voice.",
-  "Ses Gecikmesi ve Kalite": "Voice Latency & Quality",
   "Ses açılıp kapatıldığında gecikme ve kalite özeti burada görünür.": "Latency and quality summary appears here once voice is used.",
   "Ses ölçüm klasörü okunamadı.": "Voice telemetry directory could not be read.",
   "Ses ölçüm klasöründe henüz rapor dosyası yok.": "No telemetry report files in the voice telemetry folder yet.",
@@ -33,7 +32,6 @@
   "Ses önizleme başarısız ({error_type}).": "Voice preview failed ({error_type}).",
   "Ses önizlenemedi.": "Voice preview failed.",
   "Ses önizleniyor…": "Previewing voice…",
-  "Sesi Test Et / Önizle": "Test / Preview Voice",
   "Tamamlanan: {completed} · Reddedilen: {rejected} · Yarım/Hata: {aborted} · Sessiz: {no_audio}": "Completed: {completed} · Rejected: {rejected} · Aborted/Error: {aborted} · No audio: {no_audio}",
   "Tanıma dili": "Recognition language",
   "Türkçe + İngilizce terimler": "Turkish + English terms",
@@ -47,5 +45,7 @@
   "Önizleme tamamlandı.": "Preview completed.",
   "Önizlemeyi durdur": "Stop preview",
   "Ücretli model için 'Ücretli modele izin ver'i işaretle.": "Check 'Allow paid model' for a paid model.",
-  "İlk ses gecikmesi P50: {p50} · P90: {p90} (Son oturum P50: {lp50} · P90: {lp90})": "First audio latency P50: {p50} · P90: {p90} (Latest session P50: {lp50} · P90: {lp90})"
+  "İlk ses gecikmesi P50: {p50} · P90: {p90} (Son oturum P50: {lp50} · P90: {lp90})": "First audio latency P50: {p50} · P90: {p90} (Latest session P50: {lp50} · P90: {lp90})",
+  "Gecikme ve kalite": "Latency & quality",
+  "Sesi dinle": "Play voice"
 }

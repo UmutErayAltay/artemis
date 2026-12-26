@@ -538,3 +538,26 @@ def test_select_all_note_replaces_misleading_unchanged_warning() -> None:
     assert "metin seçildi" in note and "değişmedi" not in note
     other = summarize_observation_change(snap, snap, Action(type="key", keys="ctrl+l", reason="s"))
     assert "değişmedi" in other
+
+
+def test_crowded_element_list_fits_the_model_window_and_keeps_the_target() -> None:
+    # 200 öğe ~6600 token: 6144/8192 pencereli yerel modelde istek hiç işlenmiyordu.
+    from artemis.computer.planner import elements_char_budget, fit_elements, render_elements
+    from artemis.computer.windows import UiElement
+
+    def make(number: int, kind: str, name: str, interactive: bool) -> UiElement:
+        return UiElement(number, kind, name, (0, number, 300, 24), interactive, False)
+
+    tabs = [make(i, "TabItem", f"Sekme başlığı {i}", True) for i in range(1, 15)]
+    links = [make(i, "Hyperlink", f"Uzun video başlığı numara {i}", True) for i in range(15, 110)]
+    texts = [make(i, "Text", f"Uzun video başlığı numara {i - 95}", False) for i in range(110, 200)]
+    texts.append(make(200, "Text", "One Piece 1123. Bölüm", False))
+    every = [*tabs, *links, *texts]
+    budget = elements_char_budget(6144, 0)
+    shown = fit_elements(every, "one piece 1123. bölümü aç", budget)
+    assert budget is not None and len(render_elements(shown)) <= budget + 200
+    assert {item.id for item in tabs} <= {item.id for item in shown}
+    assert 200 in {item.id for item in shown}
+    assert [item.id for item in shown] == sorted(item.id for item in shown)
+    assert fit_elements(every, "hedef", None) == every
+    assert fit_elements(tabs, "hedef", budget) == tabs

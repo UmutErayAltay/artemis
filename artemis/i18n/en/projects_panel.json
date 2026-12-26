@@ -44,7 +44,6 @@
   "Durduruldu": "Stopped",
   "Durduruluyor": "Stopping",
   "Durum": "Status",
-  "Durum bekleniyor.": "Waiting for status.",
   "Durumu yenile": "Refresh status",
   "Durumu yenile: listeyi şimdi yeniden okur. Taslağı onayla ve başlat: seçili taslağı ajanda çalıştırır; onay penceresi tam kapsamı gösterir. Ajan Artemis kapısı dışında da çalışabilir.": "Refresh status: reloads the list now. Approve and start draft: runs the selected draft in the agent; the confirmation dialog shows the full scope. The agent may also operate outside the Artemis gate.",
   "Ekle…": "Add…",

@@ -31,7 +31,6 @@
   "Bu takma ad kullanımda; başka bir ad yazın.": "This alias is already in use; enter another name.",
   "Bu türde model yok.": "No models of this kind.",
   "Claude Code CLI bulunamadı. Kur ve Claude Code ile giriş yap.": "Claude Code CLI not found. Install it and sign in with Claude Code.",
-  "Claude Code CLI bulundu: {found}": "Claude Code CLI found: {found}",
   "Claude Code deneniyor…": "Testing Claude Code…",
   "Claude aboneliği": "Claude subscription",
   "Demo modunda bağlantılar ve modeller değiştirilmez.": "Connections and models cannot be changed in demo mode.",
@@ -108,5 +107,7 @@
   "{model} testi hata ile sonlandı (kod {code}).": "{model} test ended with an error (code {code}).",
   "{model} testi sürüyor; bitmesini bekle.": "{model} test is running; wait for it to finish.",
   "{model} testi sürüyor; bitmesini bekleyin.": "{model} test is running; wait for it to finish.",
-  "{role} kaldırılamaz; önce Rol'den {button} kapat.": "{role} cannot be removed; turn off {button} under Role first."
+  "{role} kaldırılamaz; önce Rol'den {button} kapat.": "{role} cannot be removed; turn off {button} under Role first.",
+  "Bağlantıyı kaydet": "Save connection",
+  "Bağlantıyı sil": "Delete connection"
 }

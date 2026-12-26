@@ -17,6 +17,14 @@ class ToolCall(BaseModel):
     extra_content: dict[str, Any] | None = None
 
 
+# Ses eki düşerse bu not da düşer: yoksa model olmayan kaydı duymuş gibi yanıt veriyor.
+AUDIO_NOTE = (
+    "\n[Doğrudan ses kaydı eklendi: yerel transkriptte özellikle yabancı uygulama/oyun "
+    "adlarında yazım hatası olabilir; komutu ekteki ses kaydından anla ve uyandırma "
+    "sözcüğünü yoksay.]"
+)
+
+
 class Message(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

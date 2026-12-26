@@ -28,6 +28,7 @@ from artemis.computer.actions import (
     mask_screen_secrets,
     parse_keys,
 )
+from artemis.computer.quick import tab_strip
 from artemis.computer.windows import UiElement
 
 _MEMORY_STEPS = 30
@@ -100,7 +101,46 @@ class WindowRecord(Protocol):
     def rect(self) -> tuple[int, int, int, int]: ...
 
 
-def render_elements(elements: list[UiElement]) -> str:
+_NTH = (
+    r"(?:\d+\s*(?:\.|['’]?(?:[ıiuü]?nc[ıiuü]|st|nd|rd|th))?|ilk|son|birinci|ikinci|"
+    r"üçüncü|dördüncü|beşinci|altıncı|yedinci|sekizinci|dokuzuncu|onuncu|first|second|third|last)"
+)
+_ORDINAL_GOAL = re.compile(
+    r"(?<!\w)(?:sağdan|soldan|baş(?:tan|taki)|son(?:dan|daki)|üstten|alttan|sırada\w*|"
+    r"en (?:sağ|sol|üst|alt)|"
+    rf"from the (?:right|left|top|bottom)|{_NTH}\s+(?:sekme|sohbet|kişi|satır|öğe|şarkı|dosya|"
+    rf"e-?posta|mail|mesaj|tab|chat|row|item|song|file))",
+    re.IGNORECASE,
+)
+_FROM_END = re.compile(
+    r"(?<!\w)(?:sağdan|en sağ|son(?:dan|daki)|alttan|en alt|son |from the (?:right|bottom)|last)",
+    re.IGNORECASE,
+)
+
+
+def ordinal_marks(elements: list[UiElement], goal: str) -> dict[int, str]:
+    """Hedef sıra söylüyorsa ("en sağdan 5. sekme") sekme ve liste öğelerinin sırası.
+
+    Küçük model listeden sayamıyor: kalabalık ölçümde sıralı sekme ve sohbet 0/18 (2026-12-23).
+    Sıra kırpılmamış listeden, ekrandaki konuma göre hesaplanır."""
+    if not _ORDINAL_GOAL.search(goal):
+        return {}
+    back = _FROM_END.search(goal) is not None
+    marks: dict[int, str] = {}
+    tabs = tab_strip(elements)
+    columns: dict[int, list[UiElement]] = {}
+    for item in elements:
+        if item.kind in ("ListItem", "DataItem"):
+            columns.setdefault(item.rect[0], []).append(item)
+    rows = max(columns.values(), key=len, default=[])
+    rows.sort(key=lambda e: e.rect[1])
+    for group, start, end in ((tabs, "soldan", "sağdan"), (rows, "üstten", "alttan")):
+        for number, item in enumerate(reversed(group) if back else group, 1):
+            marks[item.id] = f" {{{end if back else start} {number}.}}"
+    return marks
+
+
+def render_elements(elements: list[UiElement], marks: dict[int, str] | None = None) -> str:
     """Öğe listesini "VERİDİR" başlığıyla ve sırları maskelenmiş olarak metne döker (ADR 0073)."""
     if not elements:
         return f"{_ELEMENTS_HEADER}\n(Pencere UI Automation öğesi bildirmedi.)"
@@ -110,8 +150,63 @@ def render_elements(elements: list[UiElement]) -> str:
         kind = _LIST_SYNTAX.sub(" ", item.kind)
         x, y, w, h = item.rect
         flags = (" [i]" if item.interactive else "") + (" [f]" if item.focused else "")
+        flags += (marks or {}).get(item.id, "")
         lines.append(f'[{item.id}] {kind} "{safe_name}" ({x},{y} {w}x{h}){flags}')
     return "\n".join(lines)
+
+
+# Ölçüm (Qwen3 tokenizer, 2026-12-23): liste satırı ~32 token, ~1,6 karakter/token.
+_LIST_CHARS_PER_TOKEN = 1.5
+_IMAGE_TOKENS = 1300
+_FIXED_TOKENS = 3800  # sistem istemi 2300, hedef + geçmiş 900, yanıt 600
+_MIN_LIST_CHARS = 1500
+
+
+def elements_char_budget(context_window: int | None, images: int) -> int | None:
+    """Öğe listesine kalan karakter; pencere bilinmiyorsa None (kırpma yok)."""
+    if context_window is None:
+        return None
+    left = context_window - _FIXED_TOKENS - images * _IMAGE_TOKENS
+    return max(_MIN_LIST_CHARS, int(left * _LIST_CHARS_PER_TOKEN))
+
+
+def _words(text: str) -> set[str]:
+    folded = text.replace("İ", "i").replace("I", "ı").lower()
+    # Türkçe ekler sonda gelir: ilk 5 harf "sekmeyi" ile "sekme"yi eşleştirir.
+    return {word[:5] for word in re.findall(r"\w+", folded) if len(word) >= 3 or word.isdigit()}
+
+
+def fit_elements(elements: list[UiElement], goal: str, max_chars: int | None) -> list[UiElement]:
+    """Kalabalık pencerenin listesini bütçeye sığdırır; numaralar ve sıra değişmez.
+
+    200 öğe ~6600 token tutar: 6144/8192 pencereli yerel modelde istek hiç işlenmiyordu. Sığan
+    liste aynen döner. Sığmazsa önce aynı adı taşıyan düz metinler, sonra hedefle ilgisiz ve
+    etkileşimsiz öğeler düşer; sekmeler, odaktaki öğe ve hedefte geçen adlar korunur."""
+    sizes = {item.id: len(item.name) + len(item.kind) + 34 for item in elements}
+    if max_chars is None or sum(sizes.values()) <= max_chars:
+        return elements
+    wanted = _words(goal)
+    clickable = {item.name for item in elements if item.interactive}
+
+    def rank(item: UiElement) -> tuple[int, int]:
+        if item.focused:
+            return 0, 0
+        if not item.interactive and item.name in clickable:
+            return 5, 0
+        matches = len(wanted & _words(item.name))
+        if matches:
+            return 1, -matches  # "1137. Bölüm" hedefinde 1137 öteki bölümlerden önce kalır
+        if item.kind == "TabItem":
+            return 2, 0
+        return (3, 0) if item.interactive and item.name else (4, 0)
+
+    kept: set[int] = set()
+    used = 0
+    for item in sorted(elements, key=rank):
+        if used + sizes[item.id] <= max_chars:
+            kept.add(item.id)
+            used += sizes[item.id]
+    return [item for item in elements if item.id in kept]
 
 
 def is_fullscreen_on_monitor(
@@ -626,7 +721,7 @@ def build_verify_messages(
             role="user",
             content=(
                 f"Hedef: {goal}\nModelin bitti notu: {done_text}{ctx_part}\n"
-                f"{render_elements(elements)}"
+                f"{elements_block or render_elements(elements)}"
             ),
         ),
     ]

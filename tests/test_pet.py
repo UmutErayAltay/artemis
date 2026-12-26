@@ -15,7 +15,7 @@ pytest.importorskip("PySide6")
 
 from _wait import wait_qt
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSettings, Qt
-from PySide6.QtGui import QImage, QMouseEvent
+from PySide6.QtGui import QGuiApplication, QImage, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -64,6 +64,7 @@ def made(app: QApplication, tmp_path: Path) -> Any:
             on_approval=calls.cb("approval"),
             on_quit=calls.cb("quit"),
             on_submit=calls.submit,
+            on_steer=calls.cb("steer"),
             settings=QSettings(str(tmp_path / "pet.ini"), QSettings.Format.IniFormat),
             **kwargs,
         )
@@ -255,20 +256,62 @@ def _click(pet: PetWidget, times: int = 1) -> None:
         QTest.mouseClick(pet, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, center)
 
 
-def test_one_click_opens_quick_box_below_pet(app: QApplication, made: Any) -> None:
+def test_one_click_and_the_menu_toggle_computer_mode(app: QApplication, made: Any) -> None:
+    pet, calls = made()
+    pet._click_delay_ms = 0
+    pet.show()
+    _click(pet)
+    _wait(app, lambda: calls.log == ["steer"])
+    assert not pet._quick.isVisible()
+    pet.set_steering(True)
+    assert "Bilgisayar kipi" in pet.toolTip() and "açık" in pet._bubble_text
+    steer = next(a for a in pet.build_menu().actions() if a.text() == "Bilgisayar kipi")
+    assert steer.isChecked()
+    steer.trigger()
+    assert calls.log == ["steer", "steer"]
+    pet.set_steering(False)
+    assert "Bilgisayar kipi" not in pet.toolTip()
+
+
+def test_the_menu_offers_the_work_screens(
+    app: QApplication, made: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pet, _ = made()
+    picked: list[int] = []
+    pet._on_screen, pet._work_screen = picked.append, lambda: 2
+
+    def submenu() -> list[Any]:
+        found = [a.menu() for a in pet.build_menu().actions() if a.text() == "Çalışacağı ekran"]
+        return found[0].actions() if found else []
+
+    assert submenu() == []  # tek ekranda seçecek bir şey yok
+    monkeypatch.setattr(QGuiApplication, "screens", lambda: [app.primaryScreen()] * 2)
+    actions = submenu()
+    assert [a.text() for a in actions] == ["Öndeki pencere", "1. ekran (ana)", "2. ekran"]
+    assert [a.isChecked() for a in actions] == [False, False, True]
+    actions[1].trigger()
+    assert picked == [1]
+    pet.move_anchor(QPoint(0, 0))
+    pet.move_to_screen(1)
+    area = app.primaryScreen().availableGeometry()
+    assert pet._anchor.x() > area.center().x() and pet._anchor.y() > area.center().y()
+
+
+def test_quick_box_opens_from_the_menu_below_pet(app: QApplication, made: Any) -> None:
     pet, calls = made()
     pet._click_delay_ms = 0
     pet.show()
     pet.move_anchor(QPoint(200, 200))
     start = QPoint(pet.pos())
-    _click(pet)
+    next(a for a in pet.build_menu().actions() if a.text() == "Pete yaz").trigger()
     _wait(app, lambda: pet._quick.isVisible())
     assert calls.log == [] and pet.pos() == start
     assert pet._quick.y() >= 200 + BODY  # gövdenin altında
     pet.move_anchor(QPoint(300, 220))  # pet taşınınca kutu izler
     assert pet._quick.y() >= 220 + BODY and pet._quick.x() != 200
-    _click(pet)  # ikinci tek tık kapatır
+    _click(pet)  # açık kutuyu tek tık kapatır, kipi açmaz
     _wait(app, lambda: not pet._quick.isVisible())
+    assert calls.log == []
 
 
 def test_quick_box_flips_above_near_screen_bottom(made: Any) -> None:
@@ -389,7 +432,9 @@ def test_menu_entries_and_hide_is_persisted(made: Any) -> None:
     pet.show()
     menu = pet.build_menu()
     labels = [a.text() for a in menu.actions() if not a.isSeparator()]
-    assert labels == ["Paneli aç", "Hızlı komut", "Sesi aç", "Peti gizle", "Kapat"]
+    assert labels == [
+        "Paneli aç", "Bilgisayar kipi", "Hızlı komut", "Pete yaz", "Sesi aç", "Peti gizle", "Kapat"
+    ]
     pet.set_voice("listening")
     assert "Sesi kapat" in [a.text() for a in pet.build_menu().actions()]
     menu.actions()[0].trigger()
@@ -443,6 +488,7 @@ def test_position_restored_from_settings(app: QApplication, tmp_path: Path) -> N
         on_approval=lambda: None,
         on_quit=lambda: None,
         on_submit=lambda text: True,
+        on_steer=lambda: None,
         settings=settings,
     )
     assert pet._anchor == QPoint(33, 44)

@@ -21,9 +21,18 @@ from artemis.tools.app_resolver import (
     similarity,
 )
 from artemis.tools.base import BaseTool, ContentKind, Risk, ToolContext, ToolResult, run_blocking
+from artemis.tools.open_targets import (
+    about_a_page,
+    is_default_browser,
+    names_browser,
+    names_site,
+    open_window_for,
+    site_asked,
+)
 from artemis.tools.platform import UnsupportedPlatformError, WindowsDesktop, desktop_service
 from artemis.tools.processes import DesktopProcessResult, run_desktop_action
 from artemis.tools.registry import register_tool
+from artemis.tools.system_control import SystemControl
 
 
 class EmptyArguments(BaseModel):
@@ -126,6 +135,13 @@ def _unresolved(name: str, match: AppMatch, *, action: str) -> ToolResult:
     )
 
 
+def _process_name(executable: str) -> str:
+    try:
+        return WindowsDesktop._application_process_name(executable)
+    except ValueError:  # süreç adı bilinmiyor: açık pencere aranamaz
+        return ""
+
+
 def _uninstaller(name: str | None) -> bool:
     return name is not None and any(word in name.casefold() for word in UNINSTALL_WORDS)
 
@@ -210,6 +226,18 @@ class OpenApplication(BaseTool):
     async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
         args = cast(OpenApplicationArguments, arguments)
         match = application_match(context, args.name, fuzzy=True)
+        # Adres sabit listeden, kullanıcının kendi sözüyle seçilir: veri taşıyamadığı için
+        # `open_url`'deki lekeli tur sorusu (ADR 0077) burada gerekmez.
+        site = site_asked(context.user_text) if args.file_path is None else None
+        if site is not None and match.kind != "exact" and names_site(args.name, site[0]):
+            return await OpenURL().execute(URLArguments(url=site[1]), context)
+        screen = context.settings.computer_use.enabled
+        content = about_a_page(context.user_text) and not names_browser(args.name)
+        if match.kind == "none" and screen and content:
+            return ToolResult(status="error", message=t(
+                "Bu adda bir uygulama yok. Site, video ya da dizi adıysa işi computer_use ile "
+                "tarayıcıda yap."
+            ))
         misheard = _misheard(context, match)
         if misheard is not None and misheard[1].kind == "ambiguous":
             return _unresolved(*misheard, action=t("açma"))
@@ -230,7 +258,20 @@ class OpenApplication(BaseTool):
             context.audit.emit(
                 "app_resolution", turn_id=context.turn_id, application=match.name, kind="fuzzy"
             )
-        result = await self._open(args, executable, context)
+        focused = args.file_path is None and await self._focus_open(executable, context)
+        if focused:
+            result = ToolResult(
+                success=True, status="ok", data={"window_verified": True, "already_open": True},
+                message=t("Uygulama zaten açıktı; penceresi öne getirildi."),
+            )
+        else:
+            result = await self._open(args, executable, context)
+        if focused and site is not None and is_default_browser(_process_name(executable)):
+            page = await OpenURL().execute(URLArguments(url=site[1]), context)
+            result = result.model_copy(update={
+                "success": page.success, "status": page.status,
+                "message": f"{result.message} {page.message}",
+            })
         if match.kind != "fuzzy":
             return result
         return result.model_copy(update={
@@ -239,6 +280,24 @@ class OpenApplication(BaseTool):
             ),
             "data": {**result.data, "application": match.name, "requested": args.name},
         })
+
+    async def _focus_open(self, executable: str, context: ToolContext) -> bool:
+        """Zaten açık uygulamanın penceresini öne alır; açık değilse ya da olmazsa False."""
+        control = context.services.get("system_control")
+        if control is None:
+            if "desktop" in context.services:  # sahte masaüstü gerçek pencerelere dokunmaz
+                return False
+            control = SystemControl(timeout=context.settings.system_control.timeout_seconds)
+        process = _process_name(executable)
+        try:
+            listed = await run_blocking(control.list_windows)
+            window = open_window_for(process, listed.windows, context.user_text)
+            if window is None:
+                return False
+            outcome = await run_blocking(control.control_window, window.id, "focus")
+        except (AttributeError, OSError, RuntimeError, ValueError):
+            return False
+        return bool(outcome.status == "ok")
 
     async def _open(
         self, args: OpenApplicationArguments, executable: str, context: ToolContext

@@ -16,8 +16,16 @@ from artemis.brain.errors import ProviderError
 from artemis.brain.models import Message
 from artemis.brain.ollama_options import OLLAMA_CALL_OPTIONS
 from artemis.brain.providers import Provider
-from artemis.computer.actions import Action, mask_screen_secrets, parse_action, parse_verdict
+from artemis.brain.strict_rules import wants_fullscreen, wants_playback
+from artemis.computer.actions import (
+    Action,
+    action_schema,
+    mask_screen_secrets,
+    parse_action,
+    parse_verdict,
+)
 from artemis.computer.navigation import (
+    BROWSER_PROCESSES,
     EpisodeGoal,
     build_verify_context,
     check_episode_goal,
@@ -36,11 +44,15 @@ if TYPE_CHECKING:
 
 # Doğrulama hiç çalışamadıysa kanıt bu önekle başlar; düzeltme turu (session.py) buna bakar.
 VERIFY_NOT_RUN = "Doğrulama çalışamadı"
+VIDEO_IDLE = "video oynamıyor"
+F_FAILED = (
+    '"f" işe yaramadı: klavye videoda değil. Videonun ortasına çift tıkla (Document '
+    'öğesi, "double": true); hâlâ tam ekran olmadıysa ondan sonra "f" gönder.'
+)
 
 # #119: eylem JSON'u kısadır; model oturum boyunca bellekte sıcak kalır (yalnız Ollama okur).
 _ACTION_NUM_PREDICT = 512
 _KEEP_ALIVE = "10m"
-_ACTION_SCHEMA = Action.model_json_schema()
 
 
 class VerifyMixin(ObservationMixin):
@@ -53,6 +65,9 @@ class VerifyMixin(ObservationMixin):
     _last_typed: tuple[str, int | None] | None
     _episode_goal: EpisodeGoal | None
     _initial_title: str | None
+    _goal: str
+    _fullscreen_tried: bool
+    _playing_read: tuple[int, bool | None] | None
     _toggles_first: dict[str, str]
     _toggles_last: dict[str, str]
     _clock: Callable[[], float]
@@ -73,12 +88,79 @@ class VerifyMixin(ObservationMixin):
             self._toggles_first.setdefault(name, state)
             self._toggles_last[name] = state
 
+    async def _fullscreen_state(self) -> bool | None:
+        """Tarayıcıda istenen tam ekran gerçekten açık mı; istenmediyse/okunamazsa None."""
+        return await self._is_fullscreen() if wants_fullscreen(self._goal) else None
+
+    async def _is_fullscreen(self) -> bool | None:
+        """Öndeki tarayıcı penceresi tam ekran mı; tarayıcı değilse/okunamazsa None.
+
+        Büyütülmüş pencere ekrandan birkaç piksel taşar, tam ekran olan ekranla birebir aynıdır."""
+        try:
+            _, rect = await asyncio.to_thread(self._backend.foreground_window)
+            exe, _ = await asyncio.to_thread(self._backend.foreground_process)
+            monitors = await asyncio.to_thread(self._backend.monitors)
+        except (OSError, RuntimeError):
+            return None
+        if exe.replace("\\", "/").rsplit("/", 1)[-1].casefold() not in BROWSER_PROCESSES:
+            return None
+        return any(
+            all(abs(a - b) <= 2 for a, b in zip(rect, (x, y, x + w, y + h), strict=True))
+            for x, y, w, h in monitors
+        )
+
+    async def _playing_state(self) -> bool | None:
+        """Tarayıcıda başlatılması istenen video oynuyor mu; istenmediyse/okunamazsa None.
+
+        Model sekmeyi açıp "başlattım" diyor, doğrulama modeli de kabul ediyordu (2026-12-24).
+        Kanıt Windows'un medya oturumudur; aynı adımda bir kez okunur."""
+        reader = getattr(self._backend, "media_playing", None)
+        if not callable(reader) or not wants_playback(self._goal):
+            return None
+        if self._playing_read is None or self._playing_read[0] != self._steps:
+            try:
+                exe, _ = await asyncio.to_thread(self._backend.foreground_process)
+                browser = exe.replace("\\", "/").rsplit("/", 1)[-1].casefold() in BROWSER_PROCESSES
+                state = await asyncio.to_thread(reader) if browser else None
+            except (OSError, RuntimeError):
+                state = None
+            self._playing_read = (self._steps, state)
+        return self._playing_read[1]
+
+    async def _became_fullscreen(self) -> bool:
+        """"f" sonrası; geçiş ~1 sn sürer, erken "olmadı" demek modele geri kapattırırdı."""
+        for _ in range(4):
+            if await self._fullscreen_state() is not False:
+                return True  # açıldı, istenmedi ya da okunamadı
+            await self._sleep(0.3)
+        return False
+
+    async def _fullscreen_step(self) -> Action | None:
+        """Model bitti derken tam ekran açık değilse oynatıcının "f" kısayolu (oturumda bir kez).
+
+        Yazı alanı odaktaysa "f" metne yazılırdı: basılmaz, karar doğrulamaya kalır."""
+        typing = any(e.focused and e.kind in ("Edit", "ComboBox") for e in self._elements.values())
+        if self._fullscreen_tried or typing or await self._fullscreen_state() is not False:
+            return None
+        if await self._playing_state() is False:
+            return None  # önce video başlamalı; "f" oynatıcı açılmadan boşa gider
+        self._fullscreen_tried = True
+        return Action(type="key", keys="f", reason="Videoyu tam ekran yapıyorum")
+
     async def _verify(self, goal: str, turn_id: str, done_text: str, limit: float) -> SessionResult:
         """`done` sonrası taze görüntüyle (ya da `uia` kipinde öğe listesiyle) sonucu doğrular.
 
         Doğrulama çalışamazsa (sağlayıcı hatası, süre, Esc) oturum nedeni "error" olmaz: iş
         zaten yapılmış olabilir, yalnız doğrulanamamıştır.
         """
+        if await self._playing_state() is False:
+            evidence = f"{VIDEO_IDLE}; oynat ya da izle düğmesine basılmalı"
+            self._audit.emit(
+                "computer_verify", turn_id=turn_id, verified=False, evidence=evidence,
+                os_check="contradiction",
+            )
+            note = mask_screen_secrets(done_text)
+            return SessionResult("done", note, self._steps, False, evidence)
         verdict, elements, verify_title = await self._verify_with_model(
             goal, done_text, limit
         )
@@ -95,9 +177,11 @@ class VerifyMixin(ObservationMixin):
             # Yalnızca doğrulama anında gözlemlenen öğelerdeki onay kutularına bakılır;
             # önceki pencerelerden kalan `_toggles_last` kayıtları veto üretmez.
             toggle_ok, toggle_text = check_toggle_rules(goal, toggle_states(elements))
+        full_ok = await self._fullscreen_state()
+        full_text = "pencere tam ekran değil"
         vetoes = [
             text
-            for ok, text in ((goal_ok, goal_text), (toggle_ok, toggle_text))
+            for ok, text in ((goal_ok, goal_text), (toggle_ok, toggle_text), (full_ok, full_text))
             if ok is False and text
         ]
         combined_ok = verdict[0] and os_ok is not False and not vetoes
@@ -157,6 +241,7 @@ class VerifyMixin(ObservationMixin):
         elements = elements_list or []
         if elements:
             self._track_toggles(elements)
+        shown = self._fit(elements, len(captured) if with_images else 0)
         toggle_changes = describe_toggle_changes(self._toggles_first, self._toggles_last)
         if toggle_changes:
             context_block = "\n".join(p for p in (context_block, toggle_changes) if p)
@@ -166,7 +251,9 @@ class VerifyMixin(ObservationMixin):
                 done_text=done_text,
                 screens=captured,
                 elements_block=(
-                    "\n" + render_elements(elements) if observation in ("both", "hybrid") else ""
+                    "\n" + render_elements(shown, self._marks)
+                    if observation in ("both", "hybrid")
+                    else ""
                 ),
                 with_images=True,
                 elements=[],
@@ -177,9 +264,9 @@ class VerifyMixin(ObservationMixin):
                 goal=goal,
                 done_text=done_text,
                 screens=(),
-                elements_block="",
+                elements_block=render_elements(shown, self._marks),
                 with_images=False,
-                elements=elements,
+                elements=shown,
                 context_block=context_block,
             )
         try:
@@ -244,7 +331,9 @@ class VerifyMixin(ObservationMixin):
                 return None
             options: dict[str, Any] = {"keep_alive": _KEEP_ALIVE}
             if parse is parse_action:
-                options["format"] = "json" if attempt else _ACTION_SCHEMA
+                options["format"] = "json" if attempt else action_schema(
+                    elements=bool(self._elements), image=self._step_has_image
+                )
                 # Düşünen model kısa tavanda boş/kesik dönebilir: ikinci deneme tam tavanla.
                 if not attempt:
                     options["num_predict"] = _ACTION_NUM_PREDICT

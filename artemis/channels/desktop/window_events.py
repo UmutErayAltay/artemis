@@ -33,6 +33,7 @@ from artemis.channels.desktop.pet import level_from_message
 from artemis.channels.desktop.projects_panel import status_label
 from artemis.channels.desktop.steps import step_line
 from artemis.channels.desktop.text_viewer import open_text_file
+from artemis.channels.desktop.window_status import choose_screen
 from artemis.config.settings import load_settings
 from artemis.config.work_profile import should_suppress_toast
 from artemis.i18n import t
@@ -153,6 +154,27 @@ def _ready_model(message: str) -> str | None:
     return None
 
 
+def _restore_after_computer(window: DesktopWindow) -> None:
+    if getattr(window, "_minimized_for_computer", False):
+        window._minimized_for_computer = False
+        window.showNormal()
+        window.raise_()
+
+
+def _direct_audio_notice(message: str) -> str:
+    kind, _, model = message.partition(":")
+    if kind == "deaf":
+        return t(
+            "{model} sesi dinleyemiyor; doğrudan sesli komut yerine bu bilgisayardaki "
+            "tanıma modelinin yazısı gidiyor. Ses destekleyen bir model seçince tanıma "
+            "Small'a iner."
+        ).format(model=model)
+    return t(
+        "Doğrudan sesli komut için Small tanıma modeli bulunamadı; seçili model yüklü "
+        "kalıyor. Ayarlar > Ses'ten Small'u indirebilirsin."
+    )
+
+
 def handle_state(window: DesktopWindow, event: State) -> None:
     if event.request_id is not None and event.request_id != window._active_request:
         return
@@ -204,10 +226,16 @@ def handle_state(window: DesktopWindow, event: State) -> None:
             ack = getattr(window.bridge, "ack_computer_session", None)
             if callable(ack):
                 ack()
-        elif event.message == "end" and getattr(window, "_minimized_for_computer", False):
-            window._minimized_for_computer = False
-            window.showNormal()
-            window.raise_()
+        elif event.message == "end" and not getattr(window, "_steering", False):
+            _restore_after_computer(window)
+    elif event.state == "steering":
+        window._show_steering(event.message == "on")
+        if not window._steering:
+            _restore_after_computer(window)
+    elif event.state == "computer_screen":
+        choose_screen(window, int(event.message))
+    elif event.state == "pet_screen":
+        window.pet.move_to_screen(int(event.message))
     elif event.state.startswith("selection_"):
         window._show_selection(event.state.removeprefix("selection_"), event.message)
     elif event.state.startswith("dictation_"):
@@ -322,6 +350,8 @@ def handle_state(window: DesktopWindow, event: State) -> None:
             msg = game_messages.get(raw)
         if msg:
             window._append_chat("Artemis", msg)
+    elif event.state == "voice_direct":
+        window._append_chat("Artemis", _direct_audio_notice(event.message))
     elif event.state == "voice_error":
         window._append_chat("Artemis", event.message)
         window.pet.flash_error()

@@ -17,6 +17,7 @@ from artemis.tools.app_resolver import (
     AliasStore,
     AliasStoreError,
     alias_store,
+    closest,
     normalize,
     resolve_application,
     skeleton,
@@ -104,6 +105,15 @@ def test_unseen_catalog_generalizes_without_name_lists() -> None:
         match = resolve_application(apps, {}, spoken)
         assert match.name == name, spoken
     assert resolve_application(apps, {}, "fotoşop").kind == "none"
+
+
+def test_closest_open_window_needs_a_clear_winner() -> None:
+    open_windows = {n: {n} for n in ("claude", "code", "steam", "spotify", "vs code")}
+    for spoken in ("cloud", "laude", "clawde", "klodu"):
+        assert closest({spoken}, open_windows) == "claude", spoken
+    for spoken in ("siteyi", "sepeti", "krom", "teams", "klot"):
+        assert closest({spoken}, open_windows) is None, spoken
+    assert closest({"cloud"}, {}) is None
 
 
 def test_uninstaller_is_never_a_fuzzy_target() -> None:
@@ -241,6 +251,7 @@ async def test_close_never_uses_a_fuzzy_match(tmp_path: Path) -> None:
 
 async def test_remembered_alias_opens_directly_even_in_tainted_turn(tmp_path: Path) -> None:
     context, desktop = _context(tmp_path, close_without_confirmation=["Brave"])
+    context.user_text = "Brev derken Brave'i kastettim."
     saved, _ = await _dispatch(
         context, "app_alias_remember", {"spoken": "Brev!", "application": "brave"}
     )
@@ -275,6 +286,17 @@ async def test_alias_requires_an_allowed_target_and_cannot_shadow_real_names(
     assert alias_store(context.settings.state_dir).load() == {}
 
 
+async def test_alias_is_not_learned_when_user_never_named_the_application(tmp_path: Path) -> None:
+    # 2026-12-21 gerçek turu: önceki mesajdaki içerik adı (One Piece) Brave'e bağlanmıştı.
+    context, _ = _context(tmp_path)
+    context.user_text = "tamam en sağdan 5. sekmeyi aç"
+    result, _ = await _dispatch(
+        context, "app_alias_remember", {"spoken": "One Piece", "application": "Brave"}
+    )
+    assert not result.success
+    assert alias_store(context.settings.state_dir).load() == {}
+
+
 async def test_tainted_alias_write_asks_with_full_arguments(tmp_path: Path) -> None:
     context, _ = _context(tmp_path)
     denied, asked = await _dispatch(
@@ -290,6 +312,7 @@ async def test_tainted_alias_write_asks_with_full_arguments(tmp_path: Path) -> N
 
 async def test_alias_to_uninstaller_still_requires_confirmation(tmp_path: Path) -> None:
     context, desktop = _context(tmp_path)
+    context.user_text = "temizle deyince Uninstall Brave açılsın"
     saved, _ = await _dispatch(
         context, "app_alias_remember", {"spoken": "temizle", "application": "Uninstall Brave"}
     )
@@ -353,6 +376,7 @@ async def test_alias_success_is_reported_only_after_reading_it_back(
     # Yazma sessizce etkisiz kalırsa (ör. senkron klasör geri aldı) başarı denmez.
     context, _ = _context(tmp_path)
     monkeypatch.setattr(AliasStore, "save", lambda self, aliases: None)
+    context.user_text = "Breyv derken Brave'i kastettim."
     result, _ = await _dispatch(
         context, "app_alias_remember", {"spoken": "breyv", "application": "Brave"}
     )
@@ -413,6 +437,7 @@ async def test_auto_mode_remembers_alias_without_approval_and_audits_skip(
     tmp_path: Path,
 ) -> None:
     context, _ = _context(tmp_path, computer_use={"mode": "auto"})
+    context.user_text = "Breyv derken Brave'i kastettim."
     result, asked = await _dispatch(
         context,
         "app_alias_remember",

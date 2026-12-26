@@ -17,7 +17,7 @@ from artemis.brain.errors import (
     RetryableProviderError,
 )
 from artemis.brain.light_mode import is_local_model
-from artemis.brain.models import Completion, Message
+from artemis.brain.models import AUDIO_NOTE, Completion, Message
 from artemis.brain.providers import (
     AnthropicProvider,
     ClaudeCliProvider,
@@ -36,13 +36,14 @@ from artemis.i18n import t
 from artemis.safety.audit import AuditLog
 from artemis.tools.base import ToolDefinition
 
-_AUDIO_CAPABLE_PROVIDERS = frozenset({"openai_compatible", "openrouter"})
 _IMAGE_UNSUPPORTED_PROVIDERS = frozenset({"claude_cli"})
 
 
 def _strip_audio(messages: list[Message]) -> list[Message]:
     return [
-        m.model_copy(update={"audio_wav": None}) if m.audio_wav is not None else m
+        m.model_copy(update={"audio_wav": None, "content": m.content.replace(AUDIO_NOTE, "")})
+        if m.audio_wav is not None
+        else m
         for m in messages
     ]
 
@@ -177,7 +178,7 @@ class ProviderRouter:
     ) -> tuple[list[Message], bool, bool]:
         has_audio = any(m.audio_wav is not None for m in messages)
         has_image = any(m.image_png is not None for m in messages)
-        if has_audio and model.provider not in _AUDIO_CAPABLE_PROVIDERS:
+        if has_audio and not model.hears_audio:
             messages = _strip_audio(messages)
             self._emit_audit(
                 "audio_input_fallback",

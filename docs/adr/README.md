@@ -102,3 +102,8 @@ Bu dizin Artemis'in mimari kararlarını numaralı kayıtlar olarak tutar; aşa�
 - [0098 — Bench küme ayrımı (dev/heldout/taze), parametreli varyantlar ve güven aralığı](0098-bench-kume-ayrimi-varyant-ve-guven-araligi.md)
 - [0099 — Video sarma Windows medya oturumuyla](0099-medya-oturumunda-video-sarma.md)
 - [0100 — Hafif kipte geçmiş asistan düz yazısı yerine olgu satırı ve tekrar temizliği](0100-hafif-kip-gecmis-olgu-satiri.md)
+- [0101 — Bilgisayar kipi: kullanıcı ekranı adım adım yönlendirir](0101-bilgisayar-kipi.md)
+- [0102 — Paint'te çizim: çizgileri model değil kod çeker](0102-paint-cizimi.md)
+- [0103 — Çalışma ekranı: ekranı kullanıcı, pencereyi kod seçer](0103-calisma-ekrani.md)
+- [0104 — Sık ekran komutları modelsiz yapılır](0104-modelsiz-kisa-yol.md)
+- [0105 — Söze girince Artemis susar; kipte "Artemis" denmez](0105-soze-girince-susma.md)

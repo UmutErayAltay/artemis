@@ -9,7 +9,14 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from artemis.brain.strict_rules import destructive_unrequested
+from artemis.brain.strict_rules import (
+    close_unrequested,
+    contact_unrequested,
+    destructive_unrequested,
+    is_close_name,
+    is_minimize_name,
+    minimize_unrequested,
+)
 from artemis.computer.actions import (
     Action,
     mask_screen_secrets,
@@ -30,10 +37,14 @@ from artemis.computer.session_types import (
     _Screen,
     _Stale,
 )
+from artemis.computer.work_window import other_window
 from artemis.tools.base import run_blocking
 
 if TYPE_CHECKING:
     from artemis.computer.windows import UiElement
+
+
+_CLOSE_KEYS = ({"ctrl", "w"}, {"ctrl", "f4"}, {"alt", "f4"}, {"ctrl", "shift", "w"})
 
 
 class InputGuardMixin(SessionCore):
@@ -140,15 +151,56 @@ class InputGuardMixin(SessionCore):
                 element = _Focus(
                     0, "Focus", focus_name, (0, 0, 0, 0), interactive=True, focused=True
                 )
+        if action.type == "key" and set(parse_keys(action.keys or "")) in _CLOSE_KEYS:
+            return close_unrequested(self._goal, self._user_text) or await self._not_named("close")
         if element is None:
             return None
+        # Sekme şeridindeki/başlık çubuğundaki "Kapat"; sayfa içi pencerenin "Kapat"ı serbesttir.
+        # ponytail: şerit = listenin en üst öğesinden 90 piksel, ölçekli ekranda ayar gerekebilir.
+        top = min((item.rect[1] for item in self._elements.values()), default=0)
+        bare = element.name.strip().casefold() in ("kapat", "close")
+        if is_minimize_name(element.name) and element.rect[1] - top < 90:
+            reason = minimize_unrequested(self._goal, self._user_text)
+            reason = reason or await self._not_named("shrink")
+            if reason is not None:
+                return _Stale(reason)  # pencere yasak değil: model aynı pencerede sürdürür
+        if (is_close_name(element.name) and (not bare or element.rect[1] - top < 90)) or (
+            element.kind == "TabItem" and action.button == "middle"  # orta tık sekmeyi kapatır
+        ):
+            reason = close_unrequested(self._goal, self._user_text)
+            reason = reason or await self._not_named("close")
+            if reason is not None:
+                self._audit.emit("computer_close_blocked", turn_id=turn_id)
+                return reason
         safe_name = mask_screen_secrets(_LIST_SYNTAX.sub(" ", element.name))
+        # Mesaj kutusuna tıklamak serbest; kutudayken enter gönderir.
+        if element.kind not in ("Edit", "Document") or activates_focused:
+            reason = contact_unrequested(
+                safe_name, self._goal, self._user_text, self._earlier_text
+            )
+            if reason is not None:
+                self._audit.emit("computer_contact_blocked", turn_id=turn_id)
+                return reason
         reason = destructive_unrequested(safe_name, self._goal, self._user_text)
         if reason is not None:
             self._audit.emit(
                 "computer_destructive_blocked", turn_id=turn_id, element_kind=element.kind
             )
         return reason
+
+    async def _not_named(self, does: str) -> _Stale | None:
+        """"Discord'u kapat" denmişken öndeki pencere Discord değilse atlama nedeni."""
+        try:
+            exe, _ = await asyncio.to_thread(self._backend.foreground_process)
+        except (OSError, RuntimeError):
+            exe = ""
+        text = self._goal if self._user_text is None else self._user_text
+        if not other_window(text, does, self._fg_title or "", exe):
+            return None
+        return _Stale(
+            "Öndeki pencere kullanıcının adını söylediği pencere değil. "
+            "Söylenen bir sekmeyse önce ona tıkla; açık değilse bunu söyle"
+        )
 
     def _repeat_hint(self, action: Action) -> str:
         """Tekrar engeli notu; click_element için alternatif etkileşimli öğeler ve klavye önerir."""
@@ -216,7 +268,10 @@ class InputGuardMixin(SessionCore):
         if action.type in _POINTER_ACTIONS and action.x is not None and action.y is not None:
             screen = screens[min(action.screen, len(screens)) - 1]
             try:
-                scaled = scale_point(action.x, action.y, screen.shot, screen.size)
+                x, y = action.x, action.y
+                if self._relative_coords:  # 0-1000 ölçeğinde tam kenar 1000 yazılabiliyor
+                    x, y = (999 if value == 1000 else value for value in (x, y))
+                scaled = scale_point(x, y, screen.shot, screen.size)
                 return (scaled[0] + screen.origin[0], scaled[1] + screen.origin[1]), None
             except ValueError as error:
                 # Görüntü dışındaki nokta başka bir monitörün sanal koordinatıysa (model listedeki

@@ -23,7 +23,6 @@
   "Her satır ayrı bir argüman olur; boşluk içeren yollar tırnaksız yazılır.": "Each line is a separate argument; paths with spaces do not need quotes.",
   "Her satıra bir argüman": "One argument per line",
   "Her çağrıda onay penceresi açılacak ham araç adları.": "Raw tool names that always prompt for confirmation.",
-  "Liste boşken hiçbir MCP sunucu süreci başlatılmaz.": "When empty, no MCP server processes are started.",
   "MCP Sunucuları": "MCP Servers",
   "MCP protokol sürümü desteklenmiyor.": "Unsupported MCP protocol version.",
   "MCP sunucu yanıtı izin verilen boyutu aştı.": "MCP server response exceeded the allowed size.",
@@ -52,7 +51,6 @@
   "Telegram botu, takvim/posta erişimi, GitHub kod ajanları ve MCP sunucuları.": "Telegram bot, calendar/mail access, GitHub code agents, and MCP servers.",
   "Virgül veya satır sonuyla ayrılmış ham araç adları (ön ek olmadan).": "Comma- or newline-separated raw tool names (without prefix).",
   "Yalnız gerçekten okuma yapan ve güvendiğin ham araç adlarını yaz. Sunucunun kendi readOnly beyanı riski düşürmez.": "List only raw tool names that truly read data and that you trust. A server's readOnly hint does not lower risk.",
-  "Yerel stdio MCP sunucuları yalnız çağrı anında başlar; liste boşsa süreç açılmaz.": "Local stdio MCP servers start only when called; if empty, no processes are spawned.",
   "Zaman aşımı (sn)": "Timeout (s)",
   "Zaman aşımı 1 ile 300 saniye arasında olmalı.": "Timeout must be between 1 and 300 seconds.",
   "onaylı": "confirmation required",
@@ -62,5 +60,6 @@
   "İsteğe bağlı": "Optional",
   "İçerik türü": "Content type",
   "İçerik türünü seç: dosya verisi buluta ve Telegram'a gitmez.": "Select content type: file data is not sent to cloud or Telegram.",
-  "İçerik türü seçin…": "Select content type…"
+  "İçerik türü seçin…": "Select content type…",
+  "Artemis'e ek araçlar sağlayan yerel programlar; yalnız çağrılınca çalışır.": "Local programs that give Artemis extra tools; they only run when called."
 }

@@ -54,7 +54,7 @@ def test_legacy_and_subtab_routing_in_tr_and_en(
     set_language(lang)
     panel = SettingsPanel(config(tmp_path))
     try:
-        assert len(panel.section_names()) == 9
+        assert len(panel.section_names()) == 10
         assert panel.select_section("Yanıt (Çıkış)")
         assert panel.sections.currentRow() == 0
         assert panel.voice_tabs.currentIndex() == 2
@@ -89,12 +89,12 @@ def test_legacy_and_subtab_routing_in_tr_and_en(
         )
         for key, idx in automation_subs:
             assert panel.select_section(key)
-            assert panel.sections.currentRow() == 4
+            assert panel.sections.currentRow() == 5
             assert panel.automation_tabs.currentIndex() == idx
 
         for key, idx in (("Beceriler", 0), ("Dosya araması", 1)):
             assert panel.select_section(key)
-            assert panel.sections.currentRow() == 5
+            assert panel.sections.currentRow() == 6
             assert panel.knowledge_tabs.currentIndex() == idx
 
         for key, idx in (
@@ -104,13 +104,13 @@ def test_legacy_and_subtab_routing_in_tr_and_en(
             ("MCP Sunucuları", 3),
         ):
             assert panel.select_section(key)
-            assert panel.sections.currentRow() == 6
+            assert panel.sections.currentRow() == 7
             assert panel.connections_tabs.currentIndex() == idx
 
         assert panel.select_section("Uygulamalar")
-        assert panel.sections.currentRow() == 7
-        assert panel.select_section("Hakkında")
         assert panel.sections.currentRow() == 8
+        assert panel.select_section("Hakkında")
+        assert panel.sections.currentRow() == 9
         assert not panel.select_section("Böyle Bir Bölüm Yok")
     finally:
         panel.deleteLater()
@@ -391,10 +391,10 @@ def test_live_retranslate_github_saved_note_and_en_routes(
         assert not panel.saved_notes["Bağlantılar"].isHidden()
 
         expected_routes = (
-            ("Applications", 7, None),
-            ("Automation", 4, None),
-            ("Automation & routines", 4, None),
-            ("Automation and routines", 4, None),
+            ("Applications", 8, None),
+            ("Automation", 5, None),
+            ("Automation & routines", 5, None),
+            ("Automation and routines", 5, None),
             ("Listening", 0, 0),
             ("Recognition", 0, 1),
             ("Response", 0, 2),
@@ -405,13 +405,13 @@ def test_live_retranslate_github_saved_note_and_en_routes(
             ("Dictation", 1, None),
             ("Shortcuts", 1, None),
             ("Models", 2, 0),
-            ("Security", 7, None),
-            ("Updates", 8, None),
-            ("Calendar", 6, 1),
-            ("Mail", 6, 1),
-            ("MCP", 6, 3),
-            ("MCP sunucuları", 6, 3),
-            ("MCP Servers", 6, 3),
+            ("Security", 8, None),
+            ("Updates", 9, None),
+            ("Calendar", 7, 1),
+            ("Mail", 7, 1),
+            ("MCP", 7, 3),
+            ("MCP sunucuları", 7, 3),
+            ("MCP Servers", 7, 3),
         )
         for lang in ("tr", "en"):
             set_language(lang)

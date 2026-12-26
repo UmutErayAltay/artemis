@@ -10,7 +10,10 @@ SHA-256 değerleri boştur ve kurulum `SHA256SUMS.txt`'ye düşer.
 from __future__ import annotations
 
 import hashlib
+import os
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 EMA_ADDON_VERSION: str = "0.2.12"
@@ -44,24 +47,50 @@ def verify_ema_executable(exe: Path, expected: str | None = None) -> None:
         raise RuntimeError(EMA_TAMPERED_MSG)
 
 
-def tree_digest(root: Path) -> str:
-    """Klasördeki her dosyanın (posix göreli yol, sha256) çiftlerinin sıralı özeti (K10-1)."""
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def _tree_files(root: Path) -> list[tuple[str, Path]]:
+    files: list[tuple[str, Path]] = []
+    # Okunamayan klasör ve bağlantı noktası sessizce atlanmaz: özetin dışında kalırdı.
+    for folder, folders, names in os.walk(root, onerror=_raise):
+        for name in folders:
+            if os.path.isjunction(os.path.join(folder, name)):
+                raise OSError(f"Eklenti klasöründe bağlantı noktası var: {name}")
+        rel = os.path.relpath(folder, root).replace(os.sep, "/")
+        prefix = "" if rel == "." else f"{rel}/"
+        files += [(prefix + name, Path(folder, name)) for name in names]
+    return sorted(files)
+
+
+def tree_digest(root: Path, stop: threading.Event | None = None) -> str:
+    """Klasördeki her dosyanın (posix göreli yol, sha256) çiftlerinin sıralı özeti (K10-1).
+
+    Paralel okunur: 13.535 dosyayı sırayla açmak soğukta 89 sn sürüyordu (2026-12-24).
+    `stop` verilirse yarıda bırakılır (`InterruptedError`); uygulama kapanışı beklemez.
+    """
     outer = hashlib.sha256()
-    entries = sorted(
-        (path.relative_to(root).as_posix(), path) for path in root.rglob("*") if path.is_file()
-    )
-    for rel, path in entries:
-        outer.update(f"{rel}\x00{sha256_file(path)}\n".encode())
+    entries = _tree_files(root)
+    with ThreadPoolExecutor(8) as pool:
+        digests = pool.map(sha256_file, [path for _, path in entries])
+        for (rel, _), digest in zip(entries, digests, strict=True):
+            if stop is not None and stop.is_set():
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise InterruptedError("Doğrulama durduruldu.")
+            outer.update(f"{rel}\x00{digest}\n".encode())
     return outer.hexdigest()
 
 
-def verify_ema_tree(root: Path, expected: str | None = None) -> None:
+def verify_ema_tree(
+    root: Path, expected: str | None = None, stop: threading.Event | None = None
+) -> None:
     """Gömülü ağaç özeti varsa eklenti klasörünün tamamını (DLL, .pyd, model) doğrular."""
     pinned = EMA_TREE_SHA256 if expected is None else expected
     if not pinned:
         return
     try:
-        actual = tree_digest(root)
+        actual = tree_digest(root, stop)
     except OSError as error:
         raise RuntimeError(EMA_TAMPERED_MSG) from error
     if actual != pinned.lower():

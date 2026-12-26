@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from artemis.config.work_profile import is_valid_work_profile, should_mute_tts
 
@@ -43,24 +43,29 @@ def _apply_work_profile_on_worker(bridge: DesktopBridge, profile: str) -> None:
 
 def set_computer_mode(bridge: DesktopBridge, mode: str) -> bool:
     """Bilgisayar kullanımı kipini çalışan runtime'da günceller."""
-    if mode not in {"accept", "auto"}:
-        return False
+    return mode in {"accept", "auto"} and update_computer_use(bridge, {"mode": mode})
+
+
+def update_computer_use(bridge: DesktopBridge, update: dict[str, Any]) -> bool:
+    """`computer_use` alanlarını çalışan runtime'da değiştirir."""
     loop = bridge._loop
     if loop is None or bridge._runtime is None:
         return False
     try:
-        loop.call_soon_threadsafe(_apply_computer_mode_on_worker, bridge, mode)
+        loop.call_soon_threadsafe(_apply_computer_use_on_worker, bridge, update)
     except RuntimeError:
         return False
     return True
 
 
-def _apply_computer_mode_on_worker(bridge: DesktopBridge, mode: str) -> None:
+def _apply_computer_use_on_worker(bridge: DesktopBridge, update: dict[str, Any]) -> None:
     runtime = bridge._runtime
     if runtime is None:
         return
     # Tek gerçek kaynak araç bağlamıdır: araçlar ayarı oradan okur (kural 10).
-    computer_use = runtime.context.settings.computer_use.model_copy(update={"mode": mode})
+    computer_use = runtime.context.settings.computer_use.model_copy(update=update)
     runtime.context.settings = runtime.context.settings.model_copy(
         update={"computer_use": computer_use}
     )
+    if "screen" in update and (moved := runtime.context.services.get("computer_screen")):
+        moved.clear()  # yeni seçim, pencerenin taşındığı ekranın yerine geçer

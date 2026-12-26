@@ -26,9 +26,6 @@
   "Güncelleme denetleniyor…": "Checking for updates…",
   "Güncellemeyi denetle": "Check for updates",
   "Henüz klasör eklenmedi": "No folders added yet",
-  "İndeks": "Index",
-  "İndeks dosya içeriğinden alınan kişisel metni yalnız Artemis'in veri klasöründe tutar. Gizli görünen dosyalar (.env, anahtar, parola adları) ve bağlantılar dizinlenmez.": "The index keeps personal text extracted from file contents only in Artemis's data folder. Hidden files (.env, key and password names) and links are not indexed.",
-  "İndeks siliniyor...": "Clearing index...",
   "Kaydedildi; bekleyen onay bitince uygulama yeniden başlayınca geçerli olur.": "Saved; applies on restart once the pending approval finishes.",
   "Kaydedildi; çalışan iş bitince uygulama yeniden başlayınca geçerli olur.": "Saved; applies on restart once the running job finishes.",
   "Kaydedildi; işlem bitince uygulama yeniden başlayınca geçerli olur.": "Saved; applies on restart once the current operation finishes.",
@@ -45,5 +42,8 @@
   "dizinleniyor": "indexing",
   "henüz yok": "not yet",
   "{count} yeni GitHub reposu çekildi; Ayarlar'dan çıkınca kullanıma girer.": "{count} new GitHub repos pulled; they take effect when you leave Settings.",
-  "{files} dosya · son dizinleme: {last_run}": "{files} files · last indexed: {last_run}"
+  "{files} dosya · son dizinleme: {last_run}": "{files} files · last indexed: {last_run}",
+  "Dizin": "Index",
+  "Dizin siliniyor…": "Clearing the index…",
+  "Dizin, dosya içeriğinden alınan kişisel metni yalnız Artemis'in veri klasöründe tutar. Gizli görünen dosyalar (.env, anahtar, parola adları) ve bağlantılar dizinlenmez.": "The index keeps personal text extracted from file contents only in Artemis's data folder. Hidden files (.env, key and password names) and links are not indexed."
 }

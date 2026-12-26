@@ -1,4 +1,4 @@
-"""Yerel artemis-4b modeli indirme ve Ollama kurulumu kutusu (masaüstü GUI)."""
+"""Yerel model (artemis-4b, artemis-vlm-4b) indirme ve kurma kutusu (masaüstü GUI)."""
 
 from __future__ import annotations
 
@@ -19,10 +19,12 @@ from PySide6.QtWidgets import (
 
 from artemis.brain import local_model_installer
 from artemis.brain.local_model_installer import (
+    ARTEMIS_4B_MODEL_NAME,
+    ARTEMIS_VLM_4B_MODEL_NAME,
     OLLAMA_DEFAULT_BASE_URL,
     install_artemis_4b,
 )
-from artemis.channels.desktop.form_kit import _HeightForWidthBox, _WrapLabel, group
+from artemis.channels.desktop.form_kit import _HeightForWidthBox, _WrapLabel, group, meta_label
 from artemis.channels.desktop.thread_shutdown import (
     DETACHED,
     is_thread_running,
@@ -36,7 +38,7 @@ _MIB = 1024 * 1024
 
 
 class Artemis4BInstallThread(QThread):
-    """`artemis-4b` GGUF indirmesini ve `ollama create` kaydını arka planda yürütür."""
+    """GGUF indirmesini ve `ollama create` kaydını arka planda yürütür."""
 
     progress = Signal(object, object)
     status = Signal(str)
@@ -126,7 +128,7 @@ class Artemis4BCheckThread(QThread):
 
 
 class LocalModelBox(_HeightForWidthBox):
-    """Ayarlar ve ilk kurulum sihirbazında tek tıkla `artemis-4b` kurulumu."""
+    """Tek tıkla yerel model kurulumu; varsayılanı `artemis-4b`."""
 
     installed = Signal()
     update_available = Signal()
@@ -136,16 +138,24 @@ class LocalModelBox(_HeightForWidthBox):
         *,
         demo: bool = False,
         installer: Callable[..., Path] | None = None,
+        model: str = ARTEMIS_4B_MODEL_NAME,
+        info: str | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._demo = demo
+        self._screen = model == ARTEMIS_VLM_4B_MODEL_NAME
         self._installer: Callable[..., Path] = installer or install_artemis_4b
         self._thread: Artemis4BInstallThread | None = None
         self._check_thread: Artemis4BCheckThread | None = None
         self._update_available = False
 
-        box, inner = group(t("Yerel model: artemis-4b"))
+        # Metinler model başına ayrı yazılır: "{model} kuruldu." gibi şablonlar canlı dil
+        # değişiminde başka metinleri de yakalıyordu.
+        title = (
+            t("Yerel model: artemis-vlm-4b") if self._screen else t("Yerel model: artemis-4b")
+        )
+        box, inner = group(title, divided=False)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -153,7 +163,8 @@ class LocalModelBox(_HeightForWidthBox):
 
         # Sarılan etiket gerçek yüksekliğini bildirsin (CI'da Segoe UI'sız yazı tipinde sıkışma).
         self.info_label = _WrapLabel(
-            t(
+            info
+            or t(
                 "Qwen3-4B (QLoRA, Apache-2.0, ~2.5 GB) — "
                 "Ollama ile tamamen yerel ve ücretsiz çalışır."
             )
@@ -169,15 +180,12 @@ class LocalModelBox(_HeightForWidthBox):
         self.progress_bar.setVisible(False)
         inner.addWidget(self.progress_bar)
 
-        self.status_label = _WrapLabel()
-        self.status_label.setObjectName("hint")
-        self.status_label.setWordWrap(True)
-        self.status_label.setTextFormat(Qt.TextFormat.PlainText)  # hata metni dış veridir
+        self.status_label = meta_label("")
         inner.addWidget(self.status_label)
 
         actions = QHBoxLayout()
         actions.setSpacing(8)
-        self.install_button = QPushButton(t("artemis-4b indir ve kur"))
+        self.install_button = QPushButton(self._install_text())
         self.install_button.setObjectName("primary")
         self.install_button.setAutoDefault(False)
         self.install_button.clicked.connect(self.start_install)
@@ -200,6 +208,11 @@ class LocalModelBox(_HeightForWidthBox):
         """Sarılan etiketlerin yüksekliği genişliğe bağlıdır; üst yerleşim bunu sormalıdır."""
         return True
 
+    def _install_text(self) -> str:
+        if self._screen:
+            return t("artemis-vlm-4b indir ve kur")
+        return t("artemis-4b indir ve kur")
+
     def set_update_available(self, available: bool) -> None:
         """Eski `artemis-4b` kurulumu için güncelleme düğmesi ve durumunu gösterir."""
         self._update_available = available
@@ -209,7 +222,7 @@ class LocalModelBox(_HeightForWidthBox):
             self.install_button.setText(t("artemis-4b güncelle"))
             self.status_label.setText(t("Yeni artemis-4b sürümü var (~2.5 GB)."))
         else:
-            self.install_button.setText(t("artemis-4b indir ve kur"))
+            self.install_button.setText(self._install_text())
 
     def check_for_update(
         self,
@@ -307,12 +320,20 @@ class LocalModelBox(_HeightForWidthBox):
     def _on_finished_ok(self) -> None:
         self._retire_thread()
         self._update_available = False
-        self.install_button.setText(t("artemis-4b indir ve kur"))
+        self.install_button.setText(self._install_text())
         self.install_button.setEnabled(not self._demo)
         self.cancel_button.setVisible(False)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(100)
-        self.status_label.setText(t("artemis-4b kuruldu."))
+        self.status_label.setText(
+            # Kendiliğinden role geçmez; nasıl kullanılacağı kutuda kalıcı yazsın.
+            t(
+                'Kuruldu. Kullanmak için modeller listesinde seç, "Bilgisayar" '
+                "düğmesine bas ve kaydet."
+            )
+            if self._screen
+            else t("artemis-4b kuruldu.")
+        )
         self.installed.emit()
 
     def _on_failed(self, message: str) -> None:

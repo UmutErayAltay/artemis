@@ -132,15 +132,18 @@ from artemis.channels.desktop.window_restart import (
 )
 from artemis.channels.desktop.window_status import (
     auto_mode_box,
+    choose_screen,
     composer_voice_clicked,
     confirm_auto_mode,
     describe_voice,
     set_status,
     show_auto_state,
     show_continuous,
+    show_steering,
     show_voice_state,
     sync_auto_controls,
     toggle_auto_mode,
+    toggle_steering,
 )
 from artemis.channels.desktop.window_theme import (
     apply_theme,
@@ -247,6 +250,7 @@ class DesktopWindow(QMainWindow):
         self._restart_notice: QLabel | None = None
         self._demo = demo
         self._continuous = False
+        self._steering = False
         self._voice_state = "off"
         # Demo hiçbir koşulda mikrofon açmaz; --ses bayrağı da demoda yok sayılır.
         self._voice_on_ready = voice and not demo
@@ -346,6 +350,9 @@ class DesktopWindow(QMainWindow):
             on_toggle_voice=self.voice_button_click, on_show_panel=self._show_panel,
             on_quick=self._show_overlay, on_approval=self._focus_approval,
             on_quit=self._request_exit, on_submit=lambda text: self._submit_text(text),
+            on_steer=lambda: toggle_steering(self),
+            on_screen=lambda screen: choose_screen(self, screen),
+            work_screen=lambda: int(self.settings_panel.computer_screen.currentData()),
             pets_dir=pets_dir_for(self._config_path),
         )
 
@@ -1023,6 +1030,9 @@ class DesktopWindow(QMainWindow):
 
     def _show_continuous(self, on: bool) -> None:
         show_continuous(self, on)
+
+    def _show_steering(self, on: bool) -> None:
+        show_steering(self, on)
 
     def _set_status(self, text: str, tone: str) -> None:
         set_status(self, text, tone)

@@ -123,8 +123,8 @@ def test_settings_section_combo_replaces_list_when_narrow(
     combo.setCurrentIndex(combo.findData(target))
     combo.activated.emit(combo.currentIndex())
     assert panel.stack.currentIndex() == target
-    panel.show_section(names.index("Model ve Bağlantılar"))  # kodla gezinme seçiciyi de günceller
-    assert combo.currentText() == "Model ve Bağlantılar"
+    panel.show_section(names.index("Modeller"))  # kodla gezinme seçiciyi de günceller
+    assert combo.currentText() == "Modeller"
     # Grup başlığı ölü değil: tıklanınca grubun ilk sayfasına gider, kutuda sayfa adı görünür.
     header = next(
         i for i in range(combo.count()) if combo.itemText(i) == "Dış Bağlantılar ve Sistem"
@@ -181,10 +181,9 @@ def test_automation_links_open_settings_sections(app: QApplication) -> None:
     panel = AutomationPanel(demo=True)
     seen: list[str] = []
     panel.settings_requested.connect(seen.append)
-    assert list(panel.settings_links) == ["Rutinler", "Tetikleyiciler", "Gün özeti", "Araştırma"]
-    for link in panel.settings_links.values():
-        link.click()
-    assert seen == list(panel.settings_links)
+    for card in (panel.routines, panel.research, panel.summaries, panel.notices):
+        card.link.click()
+    assert seen == ["Rutinler", "Araştırma", "Gün özeti", "Tetikleyiciler"]
 
 
 def test_pet_chip_does_not_cover_icon(app: QApplication) -> None:
@@ -473,7 +472,7 @@ def test_open_settings_section_resolves_turkish_keys_in_english(
             "Tetikleyiciler": ("Otomasyon Kuralları", 1),
             "Gün özeti": ("Otomasyon Kuralları", 2),
             "Araştırma": ("Otomasyon Kuralları", 3),
-            "Model": ("Model ve Bağlantılar", None),
+            "Model": ("Modeller", None),
         }
         for key, (page_tr, subtab) in expected_routes.items():
             win.automation_panel.settings_requested.emit(key)
@@ -507,3 +506,92 @@ def test_projects_demo_buttons_have_disabled_tooltip(
     assert panel.prepare_reason.text() == ""
     assert panel.start_reason.text() == ""
     panel.deleteLater()
+
+
+def test_empty_status_label_takes_no_space_and_respects_explicit_visibility(
+    app: QApplication,
+) -> None:
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from artemis.channels.desktop.form_kit import meta_label
+
+    box = QWidget()
+    layout = QVBoxLayout(box)
+    empty, cleared, late, managed = (
+        meta_label(""), meta_label("Yükleniyor…"), meta_label(""), meta_label("x"),
+    )
+    cleared.setText("")  # pencere hiç açılmadan boşaldı
+    late.setText("Hazır")  # ebeveyni yokken doldu: ayrı pencere açılmamalı
+    assert not late.isVisible()
+    for label in (empty, cleared, late, managed):
+        layout.addWidget(label)
+    managed.setVisible(False)
+    box.show()
+    app.processEvents()
+    assert [w.isVisible() for w in (empty, cleared, late, managed)] == [False, False, True, False]
+    empty.setText("Bitti")
+    managed.setText("y")  # kodun gizlediği etiketi metin geri açmaz
+    assert empty.isVisible() and not managed.isVisible()
+    empty.setText("")
+    assert not empty.isVisible()
+    box.close()
+
+
+def test_history_shows_local_time_and_loads_reminders_after_rules(app: QApplication) -> None:
+    from datetime import UTC, datetime
+
+    from artemis.channels.desktop.data_panel import DataPanel, _when
+    from artemis.tools.base import ToolResult
+
+    now = datetime.now(UTC)
+    assert _when(now.isoformat(timespec="seconds")).endswith(f"{now.astimezone():%H:%M}")
+    assert _when("t1") == "t1"  # okunamayan damga olduğu gibi kalır
+    assert _when("2020-01-14 21:00") == "14 Oca 2020 21:00"  # yerel saat ikinci kez kaydırılmaz
+    panel = DataPanel()
+    seen: list[str] = []
+    panel.tool_requested.connect(lambda name, _args: seen.append(name))
+    panel.set_busy(False)
+    panel.show()
+    app.processEvents()
+    answers = {
+        "conversation_history": {"turns": 0, "retention_days": 0, "recent_turns": []},
+        "memory_changes": {"changes": [], "rules": []},
+        "reminder_list": {"reminders": []},
+    }
+    for step in range(3):
+        for _ in range(20):
+            app.processEvents()
+            if len(seen) > step:
+                break
+        data = answers[seen[step]]
+        panel.accept_result(
+            seen[step], ToolResult(success=True, status="ok", message="ok", data=data)
+        )
+    assert seen == ["conversation_history", "memory_changes", "reminder_list"]
+    assert panel.notice.text() == ""  # başarılı listeleme alt satıra mesaj yazmaz
+
+    # Hata kendi kartında görünür, ötekinin hatasını ezmez; başarılı yenileme eskisini siler.
+    def fail(tool: str, message: str) -> None:
+        panel.accept_result(tool, ToolResult(success=False, status="error", message=message))
+
+    fail("memory_changes", "Kural hatası")
+    fail("reminder_list", "Hatırlatmalar kapalı")
+    assert panel.memory_empty.body_label.text() == "Kural hatası"
+    assert panel.items_empty.body_label.text() == "Hatırlatmalar kapalı"
+    assert panel.notice.text() == ""
+    fail("conversation_history", "Geçmiş hatası")
+    assert panel.notice.text() == "Geçmiş hatası"
+    turns = [{"created_at": "t1", "user": "a", "answer": "if x:\n    y  <b>"}]
+    data = {"turns": 3, "retention_days": 0, "recent_turns": turns}
+    panel.accept_result(
+        "conversation_history", ToolResult(success=True, status="ok", message="ok", data=data)
+    )
+    assert panel.notice.text() == ""
+    assert "if x:\n    y  <b>" in panel.preview.toPlainText()  # girinti ve işaretler korunur
+    assert "3" in panel.count_label.text() and "1" in panel.count_label.text()
+    data = {"turns": 3, "retention_days": 0, "recent_turns": []}
+    panel.accept_result(
+        "conversation_history", ToolResult(success=True, status="ok", message="ok", data=data)
+    )
+    assert panel.history_empty.title_label.text() == "Kayıtlar okunamadı"  # "Kayıt yok" değil
+    panel.close()

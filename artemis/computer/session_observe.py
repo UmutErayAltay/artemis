@@ -8,7 +8,13 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-from artemis.computer.planner import describe_screens_context, monitor_index_for_rect
+from artemis.computer.planner import (
+    describe_screens_context,
+    elements_char_budget,
+    fit_elements,
+    monitor_index_for_rect,
+    ordinal_marks,
+)
 from artemis.computer.session_core import SessionCore
 from artemis.computer.session_types import _MIN_INTERACTIVE_UIA, SessionResult, _Layout, _Screen
 
@@ -21,10 +27,13 @@ def _select_monitor_rects(
     window: tuple[int, tuple[int, int, int, int]] | None,
     fg_pid: int | None,
     own_pid: int,
+    screen: int = 0,
 ) -> list[tuple[int, int, int, int]]:
-    """Çoklu monitörde ön plan penceresinin bulunduğu monitörü döndürür."""
+    """Çoklu monitörde ön plan penceresinin ya da seçilen (`screen`) monitörü döndürür."""
     if not monitor_rects:
         return []
+    if 0 < screen <= len(monitor_rects):
+        return [monitor_rects[screen - 1]]
     if len(monitor_rects) == 1 or window is None or fg_pid == own_pid:
         return [monitor_rects[0]]
     index = monitor_index_for_rect(window[1], monitor_rects)
@@ -33,6 +42,15 @@ def _select_monitor_rects(
 
 class ObservationMixin(SessionCore):
     """Ön plan penceresini ve ekranları okuyan yardımcılar."""
+
+    def _fit(self, elements: list[UiElement], images: int) -> list[UiElement]:
+        """Listeyi modelin bağlam penceresine sığdırır; kırpma denetime yazılır."""
+        budget = elements_char_budget(self._context_window, images)
+        shown = fit_elements(elements, self._goal, budget)
+        self._marks = ordinal_marks(elements, f"{self._goal} {self._user_text or ''}")
+        if len(shown) < len(elements):
+            self._audit.emit("computer_elements_trimmed", total=len(elements), shown=len(shown))
+        return shown
 
     async def _window_context_and_title(self) -> tuple[str, str]:
         """Görünür pencere listesini ve ön plan pencere başlığını döndürür."""
@@ -44,6 +62,11 @@ class ObservationMixin(SessionCore):
             windows = list(await asyncio.to_thread(reader))
         except (OSError, RuntimeError):
             return "", ""
+        if self._config.screen:  # öbür ekranın pencereleri modeli oraya geçmeye çağırmasın
+            windows = [
+                win for win in windows
+                if monitor_index_for_rect(win.rect, layout.monitors) == self._config.screen
+            ]
         fg_hwnd = layout.window[0]
         title = next((win.title for win in windows if win.hwnd == fg_hwnd), "")
         if not title and windows:
@@ -155,6 +178,7 @@ class ObservationMixin(SessionCore):
                         self._layout.window if self._layout else None,
                         fg_pid,
                         self._own_pid,
+                        self._config.screen,
                     )
                     if self._config.active_monitor_only and len(monitor_rects) > 1
                     else monitor_rects
@@ -171,6 +195,10 @@ class ObservationMixin(SessionCore):
                     png, shot_size = await asyncio.to_thread(
                         screenshot_png, buffer, width, height, self._config.screenshot_width
                     )
+                    if self._relative_coords:
+                        # Qwen3-VL noktayı, piksel istense de 0-1000 ölçeğinde verir (ölçüm
+                        # 2026-12-23: eğitilmemiş model piksel ölçeğinde 4/69, bu ölçekte 19/69).
+                        shot_size = (1000, 1000)
                     screens.append(_Screen((left, top), (width, height), shot_size, png))
             else:
                 for left, top, width, height in monitor_rects:
