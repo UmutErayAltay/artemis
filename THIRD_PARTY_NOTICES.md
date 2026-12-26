@@ -77,6 +77,18 @@ ticari olarak dağıtacaksanız `[stream]` ekstrasını ve canlı yazı özelli�
 - Lisans: Apache-2.0 — <https://github.com/huggingface/huggingface_hub>
 - Yalnız `[stream]` ekstrasında, model dosyalarını sabit revision'dan indirmek için.
 
+## 3D-Speaker CAM++ konuşmacı gömme modeli (isteğe bağlı "Sesimi tanı")
+
+- Model: [`csukuangfj/speaker-embedding-models`](https://huggingface.co/csukuangfj/speaker-embedding-models)
+  — `3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx` (sabit revision
+  `7829dca2f727a909e19d85983779c16db91a8f98`, SHA-256 doğrulamalı; kaynak proje:
+  [3D-Speaker](https://github.com/modelscope/3D-Speaker))
+- Model lisansı: **Apache-2.0**
+- Eğitim verisi: **VoxCeleb** (**CC BY 4.0**)
+- Kullanım: yalnız `voice.speaker_print: true` iken bilgisayar kipinde başka sesleri yok saymak
+  için (ADR 0107). Ağırlıklar bu depoda yoktur; özellik açılınca bir kez indirilir ve Apache-2.0
+  lisanslı `sherpa-onnx` üzerinden yerelde, işlemcide çalışır.
+
 ## Silero VAD (konuşma algılama)
 
 Pakete dahil model (MIT) ve lisans bildirimi için

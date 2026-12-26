@@ -22,7 +22,7 @@ from artemis.brain.agent_loop import RunResult
 from artemis.brain.models import Completion, Message
 from artemis.brain.router import ProviderRouter
 from artemis.brain.streaming import ResponseStream
-from artemis.channels.desktop import dictation_bridge, profile_bridge, ptt_bridge
+from artemis.channels.desktop import dictation_bridge, profile_bridge, ptt_bridge, speaker_bridge
 from artemis.channels.desktop.bridge_events import (
     Activity as Activity,
 )
@@ -1044,6 +1044,11 @@ class DesktopBridge:
                 State("voice_live_unavailable", state.removeprefix("live:unavailable:"))
             )
             return
+        if state.startswith("speaker:unavailable:"):
+            self._events.put(
+                State("voice_speaker_unavailable", state.removeprefix("speaker:unavailable:"))
+            )
+            return
         if state.startswith("live:"):
             self._events.put(State("voice_live", state.removeprefix("live:")))
             return
@@ -1211,6 +1216,9 @@ class DesktopBridge:
         controller = self._voice_controller
         if controller is not None:
             controller.set_continuous(enabled)
+
+    def reset_speaker_print(self) -> bool:
+        return speaker_bridge.reset_speaker_print(self)
 
     def set_computer_mode(self, mode: str) -> bool:
         """Bilgisayar kullanımı kipini çalışan runtime'da değiştirir; Uygula beklemez.

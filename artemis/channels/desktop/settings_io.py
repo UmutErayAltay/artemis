@@ -201,6 +201,7 @@ PANEL_BINDINGS: tuple[PanelBinding, ...] = (
     ),
     _precision_binding(),
     _checkbox(("voice", "continuous_mode"), "continuous_mode", quiet=True),
+    _checkbox(("voice", "speaker_print"), "speaker_print"),
     PanelBinding(
         ("voice", "stt_mode"), "hybrid_stt",
         lambda box: "hybrid" if box.isChecked() else "local",

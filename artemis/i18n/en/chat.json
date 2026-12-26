@@ -83,5 +83,11 @@
   "{dropped} eski etkinlik görünümden düştü; kartlar eksik olabilir.": "{dropped} older activities were dropped from view; cards may be incomplete.",
   "{speaker} mesajı": "Message from {speaker}",
   "{model} sesi dinleyemiyor; doğrudan sesli komut yerine bu bilgisayardaki tanıma modelinin yazısı gidiyor. Ses destekleyen bir model seçince tanıma Small'a iner.": "{model} cannot listen to audio; instead of the direct voice command, the text from this computer's recognition model is sent. Recognition drops to Small once you pick a model that supports audio.",
-  "Doğrudan sesli komut için Small tanıma modeli bulunamadı; seçili model yüklü kalıyor. Ayarlar > Ses'ten Small'u indirebilirsin.": "The Small recognition model for direct voice commands was not found; the selected model stays loaded. You can download Small under Settings > Voice."
+  "Doğrudan sesli komut için Small tanıma modeli bulunamadı; seçili model yüklü kalıyor. Ayarlar > Ses'ten Small'u indirebilirsin.": "The Small recognition model for direct voice commands was not found; the selected model stays loaded. You can download Small under Settings > Voice.",
+  "Ses izi dosyası okunamadı, ses tanıma kapalı. Ayarlar > Ses bölümünde Sıfırla'ya bas, sonra sesi kapatıp aç.": "The voice print file could not be read, so voice recognition is off. Press Reset in Settings > Voice, then turn voice off and on.",
+  "Sesini şu an ayırt edemiyorum; bu sırada başka sesler de komut verebilir.": "I can't tell your voice apart right now; other voices may give commands meanwhile.",
+  "Sesini öğrenirken hata oluştu; yeni örnekler kaydedilmiyor.": "Something went wrong while learning your voice; new samples are not being saved.",
+  "Ses izi silinemedi; eski kayıt duruyor. Biraz sonra yeniden dene.": "The voice print could not be deleted; the old one is still there. Try again in a moment.",
+  "İnternet bağlantını ve Ayarlar > Ses ayarlarını kontrol et.": "Check your internet connection and Settings > Voice.",
+  "Ses izi açılamadı: {reason}. {fix} Ses onsuz sürüyor.": "Could not start voice recognition: {reason}. {fix} Voice continues without it."
 }

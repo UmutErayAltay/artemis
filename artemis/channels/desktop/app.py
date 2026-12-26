@@ -537,6 +537,7 @@ class DesktopWindow(QMainWindow):
         self.auto_button.blockSignals(False)
         self._show_auto_state(on)
         self.settings_panel.continuous_mode.toggled.connect(self._live_continuous)
+        self.settings_panel.speaker_print_cleared.connect(self._reset_speaker_print)
         self.settings_panel.computer_auto.toggled.connect(self._toggle_auto_mode)
         self.settings_panel.github_synced.connect(self._github_synced)
         self.settings_panel.providers.changed.connect(self._providers_changed)
@@ -1055,6 +1056,9 @@ class DesktopWindow(QMainWindow):
     def _live_continuous(self, checked: bool) -> None:
         # Kayıt Uygula ile olur; ses açıksa kip hemen uygulanır.
         self.bridge.set_continuous(checked)
+
+    def _reset_speaker_print(self) -> None:
+        self.bridge.reset_speaker_print()
 
     def _on_profile_action(self, action: QAction) -> None:
         profile = action.data()

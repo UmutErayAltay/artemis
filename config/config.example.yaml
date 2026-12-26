@@ -150,6 +150,11 @@ voice:
   # ve live_transcript_revision dolu olmalı; kurulamazsa transcript'e döner. Tek başına uyandırmaz.
   wake_backend: transcript # transcript | kws
   wake_kws_threshold: 0.2 # Düşük = daha çok yakalar, daha çok yanlış alarm.
+  # Ses izi (ADR 0107): açıkken bilgisayar kipinde başka sesleri yok saymak için uyandırmalı
+  # komutlardan sayısal ses izi öğrenir (~28 MB yerel model ilk açılışta iner, ham ses saklanmaz).
+  # Asla onay veya izin yerine geçmez.
+  speaker_print: false
+  speaker_threshold: 0.4 # 0 ile 1 arası; benzerlik bunun altındaysa bilgisayar kipinde yok sayılır.
   # piper | edge | cloud | ema. ema: isteğe bağlı yerel Türkçe EMA eklentisi (ADR 0091); Ayarlar >
   # Ses > Modeller ve ölçüm'den kurulur. Kurulu değilse (ya da hazırlanamazsa) tts_local_fallback açık
   # ve piper_model doluysa Piper'a düşülür; kapalıysa hata gösterilir.

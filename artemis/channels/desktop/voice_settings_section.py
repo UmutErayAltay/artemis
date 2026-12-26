@@ -19,6 +19,11 @@ from artemis.channels.desktop.settings_io import query_device_snapshot, refresh_
 from artemis.channels.desktop.thread_shutdown import is_thread_running, start_unparented
 from artemis.channels.voice import stt_catalog
 from artemis.channels.voice.adapters import is_ema_available
+from artemis.channels.voice.speaker import (
+    READY_SAMPLES,
+    SpeakerPrint,
+    speaker_print_path,
+)
 from artemis.config.settings import EndpointConfig, Settings, load_settings
 from artemis.i18n import t
 
@@ -348,6 +353,79 @@ def _toggle_disclosure(toggle: object, box: QWidget, checked: bool) -> None:
 def toggle_mic_advanced(panel: SettingsPanel, checked: bool) -> None:
     """Gelişmiş mikrofon ayarlarını açar ve ok yönünü duruma göre değiştirir."""
     _toggle_disclosure(panel.mic_advanced_toggle, panel.mic_advanced_box, checked)
+
+
+def refresh_speaker_print(panel: SettingsPanel, settings: Settings | None = None) -> None:
+    """Ses izi ilerleme satırını ve sıfırlama düğmesini diskteki duruma göre günceller."""
+    panel.speaker_print_confirm_box.setVisible(False)
+    panel.speaker_print_reset.setVisible(True)
+    if panel._demo:
+        panel.speaker_print_status.setText(
+            t("{count}/{needed} örnek").format(count=0, needed=READY_SAMPLES)
+        )
+        panel.speaker_print_reset.setEnabled(False)
+        return
+    if settings is None:
+        try:
+            settings = load_settings(panel.config_path)
+        except (OSError, ValueError):
+            panel.speaker_print_status.setText(t("Ses izi durumu okunamadı."))
+            panel.speaker_print_reset.setEnabled(False)
+            return
+    speaker_print = SpeakerPrint(
+        speaker_print_path(settings.state_dir),
+        threshold=settings.voice.speaker_threshold,
+    )
+    if speaker_print.corrupt:
+        panel.speaker_print_status.setText(t("Ses izi okunamadı; kullanmak için sıfırla."))
+        panel.speaker_print_reset.setEnabled(True)
+    elif speaker_print.ready:
+        panel.speaker_print_status.setText(t("Hazır"))
+        panel.speaker_print_reset.setEnabled(True)
+    else:
+        panel.speaker_print_status.setText(
+            t("{count}/{needed} örnek").format(
+                count=speaker_print.count, needed=READY_SAMPLES
+            )
+        )
+        panel.speaker_print_reset.setEnabled(speaker_print.count > 0)
+
+
+def ask_reset_speaker_print(panel: SettingsPanel) -> None:
+    """Satır içi sıfırlama onayını açar; güvenli varsayılan olarak Vazgeç odaklanır."""
+    if panel._demo:
+        return
+    panel.speaker_print_reset.setVisible(False)
+    panel.speaker_print_confirm_box.setVisible(True)
+    panel.speaker_print_confirm_cancel.setFocus()
+
+
+def cancel_reset_speaker_print(panel: SettingsPanel) -> None:
+    """Satır içi sıfırlama onayını ses izine dokunmadan kapatır."""
+    panel.speaker_print_confirm_box.setVisible(False)
+    panel.speaker_print_reset.setVisible(True)
+
+
+def confirm_reset_speaker_print(panel: SettingsPanel) -> None:
+    """Onaylanan ses izi sıfırlamasını uygular ve durumu günceller."""
+    if panel._demo:
+        return
+    try:
+        settings = load_settings(panel.config_path)
+    except (OSError, ValueError):
+        refresh_speaker_print(panel)
+        return
+    try:
+        speaker_print_path(settings.state_dir).unlink(missing_ok=True)
+    except OSError as error:
+        logger.warning("Ses izi silinemedi (%s).", type(error).__name__)
+        refresh_speaker_print(panel, settings)
+        panel.speaker_print_status.setText(
+            t("Ses izi silinemedi; eski kayıt duruyor. Biraz sonra yeniden dene.")
+        )
+        return
+    refresh_speaker_print(panel, settings)
+    panel.speaker_print_cleared.emit()
 
 
 def toggle_advanced(panel: SettingsPanel, checked: bool) -> None:

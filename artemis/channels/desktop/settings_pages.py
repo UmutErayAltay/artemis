@@ -302,6 +302,40 @@ def _wake_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
         "bulut sunucusuna gider."
     )))
     check_hint(wake, t("Uyandırma adı söylemeden sürekli dinler."))
+    panel.speaker_print = QCheckBox(t("Sesimi tanı"))
+    panel.speaker_print.setAccessibleName(t("Sesimi tanı"))
+    wake.addWidget(panel.speaker_print)
+    check_hint(
+        wake,
+        t(
+            "İlk açılışta yaklaşık 28 MB model indirilir; ses kaydı değil yalnız sayısal "
+            "ses izi saklanır ve hiçbir zaman onay yerine geçmez."
+        ),
+    )
+    panel.speaker_print_status = meta_label("")
+    panel.speaker_print_reset = QPushButton(t("Sıfırla"))
+    panel.speaker_print_reset.setAccessibleName(t("Ses izini sıfırla"))
+    panel.speaker_print_reset.clicked.connect(panel._ask_reset_speaker_print)
+    panel.speaker_print_confirm_box = QWidget()
+    confirm_row = QHBoxLayout(panel.speaker_print_confirm_box)
+    confirm_row.setContentsMargins(0, 0, 0, 0)
+    confirm_row.setSpacing(8)
+    panel.speaker_print_confirm_label = meta_label(t("Ses izi silinsin mi?"))
+    panel.speaker_print_confirm_cancel = QPushButton(t("Vazgeç"))
+    panel.speaker_print_confirm_cancel.clicked.connect(panel._cancel_reset_speaker_print)
+    panel.speaker_print_confirm_ok = QPushButton(t("Evet, sıfırla"))
+    panel.speaker_print_confirm_ok.clicked.connect(panel._confirm_reset_speaker_print)
+    confirm_row.addWidget(panel.speaker_print_confirm_label)
+    confirm_row.addWidget(panel.speaker_print_confirm_cancel)
+    confirm_row.addWidget(panel.speaker_print_confirm_ok)
+    panel.speaker_print_confirm_box.setVisible(False)
+    speaker_row = QHBoxLayout()
+    speaker_row.setContentsMargins(24, 0, 0, 0)
+    speaker_row.setSpacing(8)
+    speaker_row.addWidget(panel.speaker_print_status, 1)
+    speaker_row.addWidget(panel.speaker_print_reset)
+    speaker_row.addWidget(panel.speaker_print_confirm_box)
+    wake.addLayout(speaker_row)
 
 
 def _mic_advanced_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:

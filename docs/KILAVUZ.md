@@ -215,6 +215,18 @@ söz çıkmazsa (yankı, gürültü) canlı yazıda ilk sözcük beklenir
 **Bilgisayar kipi:** “Artemis, kontrol sende” açar, “kontrol bende” kapatır (İngilizcesi “you have
 control” / “I have control”). Kip açıkken “artemis” denmez; silme, ödeme, paylaşma ve hesap işleri
 bir kez sorulur ([ADR 0101](adr/0101-bilgisayar-kipi.md)).
+**Düzeltmeden öğrenme:** kipte bir komut adı yanlış duyulduğu için tutmaz, sen de 30 saniye içinde
+doğrusunu söylersen Artemis bu eşlemeyi iki kez görünce öğrenir ("Laude'u aç" → Claude). Yalnız tek
+bir "aç, geç, git, göster, oynat" emrinde kullanır ve anladığı adı söyler ("Claude anladım").
+Yanlışsa aynı sözü hemen yinele: duyduğu gibi dener, tutarsa öğrendiğini siler. Hepsini silmek için
+Artemis kapalıyken `state_dir/corrections.json` dosyasını sil.
+
+**Sesimi tanı (ses izi, isteğe bağlı):** varsayılan kapalıdır (`voice.speaker_print`). Açıldığında
+yaklaşık 28 MB yerel model bir kez indirilir; uyandırma sözcüğüyle verilen komutlardan yalnızca
+sayısal ses izi öğrenilir (ham ses saklanmaz, Windows hesap korumasıyla tutulur). 10 uyumlu
+örnekten sonra yalnız bilgisayar kipinde başka kişilerin veya TV'nin konuşmasını komut saymaz;
+1 saniyeden kısa sözleri ve durdurma komutlarını etkilemez, hiçbir zaman onay yerine geçmez.
+Ayarlar > Ses bölümünden açılıp sıfırlanabilir ([ADR 0107](adr/0107-ses-izi.md)).
 **Gürültü engelleme** (varsayılan kapalı): ayarlardaki "Gürültü engelleme" onay kutusu veya
 `voice.noise_suppression` mikrofonu DeepFilterNet3 ile işlemcide temizler, ekran kartı gerekmez;
 yankı gidermez, model pakete dahildir (indirme yok) ve yaklaşık 34 ms gecikme ekler ([ADR 0037](adr/0037-noise-suppression.md),
