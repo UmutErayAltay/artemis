@@ -82,6 +82,7 @@ from artemis.computer.planner import (
     StepRecord as StepRecord,
 )
 from artemis.computer.session_guard import InputGuardMixin
+from artemis.computer.session_quick import QuickMixin
 from artemis.computer.session_types import (
     _DEADLINE_MARGIN,
     _MAX_BLOCKS,
@@ -102,7 +103,7 @@ from artemis.computer.session_types import (
 from artemis.computer.session_types import SCREEN_LOCK as SCREEN_LOCK
 from artemis.computer.session_types import ScreenBusyError as ScreenBusyError
 from artemis.computer.session_types import SessionResult as SessionResult
-from artemis.computer.session_verify import VERIFY_NOT_RUN, VerifyMixin
+from artemis.computer.session_verify import F_FAILED, VERIFY_NOT_RUN
 from artemis.config.settings import ComputerUseConfig
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ _STRATEGIST_SECONDS = 25.0
 _STAT_KEYS = ("observe_ms", "model_ms", "act_ms", "settle_ms", "prompt_tokens", "output_tokens")
 
 
-class ComputerSession(VerifyMixin, InputGuardMixin):
+class ComputerSession(QuickMixin, InputGuardMixin):
     def __init__(
         self,
         *,
@@ -282,6 +283,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
         self._sensitive_applied = False
         self._fullscreen_tried = False
         self._playing_read = None
+        self._open_quick(goal)
         prev_snapshot: ObservationSnapshot | None = None
         last_applied_action: Action | None = None
         while True:
@@ -300,6 +302,13 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             if isinstance(view, SessionResult):
                 return view
             self._track_toggles(view.elements)
+            self._count_ms("observe_ms", started)
+            quick = await self._quick_step(view, turn_id, limit)
+            if isinstance(quick, SessionResult):
+                return quick
+            if quick:
+                continue
+            started = self._clock()
             layout = view.layout
             messages, curr_snapshot = await self._build_step_messages(
                 goal, view, prev_snapshot, last_applied_action
@@ -583,10 +592,7 @@ class ComputerSession(VerifyMixin, InputGuardMixin):
             limit=limit,
         )
         if action.type == "key" and action.keys == "f" and not await self._became_fullscreen():
-            self._memory.add(StepRecord(note=(
-                '"f" işe yaramadı: klavye videoda değil. Videonun ortasına çift tıkla (Document '
-                'öğesi, "double": true); hâlâ tam ekran olmadıysa ondan sonra "f" gönder.'
-            )))
+            self._memory.add(StepRecord(note=F_FAILED))
         self._count_ms("settle_ms", started)
         self._emit_step()
         if self._stalled_steps >= 2:

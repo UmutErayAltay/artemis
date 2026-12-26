@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -226,6 +227,7 @@ def test_strong_model_draws_by_itself_and_can_vary(tmp_path: Path, no_network: l
     assert no_network == []
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows emoji yazı tipi")
 def test_web_search_needs_the_setting_and_the_users_own_words(
     tmp_path: Path, no_network: list[str]
 ) -> None:
@@ -270,6 +272,7 @@ def test_unknown_subject_says_how_to_enable_search(tmp_path: Path) -> None:
     assert len(vision.seen) == 1 and paint.drags == 0
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows emoji yazı tipi")
 def test_nearest_ready_drawing_is_named_and_two_subjects_are_not_one(tmp_path: Path) -> None:
     gate, context, _, _, _ = setup(tmp_path, text="Paint'te atın üstünde adam çiz")
     result = ask(gate, context)

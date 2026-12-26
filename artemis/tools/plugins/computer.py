@@ -28,6 +28,7 @@ from artemis.brain.providers import Provider
 from artemis.brain.router import ProviderRouter
 from artemis.brain.strict_rules import strict_rules_on
 from artemis.computer.drawing import draw_in_paint, wanted_drawing
+from artemis.computer.quick import media_request
 from artemis.computer.session import (
     ComputerSession,
     ScreenBusyError,
@@ -38,7 +39,7 @@ from artemis.computer.work_window import NoWindow, Target, bring, choose_target,
 from artemis.config.settings import Settings
 from artemis.config.work_profile import is_local_only_profile
 from artemis.i18n import t
-from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult
+from artemis.tools.base import BaseTool, Risk, ToolContext, ToolResult, run_blocking
 from artemis.tools.registry import register_tool
 from artemis.tools.system_control import SystemControl
 
@@ -119,6 +120,12 @@ class ComputerUse(BaseTool):
             from artemis.computer import windows  # yalnız Windows'ta işe yarar; geç yüklenir
 
             backend = windows
+        control = _window_control(context)
+        if (media := media_request(args.goal)) is not None and control is not None:
+            # Doğrudan oynatıcıya gider; oynatıcı yanıt vermezse ekranda denenir.
+            outcome = await run_blocking(control.media_session, *media)
+            if outcome.status == "ok":
+                return ToolResult(success=True, status="ok", message=outcome.message)
         drawing = wanted_drawing(args.goal, context)
         if drawing is not None:  # ekran görüntüsü modele gitmez, görsel model gerekmez
             try:
@@ -168,7 +175,6 @@ class ComputerUse(BaseTool):
 
         sink = context.services.get("computer_frame_sink")
         frame_sink = cast(Callable[[tuple[bytes, ...]], None] | None, sink)
-        control = _window_control(context)
         try:
             target = await choose_target(args.goal, config.screen, backend, control)
         except NoWindow as missing:  # öndeki pencerede sürdürmek yanlış yerde tıklamak olurdu

@@ -35,12 +35,12 @@ from bench.bilgisayar_testi import (
     SimApp,
     run_computer_scenario,
 )
+from bench.bilgisayar_testi import _ensure_qt as ensure_qt
 from bench.kalabalik_ekran import (
     CrowdScenario,
     OracleProvider,
     RealisticBackend,
     build_scenarios,
-    ensure_qt,
 )
 
 
@@ -147,7 +147,7 @@ class ForcedProvider(OracleProvider):
 
 
 async def steps(
-    scenario: CrowdScenario, real: Any, observation: str, ctx: int
+    scenario: CrowdScenario, real: Any, observation: Any, ctx: int
 ) -> list[dict[str, Any]]:
     ensure_qt()
     app = scenario.build()

@@ -40,6 +40,7 @@ from artemis.tools.base import ToolContext, ToolResult
 from artemis.tools.registry import ToolRegistry, discover_tools
 from artemis.tools.system_control import SystemOutcome, WindowInfo
 from bench.bilgisayar_testi import SimApp
+from bench.bilgisayar_testi import _ensure_qt as ensure_qt
 from bench.kalabalik_ekran import (
     _CHATS,
     _TABS,
@@ -47,7 +48,6 @@ from bench.kalabalik_ekran import (
     _browser,
     _layout,
     _whatsapp,
-    ensure_qt,
 )
 from bench.run import PRELUDE_TURNS, _FakeMedia, _FakeResearchJobs
 
@@ -99,8 +99,8 @@ class World(RealisticBackend):
             "paint": SimApp("Adsız - Paint", {"ana": lambda _a: []}, "ana", layout=lay),
         }
         self.exes = {"brave": "brave.exe", "whatsapp": "WhatsApp.exe", "paint": "mspaint.exe"}
-        self.front = "brave"
-        self.open = {"brave", "whatsapp", "paint"}
+        self.front: str = "brave"
+        self.open: set[str] = {"brave", "whatsapp", "paint"}
         self.actions: list[str] = []
         self.research: list[str] = []
         super().__init__(self.apps["brave"], "brave.exe", seed=seed)
@@ -357,7 +357,7 @@ async def run_case(
     text_model: ModelConfig,
     vision: ModelConfig,
     base_url: str,
-    observation: str,
+    observation: Any,  # komut satırından gelir; değeri pydantic denetler
     providers: tuple[Provider, Provider] | None = None,
 ) -> LifeResult:
     ensure_qt()

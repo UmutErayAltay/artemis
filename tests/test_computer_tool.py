@@ -968,3 +968,31 @@ async def test_wrong_window_id_falls_back_to_the_window_the_user_named(tmp_path:
     context.user_text = "bi painti öne al"
     assert (await gate.dispatch(call, context, TurnState(), lambda *_: True)).success
     assert fake.calls == [(1, "focus"), (1, "focus"), (13, "focus")]
+
+
+@pytest.mark.parametrize(("works", "sessions"), [(True, 0), (False, 1)])
+async def test_pausing_the_video_goes_to_the_player_first(
+    tmp_path: Path, works: bool, sessions: int
+) -> None:
+    """"Videoyu durdur" ekrana bakmadan yapılır; oynatıcı yanıt vermezse ekranda denenir."""
+    from artemis.tools.system_control import SystemOutcome
+
+    gate, context, host, *_ = env(tmp_path, mode="auto", replies=(DONE, YES))
+    asked: list[tuple[str, str]] = []
+
+    class Player:
+        def media_session(self, action: str, target: str) -> SystemOutcome:
+            asked.append((action, target))
+            return SystemOutcome("ok" if works else "error", "Duraklatıldı.")
+
+        def list_windows(self) -> SystemOutcome:
+            return SystemOutcome("ok", "", windows=())
+
+    context.services["system_control"] = Player()
+    context.user_text = "Animeyi durdur"
+    call = ToolCall(id="m", name="computer_use", arguments={"goal": "Animeyi durdur"})
+    # Önceki ekran işi geçmişi lekeler; otomatik kipte yine de onay sorulmaz.
+    state = TurnState(history_external=True)
+    result = await gate.dispatch(call, context, state, lambda *_: False)
+    assert result.success is True
+    assert asked == [("pause", "video")] and host.sessions == sessions

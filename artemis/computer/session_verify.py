@@ -45,6 +45,10 @@ if TYPE_CHECKING:
 # Doğrulama hiç çalışamadıysa kanıt bu önekle başlar; düzeltme turu (session.py) buna bakar.
 VERIFY_NOT_RUN = "Doğrulama çalışamadı"
 VIDEO_IDLE = "video oynamıyor"
+F_FAILED = (
+    '"f" işe yaramadı: klavye videoda değil. Videonun ortasına çift tıkla (Document '
+    'öğesi, "double": true); hâlâ tam ekran olmadıysa ondan sonra "f" gönder.'
+)
 
 # #119: eylem JSON'u kısadır; model oturum boyunca bellekte sıcak kalır (yalnız Ollama okur).
 _ACTION_NUM_PREDICT = 512
@@ -85,11 +89,13 @@ class VerifyMixin(ObservationMixin):
             self._toggles_last[name] = state
 
     async def _fullscreen_state(self) -> bool | None:
-        """Tarayıcıda istenen tam ekran gerçekten açık mı; istenmediyse/okunamazsa None.
+        """Tarayıcıda istenen tam ekran gerçekten açık mı; istenmediyse/okunamazsa None."""
+        return await self._is_fullscreen() if wants_fullscreen(self._goal) else None
+
+    async def _is_fullscreen(self) -> bool | None:
+        """Öndeki tarayıcı penceresi tam ekran mı; tarayıcı değilse/okunamazsa None.
 
         Büyütülmüş pencere ekrandan birkaç piksel taşar, tam ekran olan ekranla birebir aynıdır."""
-        if not wants_fullscreen(self._goal):
-            return None
         try:
             _, rect = await asyncio.to_thread(self._backend.foreground_window)
             exe, _ = await asyncio.to_thread(self._backend.foreground_process)

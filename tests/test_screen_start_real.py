@@ -136,7 +136,7 @@ class Player(Browser):
         super().click(*args, **kwargs)
         self.playing = True
 
-    def media_playing(self) -> bool | None:
+    def media_playing(self, *, wait: float = 4.0) -> bool | None:
         return self.playing
 
 

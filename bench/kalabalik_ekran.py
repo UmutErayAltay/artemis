@@ -280,9 +280,8 @@ def _browser(order: Sequence[str], start: str, layout: LayoutProfile, seed: int)
             )
         return out
 
-    content: dict[str, Callable[[SimApp], list[Element]]] = {
-        tab: (lambda _a, t=tab: generic(t))
-        for tab in order  # type: ignore[misc]
+    content: dict[str, Callable[..., list[Element]]] = {
+        tab: (lambda _a, t=tab: generic(t)) for tab in order
     }
     content["anime"], content["tube"] = anime, tube
     pages: dict[str, Callable[[SimApp], list[Element]]] = {}
@@ -313,7 +312,9 @@ def _browser(order: Sequence[str], start: str, layout: LayoutProfile, seed: int)
         ]
         windows[f"v:{title}"] = (1, f"{title} - YouTube - Brave", full)
     app = SimApp(windows[start][1], pages, start, page_windows=windows, layout=layout)
-    shortcuts = {("ctrl", str(i + 1)): f"goto:{tab}" for i, tab in enumerate(order[:8])}
+    shortcuts: dict[tuple[str, ...], str] = {
+        ("ctrl", str(i + 1)): f"goto:{tab}" for i, tab in enumerate(order[:8])
+    }
     shortcuts[("ctrl", "9")] = f"goto:{order[-1]}"
     app.page_shortcuts = dict.fromkeys(pages, shortcuts)
     return app
@@ -475,9 +476,9 @@ def build_scenarios(
         def add(
             family: str,
             goal: str,
-            build: Callable[[], SimApp],
+            build: Callable[..., SimApp],  # lambda'lar döngü değerini varsayılanla taşır
             plan: Sequence[Step],
-            success: Callable[[SimApp, str], bool],
+            success: Callable[..., bool],
             exe: str,
             _seed: int = seed,
             _tail: str = tail,
@@ -715,7 +716,7 @@ class OracleProvider:
 
 async def play(
     scenario: CrowdScenario,
-    observation: str,
+    observation: Any,  # komut satırından gelir; değeri pydantic denetler
     context_window: int | None,
     describe: Callable[[Step, str], dict[str, str]] | None = None,
 ) -> tuple[bool, SimApp, list[dict[str, Any]]]:

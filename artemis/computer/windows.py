@@ -800,14 +800,17 @@ do {
       "$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing') { 'playing'; exit 0 }
   }
   Start-Sleep -Milliseconds 300
-} while ($clock.ElapsedMilliseconds -lt 4000)
+} while ($clock.ElapsedMilliseconds -lt $waitMs)
 'idle'
 """
 
 
-def media_playing(runner: Callable[..., Any] | None = None) -> bool | None:
-    """Müzik dışı bir medya oturumu oynuyor mu; başlaması ~4 sn beklenir, okunamazsa None."""
-    out = _powershell_line(_PLAYING_SCRIPT, 10.0, runner)
+def media_playing(
+    runner: Callable[..., Any] | None = None, *, wait: float = 4.0
+) -> bool | None:
+    """Müzik dışı bir medya oturumu oynuyor mu; başlaması `wait` sn beklenir, okunamazsa None."""
+    script = f"$waitMs = {int(wait * 1000)}\n{_PLAYING_SCRIPT}"
+    out = _powershell_line(script, 10.0, runner)
     return {"playing": True, "idle": False}.get(out or "")
 
 
