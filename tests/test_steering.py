@@ -172,7 +172,29 @@ async def test_the_rest_does_not_run_in_another_window(
     await runner.set_steering(True)
     result = await runner.run("Brave'i aç, sonra merhaba yaz")
     assert len(calls) == steps
-    assert result.text == ("taşınamadı" if monitors == 2 else "Tamam.")
+    assert ("taşınamadı" in result.text) if monitors == 2 else result.text == "Tamam."
+
+
+async def test_a_step_after_a_later_opening_does_not_run_in_another_window(tmp_path: Path) -> None:
+    runner, *_ = build(tmp_path)
+    context = runner.loop.context
+    context.settings = context.settings.model_copy(update={
+        "applications": {"Brave": "C:/b.exe"},
+        "computer_use": context.settings.computer_use.model_copy(update={"screen": 2}),
+    })
+    context.services["computer_backend"].monitors = lambda: [(0, 0, 9, 9)] * 2
+    calls: list[str] = []
+
+    async def dispatch(call: Any, *_: Any) -> ToolResult:
+        calls.append(call.arguments.get("goal", call.name))
+        moved = "ekrana al" not in calls[-1]
+        return ToolResult(success=moved, status="ok" if moved else "error", message="taşınamadı")
+
+    runner.loop.gate.dispatch = dispatch  # type: ignore[method-assign]
+    await runner.set_steering(True)
+    result = await runner.run("videoyu durdur, sonra Brave'i aç, sonra ilk videoyu aç")
+    assert calls == ["videoyu durdur", "open_application", "Brave'i 2. ekrana al"]
+    assert result.text == '"Brave\'i aç" adımında kaldım, sonrasını yapmadım: taşınamadı'
 
 
 @pytest.mark.parametrize(
@@ -739,8 +761,35 @@ async def test_an_unverified_step_stops_the_rest(tmp_path: Path) -> None:
     result = await runner.run("videoyu durdur, sonra sekmeyi kapat, sonra Spotify'ı aç")
     assert len(calls) == 2
     assert result.text == (
-        "2. adımda kaldım, sonrasını yapmadım: Denedim ama olduğunu ekranda doğrulayamadım."
+        '"sekmeyi kapat" adımında kaldım, sonrasını yapmadım: '
+        "Denedim ama olduğunu ekranda doğrulayamadım."
     )
+
+
+async def test_the_rest_survives_a_second_question(tmp_path: Path) -> None:
+    """"evet, dosyayı sil" riskli duyulup yeniden sorulunca bekleyen adım düşmez."""
+    runner, *_ = build(tmp_path)
+    await runner.set_steering(True)
+    assert runner.steering is not None
+    asked = ToolResult(status="error", message="x", data={"question": "Hangi dosya?"})
+    calls = _script(runner, asked, OK, OK)
+    await runner.run("dosyayı seç, sonra pencereyi kapat")
+    runner.steering.unsure = True
+    assert "Yapayım mı" in (await runner.run("evet, dosyayı sil")).text
+    assert (await runner.run("evet")).text == "Tamam."
+    assert [goal for goal, _ in calls][-1] == "pencereyi kapat" and len(calls) == 3
+
+
+async def test_a_timed_out_step_says_what_was_left(tmp_path: Path) -> None:
+    runner, *_ = build(tmp_path)
+    await runner.set_steering(True)
+
+    async def dispatch(*_: Any) -> ToolResult:
+        raise TimeoutError
+
+    runner.loop.gate.dispatch = dispatch  # type: ignore[method-assign]
+    result = await runner.run("videoyu durdur, sonra sekmeyi kapat")
+    assert result.stop_reason == "timeout" and "sonrasını yapmadım" in result.text
 
 
 async def test_the_rest_waits_for_the_answer(tmp_path: Path) -> None:

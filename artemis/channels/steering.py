@@ -433,6 +433,7 @@ class Asked(NamedTuple):
     goal: str
     question: str
     until: float
+    rest: tuple[str, ...] = ()  # yanıttan sonra yapılacak adımlar
 
 
 UNLOAD_AFTER_SECONDS = 5.0
@@ -463,7 +464,7 @@ class Steering:
         self._load: asyncio.Future[None] | None = None
         self._asked: Asked | None = None
         self._answered = ""  # yanıtlanan soru: sıradaki çağrıya not
-        self._rest: list[str] = []  # soru yüzünden bekleyen işler
+        self._rest: tuple[str, ...] = ()  # yanıtlanan sorunun bekleyen adımları
         self.unsure = False  # sıradaki söz "Artemis" denmeden duyulan riskli iş
         self.active = False
         self.running = False  # ekran adımı başladı ya da başlamak üzere
@@ -474,7 +475,7 @@ class Steering:
             self._wait_for_next()
         if on == self.active:
             return
-        self.active, self._previous, self._asked = on, "", None
+        self.active, self._previous, self._asked, self._rest = on, "", None, ()
         self.unsure = False
         # Kip boyunca pencerenin taşındığı ekran (`computer_use` yazar).
         self._loop.context.services["computer_screen"] = [] if on else None
@@ -548,7 +549,7 @@ class Steering:
     def _read(self, text: str) -> tuple[Kind | Literal["say"], str] | None:
         """`read_command` ve sorulan soruya gelen yanıt; "say": iş yok, yalnız bu söylenir."""
         asked, unsure = self._waiting(), self.unsure
-        self.unsure, self._answered = False, ""
+        self.unsure, self._answered, self._rest = False, "", ()
         bare = _fold(text).strip(_EDGES)
         if is_noise(text) and not self.answers(text):
             return "say", t("Seni dinliyorum.")  # bekleyen soru durur: gürültü yanıt değildir
@@ -558,11 +559,13 @@ class Steering:
                 return "say", t("Tamam, yapmıyorum.")
             yes = _YES.fullmatch(bare) is not None
             if yes and not asked.question:
+                self._rest = asked.rest
                 return read_command(asked.goal, True)
             # "evet, gönder" yanıttır; "bu dosyayı sil" yeni iştir.
             more = _YES_THEN.match(bare) or not _commands(text)
             act = read_command(text, True) == ("act", text.strip())
             if yes or (asked.question and more and act):
+                self._rest = asked.rest
                 self._answered = f'Sen sordun: "{asked.question}" Kullanıcı: "{text.strip()}"'
                 text = asked.goal if yes else f"{asked.goal}. {text.strip()}"
                 if not unsure:
@@ -571,7 +574,8 @@ class Steering:
         if unsure and command is not None and command[1]:
             if not _commands(text):  # "kabul ediyorum": dizi sesi de olabilir
                 return "say", t("Anlamadım, ne yapayım?")
-            self._asked = Asked(text, "", monotonic() + ANSWER_SECONDS)
+            self._asked = Asked(text, "", monotonic() + ANSWER_SECONDS, self._rest)
+            self._rest = ()
             return "say", t("Yapayım mı: {text}?").format(text=text.strip(_EDGES))
         return command
 
@@ -680,29 +684,25 @@ class Steering:
         self, goal: str, state: TurnState, seconds: float
     ) -> tuple[str, str, TurnRecord | None]:
         """İşleri sırayla yapar; biri doğrulanmazsa sıradaki başlamaz ve hangisi olduğu söylenir."""
-        parts = split_steps(goal)
-        if len(parts) > 1 and read_opening(parts[0], self._loop.context) is not None:
-            # Açılan pencerenin ekranı `_act` içinde, ona bağlı işten önce denetlenir.
-            parts[:2] = [f"{parts[0]}, ardından {parts[1]}"]
-        waiting, self._rest = self._rest, []
-        if self._answered:
-            parts += waiting
-        total = len(parts)
+        parts = [*split_steps(goal), *self._rest]
+        self._rest = ()
         records: list[TurnRecord] = []
         reason, answer = "completed", ""
         for index, part in enumerate(parts):
             state.deadline = monotonic() + seconds
-            reason, answer, record = await self._act(part, state)
+            left = tuple(parts[index + 1:])
+            reason, answer, record = await self._act(part, state, more=bool(left))
             if record is not None:
                 records.append(record)
             if self._previous == part:
                 continue
             if self._asked is not None:
-                self._rest = parts[index + 1:]
-            elif total > 1 and reason == "completed":
-                answer = t("{n}. adımda kaldım, sonrasını yapmadım: {answer}").format(
-                    n=index + 1, answer=answer
+                self._asked = self._asked._replace(rest=left)
+            elif len(parts) > 1 and reason != "cancelled":
+                said = t('"{step}" adımında kaldım, sonrasını yapmadım: {answer}') if left else (
+                    t('"{step}" adımında kaldım: {answer}')
                 )
+                answer = said.format(step=part, answer=answer)
             break
         if not records:
             return reason, answer, None
@@ -714,8 +714,10 @@ class Steering:
             "answer_private": any(record.answer_private for record in records),
         })
 
-    async def _act(self, goal: str, state: TurnState) -> tuple[str, str, TurnRecord | None]:
-        """Önce söylenen uygulama açılır, kalan iş ekranda yapılır."""
+    async def _act(
+        self, goal: str, state: TurnState, *, more: bool = False
+    ) -> tuple[str, str, TurnRecord | None]:
+        """Önce söylenen uygulama açılır, kalan iş ekranda yapılır. `more`: ardından adım var."""
         if self._loop.cleanup_pending:
             return "cleanup_pending", t("Önceki adım hâlâ duruyor; birazdan yeniden söyle."), None
         context = self._loop.context
@@ -735,7 +737,7 @@ class Steering:
             # Yeni pencere çalışılan ekranda açılmayabilir.
             place = f"{opening.name}'i {screen}. ekrana al"
             moved = await self._call("computer_use", {"goal": place}, goal, state)
-            if opening.rest and self._previous != goal:
+            if (opening.rest or more) and self._previous != goal:
                 return moved  # kalan iş o ekrandaki başka pencerede yapılırdı
         self._previous = goal
         if opening.rest:
