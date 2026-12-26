@@ -265,6 +265,7 @@ async def test_gemini_request_shape_and_key_header(
     assert lowered["x-goog-api-key"] == "gizli-test" and "authorization" not in lowered
     body = json.loads(raw)
     assert body["model"] == "whisper-x"
+    assert body["store"] is False  # ses Google'da etkileşim olarak saklanmaz
     assert body["generation_config"]["transcription_config"] == {
         "language_codes": ["tr-TR"], "custom_vocabulary": ["Artemis", "Brave"],
     }

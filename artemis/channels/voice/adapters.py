@@ -479,7 +479,8 @@ class OpenAICompatibleTranscriber:
             "type": "audio", "data": base64.b64encode(wav).decode("ascii"),
             "mime_type": "audio/wav",
         }
-        body: dict[str, Any] = {"model": model, "input": [audio]}
+        # Bu uç etkileşimi varsayılan olarak sunucuda saklar; ses için istenmez.
+        body: dict[str, Any] = {"model": model, "input": [audio], "store": False}
         if options:
             body["generation_config"] = {"transcription_config": options}
         return f"{base}/interactions", {"json": body}
