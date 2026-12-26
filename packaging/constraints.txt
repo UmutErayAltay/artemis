@@ -117,7 +117,7 @@ pathvalidate==3.3.1
     # via piper-tts
 pefile==2023.2.7 ; sys_platform == 'win32'
     # via pyinstaller
-piper-tts==1.8.0
+piper-tts==1.9.2
     # via artemis-tr (pyproject.toml)
 pluggy==1.7.0
     # via pytest
