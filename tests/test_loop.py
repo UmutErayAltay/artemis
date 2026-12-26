@@ -228,13 +228,13 @@ async def test_timeout_cancels_provider(tmp_path):
 
 async def test_expired_approval_cannot_dispatch_side_effect(tmp_path):
     loop, provider = make_loop(
-        tmp_path, [call("write")], approved=True, max_seconds=0.3
+        tmp_path, [call("write")], approved=True, max_seconds=1.5
     )
     approvals = []
 
     def slow_approval(name, _arguments):
         approvals.append(name)
-        time.sleep(0.4)
+        time.sleep(1.7)
         return True
 
     loop.approve = slow_approval

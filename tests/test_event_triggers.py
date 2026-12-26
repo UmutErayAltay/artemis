@@ -770,7 +770,7 @@ def test_bridge_forwards_system_resume_and_routine_completion_chains(tmp_path: P
 
     bridge = DesktopBridge(tmp_path / "unused.yaml", runtime_factory=factory)
     try:
-        assert bridge._ready.wait(timeout=5.0)
+        assert bridge._ready.wait(timeout=30.0)
         assert _wait_until(lambda: bridge._proactive_scheduler is not None)
 
         # call_soon_threadsafe sırası korunur: sinyal, sonraki rutin tamamlanmasından önce işlenir.

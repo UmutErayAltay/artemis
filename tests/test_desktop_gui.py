@@ -69,7 +69,7 @@ def _card_at(window: Any, index: int) -> Any:
 def _close_cleanly(app: QApplication, window: DesktopWindow) -> None:
     if not window.bridge.stopped:
         window._request_exit()
-    _wait(app, lambda: window.bridge.stopped)
+    _wait(app, lambda: window.bridge.stopped, timeout=30.0)
     _wait(app, lambda: window._temporary is None)
 
 

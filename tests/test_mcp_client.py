@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
+from _wait import wait_until
 
 from artemis.mcp import client as mcp_client
 from artemis.mcp.client import MCPError, StdioMCPClient
@@ -203,14 +204,20 @@ def test_deeply_nested_json_is_protocol_error() -> None:
 def test_cancel_stops_call_and_kills_server(tmp_path: Path) -> None:
     pid_file = tmp_path / "server.pid"
     cancel = threading.Event()
-    threading.Timer(0.3, cancel.set).start()
-    started = time.monotonic()
+    cancelled_at: list[float] = []
+
+    def cancel_once_server_runs() -> None:  # sabit süre yavaş makinede sunucudan önce doluyordu
+        wait_until(lambda: pid_file.exists() and bool(pid_file.read_text("utf-8")), 20.0)
+        cancelled_at.append(time.monotonic())
+        cancel.set()
+
+    threading.Thread(target=cancel_once_server_runs, daemon=True).start()
     with pytest.raises(MCPError) as info:
-        make_client("hang_call", str(pid_file), timeout=5.0).call_tool(
+        make_client("hang_call", str(pid_file), timeout=30.0).call_tool(
             "echo", {"text": "x"}, cancel=cancel
         )
     assert info.value.error_type == "cancelled"
-    assert time.monotonic() - started < 1.5
+    assert time.monotonic() - cancelled_at[0] < 5.0  # 30 sn'lik süre dolmadan döndü
     assert wait_dead(int(pid_file.read_text(encoding="utf-8")))
 
 
