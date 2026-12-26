@@ -11,7 +11,7 @@ Kurucu (`Artemis-Setup-*.exe`) aşağıdaki bileşenleri değiştirilmemiş hâl
 `_internal\` altında ayrı dosyalar olarak içerir. Kaynak kodlarına bağlantılar aşağıdadır; Artemis'in
 kendi kaynağı <https://github.com/UmutErayAltay/artemis> adresindedir.
 
-- **Piper TTS 1.8.0** (`piper-tts`) — **GPL-3.0-or-later**
+- **Piper TTS 1.9.2** (`piper-tts`) — **GPL-3.0-or-later**
   ([LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt)) — kaynak: <https://github.com/OHF-Voice/piper1-gpl>.
   Kurucu bu bileşeni içerdiği için **ikili paketin bütünü GPL-3.0 şartlarıyla dağıtılır**;
   Apache-2.0 GPL-3.0 ile uyumludur. Kaynaktan kurulumda Piper `[voice]` ekstrasıyla gelir.
@@ -98,7 +98,7 @@ Ana Windows kurucusuna dahil değildir; kullanıcı *Ayarlar > Ses > Modeller ve
 **Kur** düğmesine bastığında ayrı yan süreç arşivi olarak indirilir ve lisans metinlerini eklenti
 klasöründeki `licenses/` altında taşır (`ADR 0091`):
 
-- **EMA Lightning 1.1.2** (`ema-lightning`, kod ve model ağırlıkları) — **Apache-2.0**
+- **EMA Lightning 1.2.0** (`ema-lightning`, kod ve model ağırlıkları) — **Apache-2.0**
   (<https://huggingface.co/canberkkkkkk/ema-lightning>). Modelin sesi VoxCPM2 ile üretilmiş
   sentetik bir sestir (Apache-2.0); yapay zekâ tarafından üretilen konuşma olduğu dinleyicilere
   açıkça bildirilmelidir.

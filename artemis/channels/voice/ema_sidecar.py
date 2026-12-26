@@ -46,7 +46,7 @@ def resolve_addon_dir() -> Path:
 def configure_offline_env(addon_dir: Path) -> Path | None:
     """Ağsız çalışma için yerel model/HF önbellek yolunu ortam değişkenlerine ayarlar.
 
-    ``ema_lightning==1.1.2`` ağırlıkları ``hf_hub_download`` ile açtığı için derleme
+    ``ema_lightning==1.2.0`` ağırlıkları ``hf_hub_download`` ile açtığı için derleme
     sırasında ``<addon>/hf`` önbellek klasörü hazırlanır ve burada ``HF_HOME`` +
     ``HF_HUB_OFFLINE=1`` etkinleştirilir. ``huggingface_hub`` içe aktarılmadan önce
     çağrılmalıdır.

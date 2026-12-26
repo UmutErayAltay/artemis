@@ -30,3 +30,11 @@ def test_spec_helper_builds_with_pyproject_version():
     except ImportError:
         return
     assert str(ns["_version_info"]("Artemis.exe")).count(expected) >= 2
+
+
+def test_spec_collects_the_piper_module_the_app_imports():
+    # piper-tts 1.9 `piper` adını bıraktı; tarif eski adı toplarsa kurulu sürümde ses çalışmaz.
+    spec = (ROOT / "packaging" / "artemis.spec").read_text(encoding="utf-8")
+    adapter = (ROOT / "artemis/channels/voice/adapters.py").read_text(encoding="utf-8")
+    assert 'import_module("piper_tts")' in adapter
+    assert '    "piper_tts",\n' in spec and '["piper_tts.espeakbridge"]' in spec

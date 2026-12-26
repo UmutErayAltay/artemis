@@ -274,5 +274,5 @@ değerlendirin. Yanlış uyanma veya yanlış onay sayısı elle etiketlenmediys
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
 
 PyPI sürümleri hazırlık sırasında doğrulandı: faster-whisper 1.2.1,
-sounddevice 0.5.6, edge-tts 7.3.0, piper-tts 1.8.0,
+sounddevice 0.5.6, edge-tts 7.3.0, piper-tts 1.9.2,
 webrtcvad-wheels 2.0.14.post1. Bunlar canlı ses ölçümü sonucu değildir.

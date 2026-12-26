@@ -21,6 +21,7 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 - Ayarlar: "Kaydet" düğmesi kaydettikten sonra ekranda kalıyordu, düzeltildi. İç sekmeler, Projeler, Otomasyon ve Geçmiş gözden geçirildi: kapalı özelliklerin boş listeleri ve o an işe yaramayan düğmeler gizlenir, basılamayan kırmızı düğmeler soluk görünür, uzun açıklamalar "?" balonuna taşındı.
 - Yerel görsel model: `artemis-vlm-4b` (deneysel, ~3,3 GB) Ayarlar > Modeller > Model Ekle ve Bağlantılar sayfasından tek tıkla kurulur. Kendiliğinden role geçmez; listede seçip "Bilgisayar" düğmesine basın ve kaydedin. OpenAI uyumlu adresle eklenmişse de tıklama ölçeği artık doğru gider.
 - Geçmiş: saatler 3 saat geri (UTC) yazıyordu, artık yerel saatle "Bugün 00:40" gibi görünür. Hatırlatmalar sayfa açılınca kendiliğinden yüklenir. Projeler listesinde görevin adı da yazar.
+- Bağımlılıklar güncellendi: Piper 1.9.2, EMA Lightning 1.2.0 (ses ilk açılışta bir kerelik birkaç saniyelik ölçüm yapar), ctranslate2 4.9.4, PyYAML 6.0.5, playwright 1.66.1 ve GitHub Actions sürümleri.
 
 ## 0.2.20 (2026-12-24)
 

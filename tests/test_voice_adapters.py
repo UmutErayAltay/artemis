@@ -543,11 +543,11 @@ async def test_piper_uses_local_model_and_yields_api_pcm(monkeypatch, tmp_path):
             loaded.update(model=model, kwargs=kwargs)
             return Voice()
 
-    module = ModuleType("piper")
+    module = ModuleType("piper_tts")
     module.PiperVoice = PiperVoice
     monkeypatch.setattr(
         "artemis.channels.voice.adapters.importlib.import_module",
-        lambda name: module if name == "piper" else None,
+        lambda name: module if name == "piper_tts" else None,
     )
     config = VoiceConfig(piper_model=tmp_path / "voice.onnx", piper_config=tmp_path / "voice.json")
     synth = PiperSynthesizer(config)
