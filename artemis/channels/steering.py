@@ -26,6 +26,7 @@ from artemis.brain.conversation import ToolExchange, TurnRecord
 from artemis.brain.models import Message, ToolCall
 from artemis.brain.ollama_options import load_local_model, unload_local_models
 from artemis.brain.strict_rules import grants_contact, grants_destructive
+from artemis.channels.corrections import Corrections
 from artemis.computer.draw_request import drawing_request
 from artemis.computer.planner import SessionMemory, StepRecord
 from artemis.computer.session_verify import VIDEO_IDLE
@@ -33,6 +34,7 @@ from artemis.computer.work_window import fold as _fold
 from artemis.computer.work_window import front_screen, read_place
 from artemis.config.work_profile import effective_settings_for_profile
 from artemis.i18n import current_language, t
+from artemis.memory.protect import protector_for
 from artemis.safety.gate import TurnState
 from artemis.tools.app_resolver import UNINSTALL_WORDS
 from artemis.tools.base import ToolContext, ToolResult, run_blocking
@@ -363,6 +365,44 @@ def read_command(text: str, active: bool) -> tuple[Kind, str] | None:
     return ("act", text.strip()) if bare else None
 
 
+# Düzeltme öğrenme (ADR 0108): emir kipleri dışındaki fiil çekimleri de komut sözcüğüdür.
+_VERB_FORM = re.compile(
+    rf"(?:{_VERBS})(?:[ıiuü]?[nl])?(?:m[ae]|[ıiuü]p|[ae]r|[ıiuü]yor|y?[ae]c[ae]k|[dt][ıiuü]|"
+    rf"m[ıiuü]ş)\w*|(?:{_VERBS}){_FORMS}"
+)
+_SCREEN_WORDS = frozenset({"tam", "ekran", "monitor", "kontrol", "screen", "control"})
+_CLOSING = re.compile(r"(?<!\w)(?:kapa|close|quit|exit)")
+_TYPING = re.compile(r"(?<!\w)(?:yaz(?!i|a(?!\w))\w*|type|write|say|reply|tell)(?!\w)")
+
+
+def _command_word(word: str) -> bool:
+    """Fiil, evet/hayır, durdurma ya da boş söz: bunlar öğrenilmez ve değiştirilmez."""
+    lowered, folded = word.replace("İ", "i").replace("I", "ı").lower(), _fold(word)
+    return (
+        _commands(lowered) or _VERB_FORM.fullmatch(lowered) is not None
+        or folded in _EMPTY or folded in _SCREEN_WORDS
+        or any(p.fullmatch(folded) for p in (_YES, _NO, _STOP, _STOP_EN))
+    )
+
+
+def _correction_guard(text: str) -> tuple[object, ...] | None:
+    """None: riskli, başkasına ulaşan ya da yazdırılan söz; ona hiç dokunulmaz.
+
+    Demet, değiştirmeden önce ve sonra aynı kalmalıdır."""
+    if (
+        needs_yes(text) or grants_contact(_SEARCH.sub(" ", text)) or _CONTACT.search(_fold(text))
+        or re.search(r"[\"“”«»]", text)
+        or _TYPING.search(_fold(text))  # `dictated` metinlerini de kapsar
+        or _CLOSING.search(_fold(text))  # yanlış öğrenilen ad başka pencereyi kapatırdı
+    ):
+        return None
+    command = read_command(text, True)
+    return (
+        cancels_running(text), is_noise(text), command and command[0],
+        len(split_steps(text)),
+    )
+
+
 class Opening(NamedTuple):
     said: str
     name: str | None  # None: izinli uygulamalarda yok
@@ -468,6 +508,12 @@ class Steering:
         self.unsure = False  # sıradaki söz "Artemis" denmeden duyulan riskli iş
         self.active = False
         self.running = False  # ekran adımı başladı ya da başlamak üzere
+        settings = loop.context.settings
+        self.corrections = Corrections(
+            settings.state_dir, loop.context.audit,
+            protector_for(settings.memory.encrypt_at_rest), guard=_correction_guard,
+            command_word=_command_word, enabled=settings.persist_memory,
+        )
 
     def set_active(self, on: bool) -> None:
         self.pause()
@@ -581,6 +627,11 @@ class Steering:
 
     async def handle(self, text: str, *, history_external: bool) -> RunResult | None:
         """Söz kipi ilgilendiriyorsa turu burada bitirir; değilse None (olağan tur)."""
+        heard = text
+        if self.active:
+            # Tek uygulama noktası. İzin kuralları (`context.user_text`) düzeltilmiş sözü okur:
+            # koruma, riskli ya da başkasına ulaşan hiçbir sözü değiştirmez (ADR 0108).
+            text = self.corrections.apply(text)
         command = self._read(text) if self.active else read_command(text, False)
         settings = effective_settings_for_profile(self._loop.context.settings)
         if command is None or not settings.computer_use.enabled:
@@ -593,9 +644,12 @@ class Steering:
             deadline=monotonic() + settings.max_seconds, history_external=history_external
         )
         started, audit = monotonic(), self._loop.context.audit
-        audit.emit("turn_start", turn_id=state.turn_id, input=text, channel="steering")
+        audit.emit("turn_start", turn_id=state.turn_id, input=heard, channel="steering")
         self.set_active(kind != "off")
         reason, record = "completed", None
+        direct = kind == "act" and goal == text.strip() and not self._answered and not self._rest
+        if kind in ("off", "stop"):
+            self.corrections.forget()
         if kind == "say":
             answer, goal = goal, ""
         elif kind == "screen":
@@ -609,6 +663,7 @@ class Steering:
                 reason, answer, record = await self._act_all(goal, state, settings.max_seconds)
             except asyncio.CancelledError as error:
                 self._interrupted = True
+                self.corrections.forget()
                 pending = isinstance(error, _OuterTaskCancelled) and error.cleanup_pending
                 audit.emit("turn_cancelled", turn_id=state.turn_id, cleanup_pending=pending)
                 stopped = RunResult(
@@ -619,6 +674,13 @@ class Steering:
                 raise
             finally:
                 self.running = False
+            if direct:  # yanıt ya da birleşik istek başka komutla eşleştirilmez
+                last = record.steps[-1] if record is not None else None
+                self.corrections.finish(
+                    isinstance(last, ToolExchange) and last.result.success
+                )
+            else:
+                self.corrections.forget()
         elif kind == "on":
             answer = t("Bilgisayar bende. Ne yapayım?")
         elif kind == "off":

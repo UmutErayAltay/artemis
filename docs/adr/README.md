@@ -108,3 +108,4 @@ Bu dizin Artemis'in mimari kararlarını numaralı kayıtlar olarak tutar; aşa�
 - [0104 — Sık ekran komutları modelsiz yapılır](0104-modelsiz-kisa-yol.md)
 - [0105 — Söze girince Artemis susar; kipte "Artemis" denmez](0105-soze-girince-susma.md)
 - [0106 — Kısa cevap ve tek cevapta devam adımı](0106-tek-cevapta-devam-adimi.md)
+- [0108 — Bilgisayar kipi kullanıcının düzeltmesinden öğrenir](0108-duzeltmelerden-ogrenme.md)
