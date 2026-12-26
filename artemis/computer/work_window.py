@@ -63,10 +63,10 @@ _END = (  # "taşı", "alsana", "çeker misin", "getir misin" (hece düşmüş),
     r"(?:y?[ıiuü]n(?:[ıiuü]z)?|sana|sene|y?[ıiuü]ver(?:sene)?|y?[ıiuü]p|"
     r"(?:[aeıiuü]?r|y?[ae]bilir)?\s+m[ıiuü]s[ıiuü]n(?:[ıiuü]z)?)?(?!\w)"
 )
-# Ek yanlış yazıya dökülebilir: "ikinci ekranı al", "2. ekran al" da taşımadır (2026-12-25).
+# Ek yanlış yazıya dökülebilir: "ikinci ekranı al", "2. ekran aldım" da taşımadır (2026-12-25).
 _PLACE = _folded(
     rf"(?<!\w){_NTH}\s*(?:(?:ekran|monitör)(?:[dt][ae](?P<suffix>\w*)|[aeıi]?\s+(?P<move>"
-    rf"(?:(?P<look>geç|bak|dön)|(?:taşı|al|at|sürükle|çek|getir|koy|aktar|yolla)){_END}))|"
+    rf"(?:(?P<look>geç|bak|dön)|(?:taşı|al(?:d[ıi]m)?|at|sürükle|çek|getir|koy|aktar|yolla)){_END}))|"
     r"(?:screen|monitor)(?!\w))"
 )
 # "10 saniye öne al" videoyu sarmaktır: yalnız pencereye özgü eylemler sayılır.
@@ -144,9 +144,31 @@ def _stem(exe: str) -> str:
     return exe.replace("\\", "/").rsplit("/", 1)[-1].casefold().removesuffix(".exe")
 
 
+_EN_PLACE = re.compile(
+    r"^\W*(?:(?:artemis|ok|okay|now|please|can you|could you)\W+)*"
+    r"(?:move|put|send|bring|drag|pull)\s+(?:the\s+)?(?P<name>\w.{0,60}?)(?:\s+(?:window|app))?\s+(?:"
+    r"(?:on|to|onto)\s+(?:the\s+)?(?:(?P<nth>first|second|third|left|right|other)\s+"
+    r"(?:screen|monitor)|(?:screen|monitor)\s+(?P<n>[123]|one|two|three))|(?P<front>to\s+(?:the\s+)?front))"
+    r"(?:(?:\s*,|\s+and)(?:\s+then)?\s+(?P<rest>\w.*))?\W*$",
+    re.IGNORECASE,
+)
+_EN_NUMBERS = {"one": "1", "two": "2", "three": "3"}
+
+
+def in_turkish(goal: str) -> str:
+    """"Move Brave to the second screen" → "Brave'i second ekrana al": tek kural kümesi yeter."""
+    found = _EN_PLACE.match(goal)
+    if found is None:
+        return goal
+    name = re.sub(r"['’]s$", "", found["name"])
+    which = found["nth"] or _EN_NUMBERS.get((found["n"] or "").lower(), found["n"])
+    said = f"{name}'i " + ("öne getir" if found["front"] else f"{which} ekrana al")
+    return f"{said}, {found['rest']}" if found["rest"] else said
+
+
 def is_placement(text: str) -> bool:
     """"X'i 2. ekrana al" gibi pencere taşıma komutu mu."""
-    said = _find_place(fold(text))
+    said = _find_place(fold(in_turkish(text)))
     return said is not None and said["move"] is not None
 
 
@@ -473,6 +495,7 @@ class Target:
     screen: int = 0
     window: WindowInfo | None = None
     move: bool = False
+    asked: bool = False  # bu ekrana alınması istendi: sonraki işler de orada
     pet: int = 0  # petin taşınacağı ekran
     known: frozenset[int] = frozenset()
     problem: str = ""  # denetim kaydı için gerçek neden
@@ -497,6 +520,7 @@ async def choose_target(
     """Pencereyi ve ekranı seçer; oturum Artemis'i gizlemeden önce çağrılır (ön plan değişir).
 
     `screen`: ayardaki ekran (0: öndeki pencere). Bulunamazsa `NoWindow`."""
+    goal = in_turkish(goal)
     if control is None:
         return Target(goal)  # sahte ekranlı ölçüm gerçek pencere görmez
     lost = t(
@@ -565,6 +589,7 @@ async def choose_target(
         text, near = goal, (place.near if place else 0) or index
         target.window = max(found, key=lambda w: (where.get(w.id) == near, _overlap(text, w)))
         target.move = index > 0 and where.get(target.window.id) != index
+        target.asked = index > 0 and moved is not None
         if moved is not None and _is_inside(moved, target.window):
             target.goal = ", ".join(part for part in (f"{moved} aç", target.goal) if part)
         return target

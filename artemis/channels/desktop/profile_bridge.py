@@ -67,3 +67,5 @@ def _apply_computer_use_on_worker(bridge: DesktopBridge, update: dict[str, Any])
     runtime.context.settings = runtime.context.settings.model_copy(
         update={"computer_use": computer_use}
     )
+    if "screen" in update and (moved := runtime.context.services.get("computer_screen")):
+        moved.clear()  # yeni seçim, pencerenin taşındığı ekranın yerine geçer

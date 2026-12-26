@@ -16,14 +16,18 @@ from test_voice_core import _continuous, _say
 from artemis.brain.agent_loop import AgentLoop, RunResult
 from artemis.channels.runner import CommandRunner
 from artemis.channels.steering import (
+    Asked,
     Steering,
     adds_to_running,
+    dictated,
     is_command,
     is_noise,
-    needs_wake,
+    needs_yes,
     read_command,
     read_opening,
+    split_screen,
 )
+from artemis.i18n import set_language
 from artemis.tools.base import ToolResult
 
 ACT = (
@@ -34,17 +38,15 @@ ACT = (
     "biraz geri", "sesi kıs", "sekmeyi kapat",
     "Brave'i 2. ekrana taşı", "Pet'i ikinci ekrana sürükler misin?", "2. ekranda aşağı kaydır",
     "Arama kutusuna One Piece yaz", "YouTube'da ara", "Arama kutusuna yaz: dondurma aç",
+    "Ayşe'ye mesaj gönder", "annemi ara", "Ahmet'e geliyorum yaz", "tamam yaz ve gönder",
+    "Ayşe'ye mesaj at", "Ahmet'e cevap ver",
 )
 NOISE = (
     "Bu kış çok soğuk", "Baş ağrısı çekiyorum", "Geç kaldık hadi gidelim dedi", "bir ara konuşuruz",
     "bu yaz tatile gidiyoruz", "sonraki hafta görüşürüz", "kapıyı aç dedi",
-    # Riskli iş çağrılmadan duyulan sözle başlamaz; "Artemis" diyerek istenir.
-    "yazdığımı sil", "Ayşe'ye mesaj gönder", "siparişi onayla", "hemen abone ol",
-    "annemi ara", "Ahmet'e geliyorum yaz", "sohbeti temizle", "hesaptan çık",
-    "hesabımı kapat", "bilgisayarı kontrol et, mesajı gönder, kapatma",
-    "YouTube'da ara, annemi ara", "sitede Ahmet'e merhaba yaz",
-    "arama kutusuna tıkla Ahmet'e merhaba yaz", "Google geçmişini temizle ve ara",
-    "sayfada Ahmet'i görüntülü ara",
+    # Geri alınamayan iş süren işi kesmez, önce sorulur.
+    "yazdığımı sil", "siparişi onayla", "hemen abone ol", "sohbeti temizle", "hesaptan çık",
+    "hesabımı kapat", "Google geçmişini temizle ve ara",
     "Nakama o mamoru tame ni tatakau", "ben de öyle düşünmüştüm aslında", "teşekkürler",
     "dün akşam arkadaşlarla oturduk uzun uzun konuştuk sonra eve gelip film açtık işte öyle",
 )
@@ -62,16 +64,21 @@ def test_overheard_speech_is_not_a_command(text: str) -> None:
     assert not is_command(text)
 
 
-def test_only_empty_talk_is_dropped_and_risky_work_needs_the_name() -> None:
-    for text in ("Thank you.", "www.fema.org", "şuan tamam", "Altyazı M.K.", "テスト です"):
-        assert is_noise(text) and not needs_wake(text), text
-    for text in ("evet", "başlat animeyi", "Paint'e kedi çeler misin?", NOISE[0], "tamam aç"):
-        assert not is_noise(text) and not needs_wake(text), text
-    for text in NOISE[7:12]:
-        assert needs_wake(text), text
+def test_only_empty_talk_is_dropped_and_risky_work_is_asked_first() -> None:
+    for text in (
+        "Thank you.", "www.fema.org", "şuan tamam", "Altyazı M.K.", "テスト です",
+        "evet", "şimdi", "Okay, yeah.",
+    ):
+        assert is_noise(text) and not needs_yes(text), text
+    for text in ("başlat animeyi", "Paint'e kedi çeler misin?", NOISE[0], "tamam aç"):
+        assert not is_noise(text) and not needs_yes(text), text
+    for text in (*NOISE[7:14], "delete this file"):
+        assert needs_yes(text), text
+    for text in ("Ayşe'ye mesaj gönder", "annemi ara", "tamam yaz ve gönder", "send the message"):
+        assert not needs_yes(text), text
     for text in ("kabul ediyorum", "ödüyorum", "havale yap", "confirm the order"):
-        assert needs_wake(text), text
-    assert not needs_wake("hesap makinesini aç") and not is_noise("www.youtube.com'a git")
+        assert needs_yes(text), text
+    assert not needs_yes("hesap makinesini aç") and not is_noise("www.youtube.com'a git")
     for text in ("İptal Durdur", "dur lütfen", "dursana", "bekle biraz"):
         assert read_command(text, True) == ("stop", ""), text
 
@@ -183,7 +190,9 @@ def test_opening_words(text: str, rest: str) -> None:
     assert read_command(text, False) == ("on", rest)
 
 
-@pytest.mark.parametrize("text", ["kontrol listesini aç", "sürümü kontrol et"])
+@pytest.mark.parametrize("text", ["kontrol listesini aç", "sürümü kontrol et",
+    "Kontrol sende değil", "Take over the meeting notes", "take control of the situation",
+])
 def test_other_uses_of_kontrol_do_not_open_the_mode(text: str) -> None:
     assert read_command(text, False) is None
 
@@ -299,12 +308,11 @@ async def test_voice_needs_no_wake_word_only_while_the_mode_is_on() -> None:
     try:
         for start in (50.0, 60.0, 70.0, 80.0, 90.0):
             await _say(controller, start)
-        assert runner.commands == ["animeyi başlat", "başlat animeyi", "saat kaç"]
-        assert "Bunun için Artemis diyerek söyle: yazdığımı sil" in shown
-        assert not any("Thank" in text and "söyle" in text for text in shown)
+        assert runner.commands == ["animeyi başlat", "yazdığımı sil", "başlat animeyi", "saat kaç"]
+        assert not any("Artemis diyerek" in text for text in shown)
         runner.steering.active = False
         await _say(controller, 100.0)
-        assert len(runner.commands) == 3
+        assert len(runner.commands) == 4
     finally:
         await controller.close()
 
@@ -451,6 +459,153 @@ async def test_the_answer_window_does_not_let_the_video_steer() -> None:
     controller._followup_until, controller._awaiting_followup = 1e9, False
     try:
         await _say(controller, 50.0)
-        assert runner.commands == []
+        assert runner.steering.unsure  # "Artemis" denmedi: riskli iş sayılır
     finally:
         await controller.close()
+
+
+@pytest.mark.parametrize("text", [
+    "Artemis, kontrol sende", "kontrol sen de.", "You have control.",
+    "take control of the computer",
+])
+def test_the_short_sentence_opens_the_mode(text: str) -> None:
+    assert read_command(text, False) == ("on", "")
+
+
+@pytest.mark.parametrize("text", [
+    "kontrol bende", "Tamam, kontrol bende.", "I have control", "I'm done", "give me control",
+])
+def test_the_short_sentence_closes_the_mode(text: str) -> None:
+    assert read_command(text, True) == ("off", "") and is_command(text)
+    assert read_command(text, False) is None
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("cancel that", "stop"), ("wait a second", "stop"), ("don't play it", "stop"),
+    ("can you open YouTube?", "act"), ("click don't save", "act"), ("what time is it?", None),
+    ("are you there?", None), ("Don't worry about me", "act"),
+])
+def test_english_sentences(text: str, expected: str | None) -> None:
+    command = read_command(text, True)
+    assert (command and command[0]) == expected
+
+
+def test_english_talk_interrupts_only_with_the_english_interface() -> None:
+    try:
+        for text in ("open the door!", "wait", "don't play it", "Don't worry about me"):
+            assert not is_command(text), text
+        assert is_command("stop") and is_command("dur")
+        set_language("en")
+        assert is_command("open the One Piece tab")
+    finally:
+        set_language("tr")
+
+
+@pytest.mark.parametrize(("text", "rest"), [
+    ("Tamam, ikinci ekranda çalışmaya başlayalım.", ""),
+    ("Şimdi birinci ekranda çalışmaya geç", ""),
+    ("İkinci Ekranı Al ve İkinci Ekranda Çalışmaya Başla Ardından Videoya Başla", "Videoya Başla"),
+    ("work on screen 2", ""), ("Switch to the second monitor and play the video", "play the video"),
+])
+def test_choosing_a_screen_keeps_the_rest_of_the_sentence(text: str, rest: str) -> None:
+    said = split_screen(text)
+    assert said is not None and said[1] == rest
+
+
+@pytest.mark.parametrize("text", [
+    "Brave'i ikinci ekrana al", "2. ekranda aşağı kaydır", "2. ekrana geçen pencereyi kapat",
+])
+def test_other_screen_words_are_not_a_screen_choice(text: str) -> None:
+    assert split_screen(text) is None
+
+
+@pytest.mark.parametrize(("text", "goal"), [
+    ("Cloud'un Sohbetine Tamam Denedim İncele Yaz ve Gönder",
+     "Cloud'un Sohbetine şu metni yaz: \"Tamam denedim incele\" ve gönder"),
+    ("Type hello there in the Claude chat and send it",
+     "Type this text in the Claude chat: \"hello there\" and send it"),
+    *((text, text) for text in (
+        "sohbete gir, merhaba yaz", "Claude sohbetine gir ve merhaba yaz",
+        "Mesajı Ayşe'ye yaz", "Yazıyı büyük yaz",
+    )),
+    ("arama kutusuna One Piece yaz", "arama kutusuna One Piece yaz"),
+])
+def test_dictated_text_is_quoted(text: str, goal: str) -> None:
+    assert dictated(text) == goal
+
+
+async def test_work_that_cannot_be_undone_is_asked_once(tmp_path: Path) -> None:
+    runner, host, _, _ = build(tmp_path, replies=(DONE, YES))
+    await runner.set_steering(True)
+    steering = runner.steering
+    assert steering is not None
+    for answer, sessions in (("hayır", 0), ("sonraki", 0), ("Evet.", 1)):
+        steering.unsure = True
+        asked = await runner.run("yazdığımı sil")
+        assert asked.text == "Yapayım mı: yazdığımı sil?" and steering.answers("evet")
+        if answer == "sonraki":
+            continue
+        await runner.run(answer)
+        assert host.sessions == sessions and not steering.answers("evet")
+    assert runner.loop.context.user_text == "yazdığımı sil"
+    assert (await runner.run("evet")).text == "Seni dinliyorum." and host.sessions == 1
+
+
+async def test_a_question_is_short_and_its_answer_continues_the_work(tmp_path: Path) -> None:
+    ask = (
+        '{"action": "ask_user", "text": "Hedefi anlayamadım. Metni göndereyim mi?", '
+        '"reason": "belirsiz"}'
+    )
+    runner, host, vision, _ = build(tmp_path, replies=(ask, DONE, YES))
+    await runner.set_steering(True)
+    assert (await runner.run("One Piece sekmesini aç")).text == "Metni göndereyim mi?"
+    await runner.run("ilkini")
+    assert host.sessions == 2
+    prompt = str(vision.seen[1])
+    assert 'Sen sordun: "Metni göndereyim mi?" Kullanıcı: "ilkini"' in prompt
+    assert "One Piece sekmesini aç. ilkini" in prompt
+
+
+async def test_talk_that_is_not_a_command_gets_no_long_question(tmp_path: Path) -> None:
+    ask = '{"action": "ask_user", "text": "Uzun uzun ne istediniz?", "reason": "belirsiz"}'
+    runner, *_ = build(tmp_path, replies=(ask,))
+    await runner.set_steering(True)
+    assert (await runner.run("Klaudenin")).text == "Anlamadım, ne yapayım?"
+    assert runner.steering is not None and not runner.steering.answers("evet")
+
+
+@pytest.mark.parametrize("text", [
+    "2. ekranda çalış, ardından siparişi onayla", "Kontrol sende, siparişi onayla", "havale yap",
+    "buy it", "Faturayı öde", "Fotoğrafı paylaş", "Bu uygulamayı kaldır", "Sipariş ver",
+])
+async def test_risky_work_after_another_phrase_is_asked_too(tmp_path: Path, text: str) -> None:
+    runner, host, _, _ = build(tmp_path)
+    await runner.set_steering(True)
+    assert runner.steering is not None
+    runner.steering.unsure = True
+    assert (await runner.run(text)).text == f"Yapayım mı: {text}?" and host.sessions == 0
+
+
+async def test_noise_and_new_commands_are_not_answers(tmp_path: Path) -> None:
+    runner, host, _, _ = build(tmp_path)
+    await runner.set_steering(True)
+    steering = runner.steering
+    assert steering is not None
+    steering._asked = Asked("One Piece sekmesini aç", "Hangisi?", monotonic() + 60)
+    assert (await runner.run("Altyazı M.K.")).text == "Seni dinliyorum." and host.sessions == 0
+    assert steering.answers("evet") and not steering.answers("Altyazı M.K.")
+    assert steering._read("evet, gönder") == ("act", "One Piece sekmesini aç. evet, gönder")
+    steering._asked = Asked("One Piece sekmesini aç", "Hangisi?", monotonic() + 60)
+    assert steering._read("open YouTube") == ("act", "open YouTube")
+    assert not steering.answers("evet")
+
+
+async def test_the_other_screen_is_counted_from_where_the_work_is(tmp_path: Path) -> None:
+    runner, *_ = build(tmp_path)
+    services, states = runner.loop.context.services, []
+    services["computer_backend"].monitors = lambda: [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]
+    services["desktop_state"] = lambda *state: states.append(state)
+    await runner.set_steering(True)
+    services["computer_screen"][:] = [2]  # "Brave'i 2. ekrana al" dendi
+    await runner.run("diğer ekrana geç")
+    assert states == [("computer_screen", "1")]

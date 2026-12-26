@@ -106,3 +106,4 @@ Bu dizin Artemis'in mimari kararlarını numaralı kayıtlar olarak tutar; aşa�
 - [0102 — Paint'te çizim: çizgileri model değil kod çeker](0102-paint-cizimi.md)
 - [0103 — Çalışma ekranı: ekranı kullanıcı, pencereyi kod seçer](0103-calisma-ekrani.md)
 - [0104 — Sık ekran komutları modelsiz yapılır](0104-modelsiz-kisa-yol.md)
+- [0105 — Söze girince Artemis susar; kipte "Artemis" denmez](0105-soze-girince-susma.md)

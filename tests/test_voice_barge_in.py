@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from artemis.channels.voice.audio_routing import has_new_word
 from artemis.channels.voice.core import AudioSegment, PCMChunk, VoiceController
 from artemis.config.settings import VoiceConfig
 from tests.test_voice_core import FakeMic, FakeRecognizer, FakeRunner, FakeSink, FakeTTS, FakeVAD
@@ -141,3 +142,54 @@ async def test_speech_while_thinking_is_not_a_barge_in():
         assert events[-1].reason == "no_wake"
     finally:
         await controller.close()
+
+
+@pytest.mark.parametrize(("heard", "config", "stops"), [
+    ("bir saniye", {}, True),
+    ("öh", {}, False),  # öksürük
+    ("yanı", {}, False),  # "yanıt": kendi sesimiz
+    ("bir saniye", {"barge_in_without_wake": False}, False),
+])
+async def test_output_stops_as_soon_as_a_word_is_heard(heard, config, stops):
+    """ADR 0105: cümlenin bitmesi beklenmez; iş sürer, yalnız ses kesilir."""
+    controller, events = await _speaking_controller(["bir saniye bekle"], **config)
+    try:
+        controller.segmenter.begin_ptt(controller.clock())  # söz sürüyor
+        started = controller.clock()
+        controller.segmenter.push(b"\x01\x00" * 320, started)
+        controller._heard_speech(heard)
+        await asyncio.sleep(0.02)
+        assert controller._output_active is not stops
+        assert any(event.stage == "playback_stopped" for event in events) is stops
+        assert controller.runner.cancelled == 0
+        if stops:
+            await controller._handle_utterance(_segment(started - 0.3, 0.6))
+            assert [e.reason for e in events if e.reason] == ["barge_in"]
+            assert controller.runner.commands == ["uzun anlat"]
+    finally:
+        await controller.close()
+
+
+def test_own_numbers_are_not_new_words():
+    assert not has_new_word("tamam artık ikinci", "Tamam, artık 2. ekranda çalışıyorum.")
+    assert has_new_word("tamam artık videoyu", "Tamam, artık 2. ekranda çalışıyorum.")
+
+
+async def test_voice_onset_stops_output_until_it_proves_wrong():
+    """Söz 180 ms sürünce ses kesilir; iki kez söz çıkmazsa (yankı, gürültü) sözcük beklenir."""
+    for wrong, cuts in ((0, True), (1, True), (2, False)):
+        controller, _ = await _speaking_controller([""] * 2)
+        controller._false_cuts = wrong
+        try:
+            start = controller.clock()
+            controller.segmenter.vad = FakeVAD([True] * 20)
+            for index in range(9):
+                controller.segmenter.push(b"\x01\x00" * 320, start + index * 0.02)
+                controller._speech_step()
+                if index == 7:
+                    assert controller._output_active  # 160 ms: henüz değil
+            assert controller._output_active is not cuts
+            await controller._handle_utterance(_segment(start, 0.5))
+            assert controller._false_cuts == min(wrong + 1, 2)
+        finally:
+            await controller.close()

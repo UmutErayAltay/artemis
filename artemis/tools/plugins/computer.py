@@ -176,7 +176,10 @@ class ComputerUse(BaseTool):
         sink = context.services.get("computer_frame_sink")
         frame_sink = cast(Callable[[tuple[bytes, ...]], None] | None, sink)
         try:
-            target = await choose_target(args.goal, config.screen, backend, control)
+            # Kipte "Brave'i 2. ekrana al" dendiyse sonraki iş onu geri çekmesin.
+            box = context.services.get("computer_screen")
+            screen = cast(int, box[0]) if box else config.screen
+            target = await choose_target(args.goal, screen, backend, control)
         except NoWindow as missing:  # öndeki pencerede sürdürmek yanlış yerde tıklamak olurdu
             return ToolResult(message=str(missing))
         if target.pet:
@@ -247,6 +250,10 @@ async def _bring(
     if control is None or target.window is None:
         return None
     problem = await bring(target, control)
+    box = context.services.get("computer_screen")
+    chosen = box or context.settings.computer_use.screen  # seçim yoksa öndeki pencere izlenir
+    if problem is None and target.asked and isinstance(box, list) and chosen:
+        box[:] = [target.screen]
     context.audit.emit(
         "computer_window_focus", turn_id=context.turn_id, screen=target.screen,
         moved=target.move, status="error" if problem else "ok",
@@ -397,7 +404,10 @@ def _to_tool_result(result: SessionResult) -> ToolResult:
         message=t("{text} ({steps} adım).{detail}").format(
             text=t(_REASON_TEXT[result.reason]), steps=result.steps, detail=detail
         ),
-        data={"reason": result.reason, "steps": result.steps},
+        data={
+            "reason": result.reason, "steps": result.steps,
+            **({"question": result.summary} if result.reason == "ask_user" else {}),
+        },
         external=True,
         content_kind="screen",
     )

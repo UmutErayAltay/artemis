@@ -45,6 +45,21 @@ def strip() -> list[UiElement]:
         ("geri dön", ["title_key"], False),
         # Baştaki kalıp koddan, gerisi modelden.
         ("One Piece sekmesini aç ve yorumlara bak", ["tab"], True),
+        ("Son Sekme'ye Tıkla", ["tab"], False),
+        ("videoya başla", ["play"], False),
+        ("Barajıdaki One Piece sekmesine tıklasana", ["tab"], False),
+        # İngilizce
+        ("Go to the third tab.", ["tab"], False),
+        ("click on tab 3", ["tab"], False),
+        ("Open the One Piece tab, then play the anime", ["tab", "play"], False),
+        ("could you open a new tab please", ["new_tab"], False),
+        ("switch to the next tab", ["title_key"], False),
+        ("go full screen", ["fullscreen"], False),
+        ("exit full screen", ["windowed"], False),
+        ("scroll down a bit", ["page_key"], False),
+        ("go back", ["title_key"], False),
+        ("open the other tab", [], True),
+        ("close the tab", [], True),
         # Kalıp dışı: tümü modelin.
         ("Şimdi izleye tıkla", [], True),
         ("YouTube'u yeni sekmede aç", [], True),
@@ -73,8 +88,10 @@ def test_reading_the_command(goal: str, kinds: list[str], rest: bool) -> None:
     [
         ("ikinci sekmeye geç", 2), ("sağdan 2. sekmeyi aç", 3), ("son sekmeye geç", 4),
         ("en soldaki sekmeye geç", 1), ("7. sekmeyi aç", None), ("one piece sekmesini aç", 2),
-        ("YouTube sekmesini aç", None),  # iki sekmeye uyuyor
+        ("YouTube sekmesini aç", 1),  # "… - YouTube" değil, adı yalnız YouTube olan
         ("Netflix sekmesini aç", None),
+        ("go to the 2nd tab from the right", 3), ("open the last tab", 4),
+        ("switch to the one piece tab", 2),
     ],
 )
 def test_finding_the_tab(goal: str, expected: int | None) -> None:

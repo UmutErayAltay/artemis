@@ -339,6 +339,18 @@ async def test_the_tool_moves_works_or_refuses(tmp_path: Path) -> None:
     assert seen == [] and desktop.calls == []  # öndeki pencereye dokunulmadı
 
 
+async def test_the_screen_a_window_was_moved_to_stays_the_work_screen(tmp_path: Path) -> None:
+    # 2026-12-26: "Brave'i ikinci ekrana al" sonrası "videoyu başlat" onu 1. ekrana geri çekti.
+    for goal in ("Brave'i ikinci ekrana alır mısın?", "Move Brave to the second screen"):
+        chosen = [1]
+        desktop = Desktop(BRAVE, CLAUDE)
+        result, _ = await run(tmp_path, goal, desktop, computer_screen=chosen)
+        assert result.success and chosen == [2], goal
+        desktop.calls.clear()
+        await run(tmp_path, "animeyi başlat", desktop, computer_screen=chosen)
+        assert desktop.calls == [(2, "focus", None)]
+
+
 async def test_the_pet_moves_by_code_and_dragging_is_refused(tmp_path: Path) -> None:
     states: list[tuple[str, str]] = []
     goal = "Pet'i ikinci ekrana sürükler misin?"

@@ -198,6 +198,27 @@ def is_spoken_echo(
     return False
 
 
+# Yazıdaki "2." ya da "14:30" okununca sözcük olur; yankısı yeni söz sayılmasın.
+_NUMBER_WORD = re.compile(
+    r"(?:bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|"
+    r"doksan|yuz|bin|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third)\w*"
+)
+
+
+def has_new_word(text: str, spoken_text: str) -> bool:
+    """Sürmekte olan sözde asistanın söylediklerine benzemeyen bir sözcük var mı.
+
+    Son sözcük yarım olabilir: söylenen sözcüklerin başıyla karşılaştırılır."""
+    spoken = [_fold(word) for word in speech_words(spoken_text)]
+    digits = re.search(r"\d", spoken_text) is not None
+    return any(
+        len(word) > 2
+        and not (digits and _NUMBER_WORD.fullmatch(word))
+        and not any(SequenceMatcher(None, word, s[: len(word)]).ratio() >= 0.6 for s in spoken)
+        for word in map(_fold, speech_words(text))
+    )
+
+
 def strip_spoken_prefix(
     text: str, speech_start: float, spoken_text: str, spoken_until: float
 ) -> str:

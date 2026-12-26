@@ -209,9 +209,12 @@ Yanıt, model yazarken cümle cümle seslendirilir (`voice.streaming`,
 metni ve araç sonucu görülmeden söylenen “kapattım/gönderdim” gibi cümleler
 seslendirilmez. Ollama, OpenRouter/OpenAI uyumlu, Anthropic ve `claude_cli` akar; akmayan
 sağlayıcıda (ve demo kipinde) yanıt tamamı gelince söylenir.
-Gürültü veya yalnız VAD etkinliği seslendirmeyi kesmez; söz kesme cümle sonu
-sessizliği ve nihai STT doğrulamasını bekler
-([ADR 0040](adr/0040-validated-playback-interruption.md)).
+Söze girildiği anda (yaklaşık 0,2 sn) Artemis susar; cümlenin bitmesi beklenmez. Kesen ses iki kez
+söz çıkmazsa (yankı, gürültü) canlı yazıda ilk sözcük beklenir
+([ADR 0105](adr/0105-soze-girince-susma.md)).
+**Bilgisayar kipi:** “Artemis, kontrol sende” açar, “kontrol bende” kapatır (İngilizcesi “you have
+control” / “I have control”). Kip açıkken “artemis” denmez; silme, ödeme, paylaşma ve hesap işleri
+bir kez sorulur ([ADR 0101](adr/0101-bilgisayar-kipi.md)).
 **Gürültü engelleme** (varsayılan kapalı): ayarlardaki "Gürültü engelleme" onay kutusu veya
 `voice.noise_suppression` mikrofonu DeepFilterNet3 ile işlemcide temizler, ekran kartı gerekmez;
 yankı gidermez, model pakete dahildir (indirme yok) ve yaklaşık 34 ms gecikme ekler ([ADR 0037](adr/0037-noise-suppression.md),

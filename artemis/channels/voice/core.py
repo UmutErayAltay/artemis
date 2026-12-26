@@ -12,7 +12,7 @@ from time import monotonic
 
 from artemis.brain.agent_loop import RunResult
 from artemis.channels.runner import CommandRunner
-from artemis.channels.steering import adds_to_running, is_command, is_noise, needs_wake
+from artemis.channels.steering import adds_to_running, is_command, is_noise, needs_yes
 from artemis.channels.voice.audio_routing import (
     MAX_DIRECT_AUDIO_BYTES as MAX_DIRECT_AUDIO_BYTES,
 )
@@ -107,6 +107,13 @@ logger = logging.getLogger(__name__)
 WAKE_GATE_WAIT = 0.3
 WAKE_HIT_SLACK = 0.5
 
+
+
+def _heard_outcome(played: bool, generation: asyncio.Event) -> Outcome:
+    """Yarıda kesilen yanıt "tamamlandı" yazılmaz."""
+    if not played:
+        return "no_audio"
+    return "interrupted" if generation.is_set() else "completed"
 
 
 class VoiceController(LiveStepsMixin):
@@ -216,6 +223,9 @@ class VoiceController(LiveStepsMixin):
         self._spoken_text = ""
         self._spoken_until = 0.0
         self._output_requires_wake = False
+        self._cut_at = -math.inf  # söze girildiği için sesin kesildiği an
+        self._cut_by_vad = False
+        self._false_cuts = 0
         # Uyandırma karşılıkları metne göre bir kez sentezlenir, sonra aynı PCM çalınır.
         self._ack_cache: dict[str, list[PCMChunk]] = {}
         # Çalışma anı kipi; config yalnız başlangıç değeridir (ADR 0024).
@@ -300,8 +310,7 @@ class VoiceController(LiveStepsMixin):
                         self._capturing_id, "terminal", outcome="rejected", reason="max_utterance"
                     )
                     self._capturing_id = None
-                # VAD gürültüyü/yankıyı da konuşma sanabilir. Oynatma yalnız nihai
-                # transcript kabul edilince _handle_utterance içinde kesilir (ADR 0040).
+                self._speech_step()
                 self._live_step(frame, was_active)
                 self._wake_step(frame)
                 if self._spec is not None:
@@ -348,6 +357,7 @@ class VoiceController(LiveStepsMixin):
             or self._awaiting_followup
             or self.clock() <= self._followup_until
             or (self.config.barge_in_without_wake and self._output_active)
+            or speech_start <= self._cut_at
         ):
             return False
         return self._wake_heard_at < speech_start - WAKE_HIT_SLACK
@@ -555,6 +565,9 @@ class VoiceController(LiveStepsMixin):
             self._event(uid, "terminal", outcome="cancelled", reason="capture_invalidated")
             return
         self._event(uid, "stt_final")
+        self._judge_cut(segment, speech=bool(transcript) and not self._is_spoken_echo(
+            transcript, segment.speech_start
+        ))
         if not transcript:
             self.on_transcript(t("Net konuşma algılanmadı; bu ses komut olarak kullanılmadı."))
             self._event(uid, "terminal", outcome="rejected", reason="empty_transcript")
@@ -577,7 +590,7 @@ class VoiceController(LiveStepsMixin):
             # kısa patlama (öksürük, kapı) STT'den geçse bile barge_in_ms altında kalır.
             if (
                 self.config.barge_in_without_wake
-                and self._output_active
+                and (self._output_active or segment.speech_start <= self._cut_at)
                 and (segment.speech_end - segment.speech_start) * 1000 >= self.config.barge_in_ms
             ):
                 self.on_transcript(t("Söz kesildi; dinliyorum."))
@@ -634,11 +647,9 @@ class VoiceController(LiveStepsMixin):
             # Karar yerel metinle bir kez verildi (_wake_command takip durumunu değiştirir);
             # burada yalnız komut metni bulut sürümüyle değişir.
             command = await self._cloud_command(uid, segment, command)
-        if overheard and command and (is_noise(command) or needs_wake(command)):
-            if not is_noise(command):
-                self.on_transcript(
-                    t("Bunun için Artemis diyerek söyle: {text}").format(text=command)
-                )
+        steering = getattr(self.runner, "steering", None)
+        answers = getattr(steering, "answers", None)  # "evet"
+        if overheard and command and is_noise(command) and not (answers and answers(command)):
             self._event(uid, "terminal", outcome="rejected", reason="no_wake")
             return
         # Geçersizleşen yakalama, ekrandaki yeni onayı/çıktıyı kesmemeli: epoch önce (K12 S1).
@@ -681,6 +692,8 @@ class VoiceController(LiveStepsMixin):
                     is_private=False, has_audio=True, capture_screen=capture,
                 )
 
+            unsure = overheard and needs_yes(command)
+
             async def start() -> None:
                 if queued and running is not None:
                     try:
@@ -692,6 +705,8 @@ class VoiceController(LiveStepsMixin):
                     if stopped:  # Esc, Durdur ve kipin kapanması sıradakini de keser
                         self._event(uid, "terminal", outcome="cancelled", reason="waiting_previous")
                         return
+                if steering is not None:
+                    steering.unsure = unsure
                 await self._run_and_speak(
                     command, uid=uid, gid=gid, audio_wav=audio_wav, image_png=image_png
                 )
@@ -1067,7 +1082,7 @@ class VoiceController(LiveStepsMixin):
                         raise
             if played and self.config.followup_listening:
                 self._followup_until = self.clock() + self.config.followup_seconds
-            outcome = "completed" if played else "no_audio"
+            outcome = _heard_outcome(played, generation)
         except asyncio.CancelledError:
             outcome = "cancelled"
             generation.set()
@@ -1155,7 +1170,7 @@ class VoiceController(LiveStepsMixin):
                     self._spoken_until = self.clock() + 1.2
                 if self.config.followup_listening:
                     self._followup_until = self.clock() + self.config.followup_seconds
-            outcome = "completed" if played else "no_audio"
+            outcome = _heard_outcome(played, generation)
         except asyncio.CancelledError:
             outcome = "cancelled"
             generation.set()

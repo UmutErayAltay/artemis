@@ -23,7 +23,7 @@ ayrı tur olduğu için açık sekme unutuldu.
 yapmıyor". Bir oturumda 26 sözün 10'u atılmıştı, çoğu bir saniyelik gerçek komuttu. 3. maddedeki "kısa ve
 emirle bitiyorsa" koşulu kalktı: her söz iş sayılır. Emre benzemeyen söz süren işi kesmez, bitmesini bekler.
 Yalnız iş istemeyen sözler ("tamam", Whisper'ın sessizlikte uydurduğu "Thank you", Latin harfsiz metin) sessizce
-atlanır. Silme, mesaj, ödeme ve hesap işlerinde "Artemis" zorunluluğu durur; ileti duyulan sözü gösterir.
+atlanır. Silme, mesaj, ödeme ve hesap işlerindeki "Artemis" zorunluluğunu ADR 0105 kaldırdı.
 
 "X uygulamasını aç" ekranda aranmaz, `open_application` ile açılır ve seçili ekrana alınır; görsel model kapalı
 uygulama için engelli Başlat menüsünü deniyordu. Kalan iş ("..., sonra sekmeye geç") ardından ekranda yapılır.

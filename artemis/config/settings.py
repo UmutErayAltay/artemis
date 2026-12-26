@@ -129,7 +129,7 @@ class VoiceConfig(BaseModel):
     turn_max_silence_ms: int = Field(default=1600, ge=200, le=5000)
     # Smart Turn "tur tamam" olasılığı eşiği.
     turn_threshold: float = Field(default=0.5, gt=0, lt=1)
-    # Eski config uyumluluğu; söz kesme artık nihai STT doğrulamasını bekler (ADR 0040).
+    # Kesintisiz bu kadar konuşma duyulunca Artemis susar (ADR 0105).
     barge_in_ms: int = Field(default=180, ge=100, le=1000)
     require_wake_during_output: bool = True
     # ADR 0042: konuşurken uyandırmasız doğrulanmış söz yalnız susturur, komut çalıştırmaz.

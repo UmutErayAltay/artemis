@@ -13,6 +13,8 @@ from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING
 
+from artemis.channels.voice.audio_routing import has_new_word
+
 if TYPE_CHECKING:
     from artemis.channels.voice.contracts import (
         AudioFrame,
@@ -29,6 +31,7 @@ logger = logging.getLogger(__name__)
 # ~100 ms'lik STT PCM'i birikince bir iş gönderilir; metin güncellemesi en çok ~150 ms'de bir.
 LIVE_BATCH_MS = 100
 LIVE_EMIT_INTERVAL = 0.15
+MAX_FALSE_CUTS = 2  # hoparlör yankısı her yanıtı susturmasın
 
 
 class LiveStepsMixin:
@@ -55,6 +58,18 @@ class LiveStepsMixin:
         clock: Callable[[], float]
         on_state: Callable[[str], None]
         on_live_text: Callable[[str], None]
+        _output_active: bool
+        _playback: asyncio.Task[None] | None
+        _playback_cancelled: asyncio.Event | None
+        _spoken_text: str
+        _cut_at: float
+        _cut_by_vad: bool
+        _false_cuts: int
+        _capturing_id: int | None
+        _event: Callable[..., None]
+
+        @property
+        def _steered(self) -> bool: ...
 
     def _live_step(self, frame: AudioFrame, was_active: bool) -> None:
         """Konuşma süren PCM'i toplar; ~100 ms'de bir, tek uçuşta işle thread'e gönderir."""
@@ -74,6 +89,41 @@ class LiveStepsMixin:
             self._live_buffer.clear()
             self._live_task = asyncio.create_task(asyncio.to_thread(self._live.feed, chunk))
             self._live_task.add_done_callback(self._live_finished)
+
+    def _speech_step(self) -> None:
+        """Kullanıcı söze girince Artemis susar; cümlenin bitmesi beklenmez (ADR 0105)."""
+        voiced_ms = self.segmenter.voiced_frames * self.config.frame_ms
+        if self._false_cuts < MAX_FALSE_CUTS and voiced_ms >= self.config.barge_in_ms:
+            self._cut_output(by_vad=True)
+
+    def _judge_cut(self, segment: AudioSegment, *, speech: bool) -> None:
+        """Sesi kesen şey söz değilse (yankı, gürültü) sayılır; yinelenirse sözcük beklenir."""
+        if self._cut_by_vad and segment.speech_start <= self._cut_at:
+            self._cut_by_vad = False
+            self._false_cuts = max(0, self._false_cuts + (-1 if speech else 1))
+
+    def _heard_speech(self, text: str) -> None:
+        """Algılayıcıya güvenilmediğinde: canlı yazıda kendi sesimizde olmayan ilk sözcük."""
+        if has_new_word(text, self._spoken_text):
+            self._cut_output(by_vad=False)
+
+    def _cut_output(self, *, by_vad: bool) -> None:
+        """İş iptal edilmez, yalnız ses kesilir."""
+        if (
+            not self._output_active or not self.config.barge_in_without_wake
+            or not self.segmenter.active or self._playback is None or self._playback.done()
+            or not (self._steered or self.config.require_wake_during_output)
+        ):
+            return
+        self._cut_by_vad = by_vad
+        uid = self._capturing_id or 0
+        self._event(uid, "stop_requested")
+        self._cut_at = self.clock()
+        self._output_active = False
+        if self._playback_cancelled is not None:
+            self._playback_cancelled.set()
+        self._playback.cancel()
+        self._playback.add_done_callback(lambda _task: self._event(uid, "playback_stopped"))
 
     def _wake_step(self, frame: AudioFrame) -> None:
         """Her kareyi (konuşma başlamadan da) ~100 ms'de bir, tek uçuşta KWS'ye besler."""
@@ -148,6 +198,7 @@ class LiveStepsMixin:
             self._live_stale = False
             live.reset()
             return
+        self._heard_speech(text)
         now = self.clock()
         if text and text != self._live_text and now >= self._live_next_emit:
             self._live_text = text
