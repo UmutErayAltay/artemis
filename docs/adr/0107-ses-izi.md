@@ -41,5 +41,7 @@ veya odadaki başka bir kişinin konuşması istenmeden ekran işlemi tetikleyeb
 
 - 1 saniyeden kısa konuşmalar değerlendirilmez (olduğu gibi geçer).
 - Kullanıcının kendi sesinin hoparlörden veya kayıttan oynatılması (replay) ayırt edilmez.
-- `0.4` eşiği henüz gerçek kullanıcı sesiyle ölçülmemiştir; canlı `speaker_similarity` ölçümleriyle
-  ayarlanması gerekir.
+- `0.4` eşiği 2026-12-26'da gerçek seslerle ölçüldü: kullanıcının 11 kaydıyla kurulan iz, ayrılan 27
+  kaydın hepsini tanıdı (en düşük 0,522); Common Voice'tan 600 yabancı kaydın 48'i eşiği geçti (%8, en
+  yüksek 0,543). `0.45` bunu 18'e indirir ama kayıtların hepsi aynı kulaklıkla yapıldığı ve başka
+  mikrofon ölçülmediği için eşik düşük bırakıldı. Bilgisayar kipinde canlı ölçüm yapılmadı.
