@@ -158,8 +158,11 @@ def trace(data: bytes, title: str = "") -> Sketch | None:
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage, QPainter
 
-    kind = "PNG" if data.startswith(b"\x89PNG") else "JPEG" if data[:2] == b"\xff\xd8" else ""
-    image = QImage.fromData(data, kind) if kind else QImage()  # type: ignore[arg-type]
+    # Any: PySide6 tür dosyası `bytes` diyor, çalışan sürüm `str` istiyor.
+    kind: Any = (
+        "PNG" if data.startswith(b"\x89PNG") else "JPEG" if data[:2] == b"\xff\xd8" else ""
+    )
+    image = QImage.fromData(data, kind) if kind else QImage()
     if image.isNull() or min(image.width(), image.height()) < 32:
         return None
     image = image.scaled(_SIDE, _SIDE, Qt.AspectRatioMode.KeepAspectRatio,
