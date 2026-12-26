@@ -45,6 +45,7 @@ class ObservationMixin(SessionCore):
 
     def _fit(self, elements: list[UiElement], images: int) -> list[UiElement]:
         """Listeyi modelin bağlam penceresine sığdırır; kırpma denetime yazılır."""
+        self._tab_count = sum(item.kind == "TabItem" for item in elements)
         budget = elements_char_budget(self._context_window, images)
         shown = fit_elements(elements, self._goal, budget)
         self._marks = ordinal_marks(elements, f"{self._goal} {self._user_text or ''}")

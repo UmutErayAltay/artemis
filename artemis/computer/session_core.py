@@ -37,6 +37,7 @@ class SessionCore:
     _earlier_text: str = ""
     _elements: dict[int, UiElement]
     _memory: SessionMemory
+    _tab_count: int = 0  # kırpılmamış listedeki sekmeler; 0: sayılamıyor
     _closing: bool = False  # sıradaki girdi sekme/pencere kapatıyor (`_may_close`)
     _closed_from: tuple[int, str | None, int] | None = None  # kapatmadan önceki pencere
     _step_has_image: bool

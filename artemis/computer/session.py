@@ -288,6 +288,7 @@ class ComputerSession(QuickMixin, InputGuardMixin):
         last_applied_action: Action | None = None
         while True:
             self._elements = {}
+            self._tab_count = 0
             self._last_used_vision = False
             if self._stop.is_set():
                 return self._result("stopped", "Kullanıcı oturumu durdurdu.")

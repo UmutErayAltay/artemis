@@ -638,6 +638,29 @@ async def test_a_single_close_request_closes_once(goal: str, works: bool, closed
     assert len(env.audit.named("computer_blocked")) == 2 - closed
 
 
+async def test_a_close_that_cannot_be_counted_is_not_repeated() -> None:
+    # Sekmesi okunamayan pencere: aynı adlı komşu yüzünden başlık da değişmez.
+    backend = TabBar(works=False)
+    backend.elements = [item for item in backend.elements if item.kind != "TabItem"]
+    env = Env(SHUT, act(type="click_element", element=4), SHUT, DONE, YES, backend=backend)
+    await env.run("Açık sekmeyi kapat")
+    assert env.backend.calls == [("keys", ("ctrl", "w"))]
+
+
+async def test_a_late_close_is_still_noticed() -> None:
+    backend = TabBar(works=False)
+    pressed = backend.click
+
+    def click(*args: Any) -> None:
+        pressed(*args)
+        backend.elements.pop(0)  # sekme ancak şimdi kapandı
+
+    backend.click = click  # type: ignore[method-assign]
+    env = Env(SHUT, act(type="click_element", element=3), SHUT, DONE, YES, backend=backend)
+    await env.run("Açık sekmeyi kapat")
+    assert env.backend.calls.count(("keys", ("ctrl", "w"))) == 1
+
+
 async def test_the_close_button_counts_as_a_close() -> None:
     env = Env(SHUT, act(type="click_element", element=4), DONE, YES, backend=TabBar())
     await env.run("Açık sekmeyi kapat")

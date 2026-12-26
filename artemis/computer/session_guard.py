@@ -201,16 +201,17 @@ class InputGuardMixin(SessionCore):
         return reason
 
     def _tab_state(self) -> tuple[int, str | None, int]:
-        tabs = sum(item.kind == "TabItem" for item in self._elements.values())
-        return self._layout.window[0] if self._layout else 0, self._fg_title, tabs
+        return self._layout.window[0] if self._layout else 0, self._fg_title, self._tab_count
 
     def _note_close(self) -> None:
         """Yeni gözlemde kapatmanın etkisi görülürse ikincisine izin kalmaz.
 
-        Etkisiz kapatma (Ctrl+W'yi tanımayan uygulama) hakkı harcamaz: Alt+F4 denenebilir."""
-        before, self._closed_from = self._closed_from, None
-        if before is None or before == self._tab_state():
+        Sekmeler sayılıyor ve değişmediyse hak harcanmaz (tuş boşa gitti), ama geç kapanan sekme
+        için izleme sürer. Sayılamıyorsa aynı adlı komşu sekme kapanışı gizler: hak harcanır."""
+        before = self._closed_from
+        if before is None or (before[2] and before == self._tab_state()):
             return
+        self._closed_from = None
         self._memory.closed = True
         if closes_one(self._goal, self._user_text):
             self._memory.add(StepRecord(note=f"{CLOSED_ONCE}. Başka iş kalmadıysa done de."))
