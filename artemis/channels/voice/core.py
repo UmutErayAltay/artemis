@@ -305,6 +305,8 @@ class VoiceController(LiveStepsMixin):
                 utterance = self.segmenter.push(frame.pcm, frame.timestamp, frame.raw_pcm)
                 if not was_active and self.segmenter.active:
                     self._capturing_id = self._new_utterance(frame.timestamp)
+                    if self._steered and self.runner.steering is not None:
+                        self.runner.steering.speech_started()
                 if self._capturing_id is not None and self.segmenter.discarding:
                     self._event(
                         self._capturing_id, "terminal", outcome="rejected", reason="max_utterance"

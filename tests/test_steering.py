@@ -25,6 +25,7 @@ from artemis.channels.steering import (
     read_command,
     read_opening,
     split_screen,
+    split_steps,
 )
 from artemis.i18n import set_language
 from artemis.tools.base import ToolResult
@@ -610,6 +611,149 @@ async def test_models_leave_the_gpu_between_commands(
     await asyncio.sleep(0.1)
     assert freed == [True] and runner.steering.active
     runner.steering.pause()
+
+
+async def test_speech_loads_the_local_model_before_the_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    async def load(_settings: object, name: str) -> None:
+        calls.append(name)
+        await asyncio.sleep(0.02)
+
+    async def unload(_settings: object) -> None:
+        calls.append("indi")
+
+    monkeypatch.setattr("artemis.channels.steering.load_local_model", load)
+    monkeypatch.setattr("artemis.channels.steering.unload_local_models", unload)
+    monkeypatch.setattr("artemis.channels.steering.SPEECH_SECONDS", 0.05)
+    monkeypatch.setattr("artemis.tools.plugins.computer.vision_models", lambda _s: ("vlm", "x"))
+    runner, *_ = build(tmp_path)
+    steering = runner.steering
+    assert steering is not None
+    steering.speech_started()
+    assert steering._load is None  # kip kapalı: televizyon sesi model yüklemez
+    await runner.set_steering(True)
+    steering.pause()
+    steering.speech_started()
+    assert steering._load is None  # tur sürüyor: yüklü modelin boşaltma sayacı kurulmaz
+    steering.resume()
+    steering.speech_started()
+    steering.speech_started()  # ilk yükleme sürerken ikincisi istenmez
+    await asyncio.sleep(0.03)
+    assert calls == ["vlm"]
+    await asyncio.sleep(0.1)
+    assert calls == ["vlm", "indi"]  # komut gelmedi
+    steering.pause()
+
+
+async def test_a_model_still_loading_when_the_mode_ends_is_freed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    async def load(_settings: object, name: str) -> None:
+        await asyncio.sleep(0.03)
+        calls.append("yüklendi")
+
+    async def unload(_settings: object) -> None:
+        calls.append("indi")
+
+    monkeypatch.setattr("artemis.channels.steering.load_local_model", load)
+    monkeypatch.setattr("artemis.channels.steering.unload_local_models", unload)
+    monkeypatch.setattr("artemis.channels.steering.SPEECH_SECONDS", 0.0)
+    monkeypatch.setattr("artemis.tools.plugins.computer.vision_models", lambda _s: ("vlm", "x"))
+    runner, *_ = build(tmp_path)
+    steering = runner.steering
+    assert steering is not None
+    await runner.set_steering(True)
+    steering.speech_started()
+    await asyncio.sleep(0.01)
+    await runner.set_steering(False)
+    await asyncio.sleep(0.1)
+    assert calls[-2:] == ["yüklendi", "indi"]
+    calls.clear()
+    await runner.set_steering(True)
+    steering.speech_started()  # kip açık: boşaltma yüklemenin bitmesini bekler
+    await asyncio.sleep(0.1)
+    assert calls == ["yüklendi", "indi"]
+    steering.pause()
+
+
+@pytest.mark.parametrize(("text", "parts"), [
+    ("YouTube'da lofi ara, sonra ilk videoyu aç", ["YouTube'da lofi ara", "ilk videoyu aç"]),
+    ("arama kutusuna lofi yaz, sonra ilk videoyu aç",
+     ["arama kutusuna lofi yaz", "ilk videoyu aç"]),
+    ("Videoyu durdur, ardından sekmeyi kapat, daha sonra Spotify'ı aç",
+     ["Videoyu durdur", "sekmeyi kapat", "Spotify'ı aç"]),
+    ("open YouTube then play the first video", ["open YouTube", "play the first video"]),
+])
+def test_a_long_request_is_split_into_steps(text: str, parts: list[str]) -> None:
+    assert split_steps(text) == parts
+
+
+@pytest.mark.parametrize("text", [
+    "sonraki bölümü aç", "iki dakika sonra videoyu durdur", "videoyu aç 5 saniye sonra durdur",
+    "sekmeyi açtıktan sonra videoyu başlat", "mesaj yaz eve gel sonra ışığı kapat",
+    'Ayşe\'ye "sekmeyi aç sonra videoyu kapat" yaz', "Ayşe'ye mesaj yaz sonra gönder",
+    "dosyayı aç, sonra onu sil", "type open the door then close the window",
+    "open the file then delete it", "sohbete eve git sonra ışığı kapat yaz",
+])
+def test_unsure_requests_stay_whole(text: str) -> None:
+    assert split_steps(text) == [text]
+
+
+def _script(runner: CommandRunner, *results: ToolResult) -> list[tuple[str, str]]:
+    calls: list[tuple[str, str]] = []
+    left = list(results)
+
+    async def dispatch(call: Any, context: Any, *_: Any) -> ToolResult:
+        calls.append((call.arguments["goal"], context.user_text))
+        return left.pop(0)
+
+    runner.loop.gate.dispatch = dispatch  # type: ignore[method-assign]
+    return calls
+
+
+OK = ToolResult(success=True, status="ok", message="oldu")
+
+
+async def test_each_step_has_its_own_check_and_its_own_permission(tmp_path: Path) -> None:
+    runner, *_ = build(tmp_path)
+    await runner.set_steering(True)
+    calls = _script(runner, OK, OK)
+    result = await runner.run("videoyu durdur, sonra sekmeyi kapat")
+    # İzin kuralları `user_text`i okur: "kapat" izni ilk adıma geçmez.
+    assert calls == [("videoyu durdur",) * 2, ("sekmeyi kapat",) * 2]
+    assert result.text == "Tamam." and result.record is not None
+    assert result.record.user_text == "videoyu durdur, sonra sekmeyi kapat"
+    assert len(result.record.steps) == 4
+
+
+async def test_an_unverified_step_stops_the_rest(tmp_path: Path) -> None:
+    runner, *_ = build(tmp_path)
+    await runner.set_steering(True)
+    failed = ToolResult(status="error", message="x", data={"reason": "done"})
+    calls = _script(runner, OK, failed)
+    result = await runner.run("videoyu durdur, sonra sekmeyi kapat, sonra Spotify'ı aç")
+    assert len(calls) == 2
+    assert result.text == (
+        "2. adımda kaldım, sonrasını yapmadım: Denedim ama olduğunu ekranda doğrulayamadım."
+    )
+
+
+async def test_the_rest_waits_for_the_answer(tmp_path: Path) -> None:
+    runner, *_ = build(tmp_path)
+    await runner.set_steering(True)
+    asked = ToolResult(status="error", message="x", data={"question": "Hangi sekme?"})
+    calls = _script(runner, asked, OK, OK, OK)
+    assert "Hangi sekme?" in (await runner.run("sekmeyi kapat, sonra videoyu durdur")).text
+    assert (await runner.run("evet")).text == "Tamam."
+    assert [goal for goal, _ in calls] == ["sekmeyi kapat", "sekmeyi kapat", "videoyu durdur"]
+    calls.clear()
+    await runner.run("aşağı kaydır")
+    assert [goal for goal, _ in calls] == ["aşağı kaydır"]  # bekleyen iş geri gelmez
 
 
 async def test_noise_and_new_commands_are_not_answers(tmp_path: Path) -> None:

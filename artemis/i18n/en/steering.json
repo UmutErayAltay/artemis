@@ -5,6 +5,7 @@
   "Önceki adım hâlâ duruyor; birazdan yeniden söyle.": "The previous step is still stopping; say it again in a moment.",
   "Süre doldu; adım yarıda kaldı.": "Time ran out; the step was not finished.",
   "Tamam.": "Done.",
+  "{n}. adımda kaldım, sonrasını yapmadım: {answer}": "I got stuck at step {n} and did not do the rest: {answer}",
   "Denedim ama olduğunu ekranda doğrulayamadım.": "I tried, but could not confirm it on screen.",
   "Denedim ama video oynamıyor.": "I tried, but the video is not playing.",
   "Bilgisayar kipi": "Computer mode",

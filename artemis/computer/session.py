@@ -22,6 +22,7 @@ from artemis.brain.models import Message
 from artemis.brain.providers import Provider
 from artemis.brain.strict_rules import STRICT_COMPUTER_RULES
 from artemis.computer.actions import (
+    COMPACT_ADDENDUM,
     SYSTEM_PROMPT,
     SYSTEM_PROMPT_UIA,
     UIA_ADDENDUM,
@@ -81,7 +82,7 @@ from artemis.computer.planner import (
 from artemis.computer.planner import (
     StepRecord as StepRecord,
 )
-from artemis.computer.session_guard import InputGuardMixin
+from artemis.computer.session_follow import FollowMixin
 from artemis.computer.session_quick import QuickMixin
 from artemis.computer.session_types import (
     _DEADLINE_MARGIN,
@@ -115,7 +116,7 @@ _STRATEGIST_SECONDS = 25.0
 _STAT_KEYS = ("observe_ms", "model_ms", "act_ms", "settle_ms", "prompt_tokens", "output_tokens")
 
 
-class ComputerSession(QuickMixin, InputGuardMixin):
+class ComputerSession(QuickMixin, FollowMixin):
     def __init__(
         self,
         *,
@@ -192,6 +193,7 @@ class ComputerSession(QuickMixin, InputGuardMixin):
         self._episode_goal: EpisodeGoal | None = None
         self._baseline_captured = False
         self._last_action_window: str | None = None
+        self._last_action_point: tuple[int, int] | None = None
         self._last_action_hwnd = 0
         self._toggles_first: dict[str, str] = {}
         self._toggles_last: dict[str, str] = {}
@@ -246,7 +248,8 @@ class ComputerSession(QuickMixin, InputGuardMixin):
             base = SYSTEM_PROMPT_UIA
         else:
             base = SYSTEM_PROMPT
-        return f"{base}\n\n{STRICT_COMPUTER_RULES}" if self._strict else base
+        # Kısa cevap ve devam adımı Claude içindir; yerel modeller eğitildikleri istemi görür.
+        return f"{base}\n\n{STRICT_COMPUTER_RULES if self._strict else COMPACT_ADDENDUM}"
 
     def _action_signature(
         self,
@@ -283,6 +286,7 @@ class ComputerSession(QuickMixin, InputGuardMixin):
         self._sensitive_applied = False
         self._fullscreen_tried = False
         self._playing_read = None
+        self._follow = None
         self._open_quick(goal)
         prev_snapshot: ObservationSnapshot | None = None
         last_applied_action: Action | None = None
@@ -315,7 +319,7 @@ class ComputerSession(QuickMixin, InputGuardMixin):
                 goal, view, prev_snapshot, last_applied_action
             )
             self._count_ms("observe_ms", started)
-            action = await self._next_action(messages, limit)
+            action = self._follow_up(view, turn_id) or await self._next_action(messages, limit)
             if isinstance(action, SessionResult):
                 return action
 
@@ -353,6 +357,7 @@ class ComputerSession(QuickMixin, InputGuardMixin):
             if isinstance(outcome, SessionResult):
                 return outcome
             if outcome is not None:
+                self._follow = None  # engellenen yazının ardından Enter basılmasın
                 ended = await self._on_blocked(action, outcome, repeat, goal, turn_id, limit, view)
                 if ended is not None:
                     return ended
@@ -360,6 +365,7 @@ class ComputerSession(QuickMixin, InputGuardMixin):
 
             prev_snapshot = curr_snapshot
             last_applied_action = action
+            self._keep_follow_ups(action)
             try:
                 ended = await self._on_applied(
                     action, goal, turn_id, limit, view, self._fg_title
@@ -834,6 +840,7 @@ class ComputerSession(QuickMixin, InputGuardMixin):
         elif action.type != "wait":
             self._last_typed = None  # UIA yalnız yazımın hemen ardından anlamlı
         self._last_action_window = window
+        self._last_action_point = point
         self._last_action_hwnd = target_id or (layout.window[0] if layout else 0)
         self._record_step(
             action, point, layout, turn_id, window,

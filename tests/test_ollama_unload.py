@@ -1,5 +1,6 @@
 """Tur bitince yerel Ollama modellerinin ekran kartından boşaltılması."""
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -8,7 +9,7 @@ import httpx
 import pytest
 
 from artemis.brain import ollama_options
-from artemis.brain.ollama_options import unload_local_models
+from artemis.brain.ollama_options import load_local_model, unload_local_models
 from artemis.channels.runner import CommandRunner
 from artemis.config.settings import EndpointConfig, ModelConfig, Settings
 
@@ -95,3 +96,23 @@ async def test_a_stopped_ollama_does_not_break_the_turn(
     loop: Any = SimpleNamespace(run=run, context=context, cleanup_pending=False)
     result = await CommandRunner(loop).run("merhaba")
     assert result.text == "Tamam." and calls == ["/api/ps"]
+
+
+async def test_only_a_local_model_is_loaded_ahead(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append((request.url.path, json.loads(request.content)))
+        raise httpx.ConnectError("kapalı")  # Ollama kapalı: sessizce geçilir
+
+    _fake_server(monkeypatch, handler)
+    settings = _settings(tmp_path)
+    for name in ("bulut", "metin", "yok", "gorsel"):
+        await load_local_model(settings, name)
+    window = settings.models["gorsel"].context_window
+    # İstem yok (yalnız yükleme) ve bağlam boyu asıl çağrıyla aynı (yoksa yeniden yüklenir).
+    assert sent == [("/api/generate", {
+        "model": "artemis-vlm", "keep_alive": "10m", "options": {"num_ctx": window},
+    })]

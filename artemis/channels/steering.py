@@ -24,7 +24,7 @@ from artemis.brain.agent_loop import (
 )
 from artemis.brain.conversation import ToolExchange, TurnRecord
 from artemis.brain.models import Message, ToolCall
-from artemis.brain.ollama_options import unload_local_models
+from artemis.brain.ollama_options import load_local_model, unload_local_models
 from artemis.brain.strict_rules import grants_contact, grants_destructive
 from artemis.computer.draw_request import drawing_request
 from artemis.computer.planner import SessionMemory, StepRecord
@@ -280,6 +280,47 @@ def dictated(goal: str) -> str:
     return f'{where} şu metni yaz: "{words}"' + (" ve gönder" if found["send"] else ", gönderme")
 
 
+_NEXT = re.compile(
+    r"[\s,;.]+(?:ve\s+|and\s+)?(?:(?:daha|ondan|bundan)\s+sonra|sonra(?:\s+da)?|ardından|"
+    r"then|after\s+that)(?!\w)[\s,]*"
+)
+_ENDS_IN_VERB = re.compile(rf"(?<!\w)(?:{_VERBS}){_FORMS}\W*$")
+# Yazdırılan metnin içindeki "sonra" ve öncekine bağlı "onu gönder" bölünemez.
+_TIED = re.compile(
+    r"[\"“”«»:]|(?<!\w)yaz\w*\s+(?!(?:ve\s+|and\s+)?(?:daha\s+|ondan\s+|bundan\s+)?"
+    r"(?:sonra|ardından)(?!\w))\w|(?<!\w)(?:type|write|say|send|tell|reply)(?!\w)|"
+    r"(?<!\w)(?:onu|bunu|şunu|onları|bunları|ona|buna|orada|it|them|there)(?!\w)"
+)
+
+
+_CHAT = re.compile(r"(?<!\w)(?:sohbet|mesaj|cevap|istem|yorum)")
+
+
+def split_steps(goal: str) -> list[str]:
+    """"YouTube'da lofi ara, sonra ilk videoyu aç" → iki iş; emin olunmayan söz bölünmez.
+
+    Uzun işte model erken "bitti" diyordu (24 görevin 5'i, uzun görevler 1/6). Her iş ayrı
+    doğrulanır ve izni yalnız kendi sözünden okunur."""
+    text = " ".join(goal.split())
+    lowered = text.replace("İ", "i").replace("I", "ı").lower()
+    if len(lowered) != len(text) or _TIED.search(lowered) or dictated(goal) != goal:
+        return [goal]
+    parts, start = [], 0
+    for found in _NEXT.finditer(lowered):
+        parts.append(text[start:found.start()])
+        start = found.end()
+    parts.append(text[start:])
+    clean = [part.strip(_EDGES) for part in parts]
+    if _CHAT.search(clean[0].lower()) and re.search(r"(?<!\w)yaz\w*$", clean[-1].lower()):
+        return [goal]  # "sohbete eve git sonra ışığı kapat yaz": hepsi yazılacak metin
+    whole = all(len(part.split()) > 1 and _commands(part) for part in clean)
+    ends = all(
+        _ENDS_IN_VERB.search(part.lower()) or _COMMAND_EN.search(_fold(part))
+        for part in clean[:-1]
+    )
+    return clean if len(clean) > 1 and whole and ends else [goal]
+
+
 def _stops_in_english(text: str) -> bool:
     folded = _fold(text)
     return bool(_STOP_EN.fullmatch(folded.strip(_EDGES)) or _NEGATED_EN.match(folded))
@@ -395,6 +436,7 @@ class Asked(NamedTuple):
 
 
 UNLOAD_AFTER_SECONDS = 5.0
+SPEECH_SECONDS = 30.0  # önden yüklenen model, komut hiç gelmezse bu kadar sonra iner
 ANSWER_SECONDS = 60.0
 
 
@@ -418,8 +460,10 @@ class Steering:
         self._previous = ""
         self._interrupted = False
         self._unload: asyncio.Future[None] | None = None  # çöp toplayıcı görevi yarıda bırakmasın
+        self._load: asyncio.Future[None] | None = None
         self._asked: Asked | None = None
         self._answered = ""  # yanıtlanan soru: sıradaki çağrıya not
+        self._rest: list[str] = []  # soru yüzünden bekleyen işler
         self.unsure = False  # sıradaki söz "Artemis" denmeden duyulan riskli iş
         self.active = False
         self.running = False  # ekran adımı başladı ya da başlamak üzere
@@ -451,9 +495,37 @@ class Steering:
             self._wait_for_next()
             self._unload = asyncio.ensure_future(self._free_models())
 
-    async def _free_models(self) -> None:
+    def speech_started(self) -> None:
+        """Kullanıcı söze girdi: komut bitene dek yerel görsel model yüklenmiş olur.
+
+        Tur sürerken (`pause`, zamanlayıcı yok) dokunmaz. Söz komut çıkmazsa model yine iner."""
+        if not self.active or self._timer is None:
+            return
+        if self._load is not None and not self._load.done():
+            return
+        from artemis.tools.plugins.computer import vision_models
+
+        settings = self._loop.context.settings
+        names = vision_models(settings)
+        if not names:
+            return
+        if self._unload is not None:
+            self._unload.cancel()
+        # Yükleme iptal edilmez: yarıda kesilen istek Ollama'ya yüklemeyi de bıraktırır.
+        self._load = asyncio.ensure_future(self._load_model(names[0]))
+        self._unload = asyncio.ensure_future(self._free_models(SPEECH_SECONDS))
+
+    async def _load_model(self, name: str) -> None:
+        settings = self._loop.context.settings
+        await load_local_model(settings, name)
+        if not self.active:  # kip yükleme sürerken kapandı: boşaltma onu henüz göremedi
+            await unload_local_models(settings)
+
+    async def _free_models(self, after: float | None = None) -> None:
         """İş bitince görsel model ekran kartından iner; hemen gelen komut onu yüklü bulur."""
-        await asyncio.sleep(UNLOAD_AFTER_SECONDS)
+        await asyncio.sleep(UNLOAD_AFTER_SECONDS if after is None else after)
+        if self._load is not None:
+            await asyncio.wait({self._load})  # yüklenmekte olan model listede görünmez
         await unload_local_models(self._loop.context.settings)
 
     def _wait_for_next(self) -> None:
@@ -530,7 +602,7 @@ class Steering:
             self.pause()
             self.running = True
             try:
-                reason, answer, record = await self._act(goal, state)
+                reason, answer, record = await self._act_all(goal, state, settings.max_seconds)
             except asyncio.CancelledError as error:
                 self._interrupted = True
                 pending = isinstance(error, _OuterTaskCancelled) and error.cleanup_pending
@@ -603,6 +675,44 @@ class Steering:
         if not index:
             return t("Tamam, öndeki pencerede çalışıyorum."), True
         return t("Tamam, artık {n}. ekranda çalışıyorum.").format(n=index), True
+
+    async def _act_all(
+        self, goal: str, state: TurnState, seconds: float
+    ) -> tuple[str, str, TurnRecord | None]:
+        """İşleri sırayla yapar; biri doğrulanmazsa sıradaki başlamaz ve hangisi olduğu söylenir."""
+        parts = split_steps(goal)
+        if len(parts) > 1 and read_opening(parts[0], self._loop.context) is not None:
+            # Açılan pencerenin ekranı `_act` içinde, ona bağlı işten önce denetlenir.
+            parts[:2] = [f"{parts[0]}, ardından {parts[1]}"]
+        waiting, self._rest = self._rest, []
+        if self._answered:
+            parts += waiting
+        total = len(parts)
+        records: list[TurnRecord] = []
+        reason, answer = "completed", ""
+        for index, part in enumerate(parts):
+            state.deadline = monotonic() + seconds
+            reason, answer, record = await self._act(part, state)
+            if record is not None:
+                records.append(record)
+            if self._previous == part:
+                continue
+            if self._asked is not None:
+                self._rest = parts[index + 1:]
+            elif total > 1 and reason == "completed":
+                answer = t("{n}. adımda kaldım, sonrasını yapmadım: {answer}").format(
+                    n=index + 1, answer=answer
+                )
+            break
+        if not records:
+            return reason, answer, None
+        last = records[-1]
+        return reason, answer, last.model_copy(update={
+            "user_text": goal, "answer": answer, "created_at": records[0].created_at,
+            "steps": tuple(step for record in records for step in record.steps),
+            "tainted": state.tainted,
+            "answer_private": any(record.answer_private for record in records),
+        })
 
     async def _act(self, goal: str, state: TurnState) -> tuple[str, str, TurnRecord | None]:
         """Önce söylenen uygulama açılır, kalan iş ekranda yapılır."""
