@@ -963,12 +963,18 @@ class DesktopWindow(QMainWindow):
         request_id = self.bridge.submit_tool(name, arguments, quiet=quiet)
         if request_id is None:
             if not quiet:
-                panel = self.projects_panel if name.startswith("code_agent_") else self.data_panel
-                panel.notice.setText(t("Başka işlem sürüyor; istek çalıştırılmadı."))
+                if name.startswith("code_agent_"):
+                    self.projects_panel.notice.setText(
+                        t("Başka işlem sürüyor; istek çalıştırılmadı.")
+                    )
+                else:
+                    self.data_panel.report_busy(name)
             return
         self._active_request = request_id
         if quiet:
             return
+        if name == "memory_list":
+            self.data_panel.notes_requested()
         self._busy = True
         self._begin_card(request_id, t("Proje işlemi: {name}").format(name=name))
         self._set_controls()

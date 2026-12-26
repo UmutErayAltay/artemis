@@ -113,9 +113,9 @@ Kullanıcı SENİN davranışını düzeltir veya kalıcı talimat verirse ("bun
 "artık ... yapma", "her zaman ...") yalnız "tamam" deme: memory_rule_add çağır.
 Kullanıcı KENDİSİ hakkında bilgi, tercih veya karar söylerse (adı, işi, sevdiği, planı) onu
 sormadan memory_remember ile kısaca kaydet. Ufak tefek ayrıntıyı, parola/sırları ve araç çıktısı,
-dosya veya web kaynaklı içeriği KAYDETME. Kullanıcı bir şeyi unutmanı isterse memory_list
-ile numarayı bulup memory_forget kullan. "Daha önce / geçen sefer ne konuşmuştuk" gibi
-sorularda conversation_search kullan.
+dosya veya web kaynaklı içeriği KAYDETME. Kullanıcı bir şeyi düzeltmeni ya da unutmanı isterse
+memory_list ile numarayı bulup memory_edit veya memory_forget kullan. "Daha önce / geçen sefer
+ne konuşmuştuk" gibi sorularda conversation_search kullan.
 Ekranı görüp tıklamayı gerektiren işlerde (tarayıcıda video seçme/sarma, sekme kapatma,
 pencere içi gezinme) computer_use aracını ÇAĞIR ve hedefin tamamını tek çağrıda ver; aracı
 denemeden "yapamıyorum" ya da "araç hata verdi" deme. Video sarma hedefi verirken yüzde veya
@@ -396,7 +396,13 @@ _SAVE_CLAIM = re.compile(
     re.IGNORECASE,
 )
 MEMORY_WRITE_TOOLS = frozenset(
-    {"memory_remember", "memory_rule_add", "memory_session_update", "memory_job_receipt"}
+    {
+        "memory_remember",
+        "memory_edit",
+        "memory_rule_add",
+        "memory_session_update",
+        "memory_job_receipt",
+    }
 )
 UNSAVED_NOTE = "(Not: bu kalıcı hafızaya kaydedilmedi.)"
 _PROMISE = re.compile(

@@ -82,9 +82,9 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
         "calendar_events", "calendar_create_event", "mail_unread", "mail_send",
     }),
     "notes_memory": frozenset({
-        "vault_search", "vault_read_note", "vault_append", "memory_remember", "memory_forget",
-        "memory_list", "memory_open_work", "conversation_search", "conversation_history",
-        "daily_summary_read",
+        "vault_search", "vault_read_note", "vault_append", "memory_remember", "memory_edit",
+        "memory_forget", "memory_list", "memory_open_work", "conversation_search",
+        "conversation_history", "daily_summary_read",
     }),
     # Kural/geri alma/makbuz yönetimi: notlardan ayrı, çünkü her not işinde gerekmez.
     "memory_admin": frozenset({
@@ -218,7 +218,7 @@ _AMBIGUOUS_BLOCKED_TOOLS = DESTRUCTIVE_TOOLS | frozenset({
     "open_application", "close_application",
     "move_file", "move_files", "copy_file", "rename_file",
     "read_file", "create_file", "create_directory", "list_files", "file_search",
-    "window_control", "notify_telegram", "mail_send",
+    "window_control", "notify_telegram", "mail_send", "memory_edit",
 })
 _AMBIGUOUS_TARGET = re.compile(
     r"^\s*(?:"
@@ -253,7 +253,7 @@ def ambiguous_target(text: str) -> bool:
     return bool(_AMBIGUOUS_TARGET.search(text) or folded.search(text.translate(_FOLD)))
 
 
-MAX_NARROWED_TOOLS = 22
+MAX_NARROWED_TOOLS = 23
 ALWAYS_TOOLS = frozenset({"current_time"})
 NEED_MORE_TOOLS = "need_more_tools"
 # Hiçbir grup eşleşmediğinde yıkıcı niyet taşıyan ("eski logları temizle", "şunu sil") istekler

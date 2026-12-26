@@ -7,7 +7,7 @@ from html import escape
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QShowEvent, QTextCursor
+from PySide6.QtGui import QKeyEvent, QShowEvent, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -40,6 +40,12 @@ from artemis.tools.base import ToolResult
 from artemis.tools.plugins.companion import ChangesArguments, RuleRemoveArguments
 from artemis.tools.plugins.history import HistoryArguments
 from artemis.tools.plugins.reminders import ReminderCancelArguments, ReminderListArguments
+from artemis.tools.plugins.self_memory import (
+    MAX_NOTE_CHARS,
+    EditArguments,
+    ForgetArguments,
+    ListArguments,
+)
 
 _STATES = {
     "pending": "Bekliyor",
@@ -74,6 +80,19 @@ _HELP_DELETE = (
     "Tüm konuşma arşivini siler ve dosyayı yeniden yazar; geri alınamaz. Öz notlar, denetim "
     "günlüğü ve proje işi kayıtları kalır. SSD/yedek kopyalarını kapsamaz. Onay sorar."
 )
+
+
+class _NoteLineEdit(QLineEdit):
+    """Escape ile düzenlemeyi iptal eden tek satırlık not girişi."""
+
+    cancelled = Signal()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.cancelled.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 
 class DataPanel(QWidget):
@@ -236,7 +255,9 @@ class DataPanel(QWidget):
         rem.addWidget(self.items_stack, 1)
         layout.addWidget(reminder_card)
 
-        # Kart 3: Artemis'in kendi hafıza dosyalarına yazdıkları; geri alma araç kapısından geçer.
+        layout.addWidget(self._build_notes_card())
+
+        # Kart 4: Artemis'in kendi hafıza dosyalarına yazdıkları; geri alma araç kapısından geçer.
         memory_card, mem = make_card()
         mem_header = QHBoxLayout()
         mem_header.setSpacing(8)
@@ -273,6 +294,60 @@ class DataPanel(QWidget):
         layout.addWidget(self._build_danger_zone())
         self.set_busy(True)
 
+    def _build_notes_card(self) -> QFrame:
+        """Artemis'in kullanıcı hakkında hatırladığı öz notlar (ADR 0025)."""
+        self._notes_loaded = False
+        self._notes_inflight = False
+        self._notes_outdated = False
+        self._notes_pending = False
+        self._notes_flush_tried = False
+        self._notes: list[dict[str, Any]] = []
+        self._notes_unreadable = 0
+        self._editing_note_id: int | None = None
+        self._editing_original = ""
+        self._confirm_delete_note_id: int | None = None
+        self._restore_note_edit_focus = False
+        self._note_buttons: list[QPushButton] = []
+        self._note_edit_buttons: dict[int, QPushButton] = {}
+        self._note_edit_input: _NoteLineEdit | None = None
+        self._note_save_button: QPushButton | None = None
+        self._note_delete_cancel_button: QPushButton | None = None
+        notes_card, notes_lay = make_card()
+        notes_header = QHBoxLayout()
+        notes_header.setSpacing(8)
+        notes_header.addWidget(make_label(t("Hakkında bildiklerim"), "sectionTitle"))
+        notes_header.addStretch()
+        self.notes_refresh = QPushButton(t("Yenile"))
+        self.notes_refresh.setAccessibleName(t("Hakkında bildiklerimi yenile"))
+        self.notes_refresh.clicked.connect(self._refresh_notes_clicked)
+        notes_header.addWidget(self.notes_refresh)
+        notes_lay.addLayout(notes_header)
+        notes_lay.addWidget(
+            make_label(
+                t(
+                    "Artemis'in senin hakkında hatırladığı kısa notlar. "
+                    "Buradan düzeltebilir veya silebilirsin."
+                ),
+                "fieldLabel",
+            )
+        )
+        self.notes_unreadable = AutoHideLabel()
+        notes_lay.addWidget(self.notes_unreadable)
+        self.notes_rows = QVBoxLayout()
+        self.notes_rows.setSpacing(8)
+        self.notes_rows.setContentsMargins(0, 0, 0, 0)
+        notes_box = QWidget()
+        notes_box.setLayout(self.notes_rows)
+        self.notes_empty = EmptyState(t("Henüz yüklenmedi"), t("Görmek için Yenile'ye bas."))
+        self.notes_stack = QStackedWidget()
+        self.notes_stack.addWidget(notes_box)
+        self.notes_stack.addWidget(self.notes_empty)
+        self.notes_stack.setCurrentIndex(1)
+        notes_lay.addWidget(self.notes_stack)
+        self.notes_notice = AutoHideLabel()
+        notes_lay.addWidget(self.notes_notice)
+        return notes_card
+
     def _build_danger_zone(self) -> QFrame:
         self.danger_zone = QFrame()
         self.danger_zone.setObjectName("dangerZone")
@@ -308,6 +383,44 @@ class DataPanel(QWidget):
 
     def _request_history(self) -> None:
         self.tool_requested.emit("conversation_history", HistoryArguments(action="list"))
+
+    def _request_notes(self) -> None:
+        self.tool_requested.emit("memory_list", ListArguments())
+
+    def _refresh_notes_clicked(self) -> None:
+        self.notes_notice.setText("")
+        self._request_notes()
+
+    def report_busy(self, tool_name: str) -> None:
+        """Köprü meşgulken reddedilen isteğin uyarısını ilgili karta yazar."""
+        message = t("Başka işlem sürüyor; istek çalıştırılmadı.")
+        if tool_name in ("memory_edit", "memory_forget", "memory_list"):
+            self.notes_notice.setText(message)
+        else:
+            self.notice.setText(message)
+
+    def mark_notes_stale(self) -> None:
+        """İptal veya kesinti sonrası yüklü not listesini yenilenmek üzere işaretler."""
+        if self._notes_inflight:  # kesilen, listenin kendisi: yeniden istemek döngü olurdu
+            self._notes_inflight = False
+            return
+        if not self._notes_loaded:
+            return
+        self._notes_pending = True
+        if not self._busy and not self._demo:
+            self.set_busy(False)
+
+    def notes_requested(self) -> None:
+        """Köprü liste isteğini aldı; sonuç gelmese de kendiliğinden yinelenmez."""
+        self._notes_pending = False
+        self._notes_inflight = True
+
+    def notes_may_have_changed(self) -> None:
+        """Sohbet turu not değiştirmiş olabilir; kart görünmüyorsa açılınca yenilenir."""
+        if self.isVisible():
+            self.mark_notes_stale()
+        else:
+            self._notes_outdated = self._notes_loaded
 
     def _request_memory(self) -> None:
         self.tool_requested.emit("memory_changes", ChangesArguments(limit=20))
@@ -354,11 +467,264 @@ class DataPanel(QWidget):
             self.memory_empty.set_text(t("Kural yok"), t("Artemis'e kalıcı bir kural söylemedin."))
             self.memory_stack.setCurrentIndex(1)
 
+    def _find_note(self, note_id: int) -> dict[str, Any] | None:
+        return next((note for note in self._notes if note["id"] == note_id), None)
+
+    def _can_save_note_edit(self) -> bool:
+        if self._note_edit_input is None or self._editing_note_id is None:
+            return False
+        cleaned = " ".join(self._note_edit_input.text().split())
+        return bool(cleaned) and cleaned != " ".join(self._editing_original.split())
+
+    def _sync_note_save_enabled(self) -> None:
+        if self._note_save_button is None:
+            return
+        enabled = not self._busy and not self._demo
+        self._note_save_button.setEnabled(enabled and self._can_save_note_edit())
+
+    def _sync_note_controls(self) -> None:
+        enabled = not self._busy and not self._demo
+        self.notes_refresh.setEnabled(enabled)
+        for button in self._note_buttons:
+            button.setEnabled(enabled)
+        if self._note_edit_input is not None:
+            if not enabled and self._note_edit_input.hasFocus():
+                self._restore_note_edit_focus = True
+            self._note_edit_input.setEnabled(enabled)
+            if enabled and self._restore_note_edit_focus:
+                self._restore_note_edit_focus = False
+                self._note_edit_input.setFocus()
+        self._sync_note_save_enabled()
+
+    def _begin_note_edit(self, note_id: int) -> None:
+        note = self._find_note(note_id)
+        if note is None:
+            return
+        self.notes_notice.setText("")
+        self._editing_note_id = note_id
+        self._editing_original = str(note["text"])
+        self._restore_note_edit_focus = False
+        if self._confirm_delete_note_id == note_id:
+            self._confirm_delete_note_id = None
+        self._note_edit_input = None
+        self._render_notes()
+        if self._note_edit_input is not None:
+            self._note_edit_input.setFocus()
+
+    def _cancel_note_edit(self) -> None:
+        note_id = self._editing_note_id
+        self._editing_note_id = None
+        self._editing_original = ""
+        self._note_edit_input = None
+        self._restore_note_edit_focus = False
+        self._render_notes()
+        if note_id is not None:
+            edit_btn = self._note_edit_buttons.get(note_id)
+            if edit_btn is not None:
+                edit_btn.setFocus()
+
+    def _save_note_edit(self) -> None:
+        if (
+            self._busy
+            or self._demo
+            or self._editing_note_id is None
+            or self._note_edit_input is None
+        ):
+            return
+        cleaned = " ".join(self._note_edit_input.text().split())
+        if not cleaned or cleaned == " ".join(self._editing_original.split()):
+            return
+        self.notes_notice.setText("")
+        if self._note_edit_input.hasFocus() or (
+            self._note_save_button is not None and self._note_save_button.hasFocus()
+        ):
+            self._restore_note_edit_focus = True
+        self.tool_requested.emit(
+            "memory_edit",
+            EditArguments(note_id=self._editing_note_id, text=cleaned),
+        )
+
+    def _ask_delete_note(self, note_id: int) -> None:
+        if self._find_note(note_id) is None:
+            return
+        self.notes_notice.setText("")
+        self._confirm_delete_note_id = note_id
+        if self._editing_note_id == note_id:
+            self._editing_note_id = None
+            self._editing_original = ""
+            self._note_edit_input = None
+            self._restore_note_edit_focus = False
+        self._render_notes()
+        if self._note_delete_cancel_button is not None:
+            self._note_delete_cancel_button.setFocus()
+
+    def _cancel_delete_note(self) -> None:
+        note_id = self._confirm_delete_note_id
+        self._confirm_delete_note_id = None
+        self._render_notes()
+        if note_id is not None:
+            edit_btn = self._note_edit_buttons.get(note_id)
+            if edit_btn is not None:
+                edit_btn.setFocus()
+
+    def _confirm_delete_note(self, note_id: int) -> None:
+        if self._busy or self._demo:
+            return
+        self.notes_notice.setText("")
+        self._confirm_delete_note_id = None
+        self._render_notes()
+        self.tool_requested.emit("memory_forget", ForgetArguments(note_id=note_id))
+
+    def _render_notes(self) -> None:
+        note_ids = {note["id"] for note in self._notes}
+        preserved_edit: _NoteLineEdit | None = None
+        if self._editing_note_id is not None:
+            if self._editing_note_id in note_ids and self._note_edit_input is not None:
+                # Yenileme kullanıcının o an yazdığı metni silmesin diye giriş alanı korunur.
+                preserved_edit = self._note_edit_input
+                if preserved_edit.hasFocus():
+                    self._restore_note_edit_focus = True
+                preserved_edit.setParent(None)
+            elif self._editing_note_id not in note_ids:
+                self._editing_note_id = None
+                self._editing_original = ""
+                self._restore_note_edit_focus = False
+        if (
+            self._confirm_delete_note_id is not None
+            and self._confirm_delete_note_id not in note_ids
+        ):
+            self._confirm_delete_note_id = None
+        while self.notes_rows.count():
+            child = self.notes_rows.takeAt(0)
+            widget = child.widget() if child is not None else None
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        self._note_buttons = []
+        self._note_edit_buttons = {}
+        self._note_edit_input = None
+        self._note_save_button = None
+        self._note_delete_cancel_button = None
+        for note in self._notes:
+            note_id = int(note["id"])
+            note_text = str(note["text"])
+            created_at = str(note.get("created_at", ""))
+            row = QFrame()
+            row.setObjectName("card")
+            lay = QHBoxLayout(row)
+            lay.setContentsMargins(12, 8, 12, 8)
+            lay.setSpacing(8)
+            text_col = QVBoxLayout()
+            text_col.setContentsMargins(0, 0, 0, 0)
+            text_col.setSpacing(2)
+            lay.addLayout(text_col, 1)
+            date_label = make_label(_when(created_at), "meta")
+            if note_id == self._editing_note_id:
+                self._editing_original = note_text
+                if preserved_edit is not None:
+                    edit = preserved_edit
+                else:
+                    edit = _NoteLineEdit(note_text)
+                    edit.setMaxLength(MAX_NOTE_CHARS)
+                    edit.setAccessibleName(t("Not metni"))
+                    edit.textChanged.connect(lambda _text: self._sync_note_save_enabled())
+                    edit.returnPressed.connect(self._save_note_edit)
+                    edit.cancelled.connect(self._cancel_note_edit)
+                self._note_edit_input = edit
+                text_col.addWidget(edit)
+                text_col.addWidget(date_label)
+                save_btn = QPushButton(t("Kaydet"))
+                save_btn.setObjectName("primary")
+                save_btn.setAccessibleName(t("Not değişikliğini kaydet"))
+                save_btn.clicked.connect(self._save_note_edit)
+                self._note_save_button = save_btn
+                cancel_btn = QPushButton(t("Vazgeç"))
+                cancel_btn.setAccessibleName(t("Not düzenlemeden vazgeç"))
+                cancel_btn.clicked.connect(self._cancel_note_edit)
+                self._note_buttons.append(cancel_btn)
+                lay.addWidget(save_btn, 0, Qt.AlignmentFlag.AlignTop)
+                lay.addWidget(cancel_btn, 0, Qt.AlignmentFlag.AlignTop)
+            elif note_id == self._confirm_delete_note_id:
+                text_label = make_label(note_text, "rowTitle")
+                text_label.setTextFormat(Qt.TextFormat.PlainText)
+                text_col.addWidget(text_label)
+                text_col.addWidget(date_label)
+                ask = make_label(t("Silinsin mi?"), "warnNote")
+                confirm_btn = QPushButton(t("Sil"))
+                confirm_btn.setObjectName("danger")
+                confirm_btn.setAccessibleName(
+                    t("Notu kalıcı olarak sil: {note}").format(note=note_text)
+                )
+                confirm_btn.clicked.connect(
+                    lambda _checked=False, nid=note_id: self._confirm_delete_note(nid)
+                )
+                cancel_btn = QPushButton(t("Vazgeç"))
+                cancel_btn.setAccessibleName(t("Silmekten vazgeç"))
+                cancel_btn.clicked.connect(self._cancel_delete_note)
+                self._note_delete_cancel_button = cancel_btn
+                self._note_buttons.extend([confirm_btn, cancel_btn])
+                lay.addWidget(ask, 0, Qt.AlignmentFlag.AlignVCenter)
+                lay.addWidget(confirm_btn, 0, Qt.AlignmentFlag.AlignTop)
+                lay.addWidget(cancel_btn, 0, Qt.AlignmentFlag.AlignTop)
+            else:
+                text_label = make_label(note_text, "rowTitle")
+                text_label.setTextFormat(Qt.TextFormat.PlainText)
+                text_col.addWidget(text_label)
+                text_col.addWidget(date_label)
+                edit_btn = QPushButton(t("Düzelt", context="note"))
+                edit_btn.setAccessibleName(t("Notu düzelt: {note}").format(note=note_text))
+                edit_btn.clicked.connect(
+                    lambda _checked=False, nid=note_id: self._begin_note_edit(nid)
+                )
+                delete_btn = QPushButton(t("Sil"))
+                delete_btn.setAccessibleName(t("Notu sil: {note}").format(note=note_text))
+                delete_btn.clicked.connect(
+                    lambda _checked=False, nid=note_id: self._ask_delete_note(nid)
+                )
+                self._note_edit_buttons[note_id] = edit_btn
+                self._note_buttons.extend([edit_btn, delete_btn])
+                lay.addWidget(edit_btn, 0, Qt.AlignmentFlag.AlignTop)
+                lay.addWidget(delete_btn, 0, Qt.AlignmentFlag.AlignTop)
+            self.notes_rows.addWidget(row)
+        if self._notes:
+            self.notes_stack.setCurrentIndex(0)
+            self.notes_unreadable.setText(
+                t("{count} not bu Windows hesabıyla çözülemedi.").format(
+                    count=self._notes_unreadable
+                )
+                if self._notes_unreadable > 0
+                else ""
+            )
+        else:
+            self.notes_unreadable.setText("")
+            if self._notes_unreadable > 0:
+                self.notes_empty.set_text(
+                    t("Notlar okunamadı"),
+                    t("Notlar bu Windows hesabıyla çözülemedi."),
+                )
+            else:
+                self.notes_empty.set_text(
+                    t("Not yok"), t("Artemis henüz senin hakkında bir not kaydetmedi.")
+                )
+            self.notes_stack.setCurrentIndex(1)
+        if preserved_edit is not None:
+            if self._note_edit_input is preserved_edit:
+                # setParent(None) widget'ı gizler; satır yerleşime girdikten sonra geri açılır.
+                preserved_edit.show()
+            else:
+                preserved_edit.deleteLater()
+        self._sync_note_controls()
+
     def _flush_memory_request(self) -> None:
         """Sıradaki bekleyen liste; her seferinde bir istek (köprü aynı anda tek iş alır)."""
         if self._busy or self._demo:
             return
-        if self._memory_pending:
+        if self._notes_pending:
+            if self._notes_flush_tried:
+                return
+            self._notes_flush_tried = True
+            self._request_notes()
+        elif self._memory_pending:
             self._memory_pending = False
             self._request_memory()
         elif self._reminders_pending:
@@ -368,6 +734,9 @@ class DataPanel(QWidget):
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         self._schedule_autoload()
+        if self._notes_outdated:
+            self._notes_outdated = False
+            self.mark_notes_stale()
 
     def _schedule_autoload(self) -> None:
         # Doğrudan emit, çağıran _set_controls'un ortasında yeniden girişe yol açar; olay
@@ -474,12 +843,14 @@ class DataPanel(QWidget):
         # Yalnız yeniden denenebilen satır seçiliyken görünür; tek başına ne yaptığı belirsizdi.
         self.retry.setVisible(self.retry.isEnabled())
         self.retry_warning.setVisible(self.retry.isEnabled())
+        self._sync_note_controls()
         self.memory_refresh.setEnabled(enabled)
         for button in self._undo_buttons:
             button.setEnabled(enabled)
         if enabled:
+            self._notes_flush_tried = False
             self._schedule_autoload()
-            if self._memory_pending or self._reminders_pending:
+            if self._notes_pending or self._memory_pending or self._reminders_pending:
                 # Tür/yeniden giriş nedeniyle doğrudan emit yok; olay döngüsüne ertelenir.
                 QTimer.singleShot(0, self, self._flush_memory_request)
 
@@ -496,29 +867,55 @@ class DataPanel(QWidget):
         # kartına yazılır: üçü art arda yüklenir, ortak satırda biri ötekini ezerdi.
         empty, stack = {
             "memory_changes": (self.memory_empty, self.memory_stack),
+            "memory_list": (self.notes_empty, self.notes_stack),
             "reminder_list": (self.items_empty, self.items_stack),
         }.get(tool_name, (None, None))
+        if tool_name == "memory_list":
+            # Yalnız gerçek bir memory_list yanıtı (başarı veya gerçek hata) bekleyen
+            # yenilemeyi kapatır; meşguliyet reddi buraya gelmez, yenileme kaybolmaz.
+            self._notes_pending = self._notes_inflight = False
+            self._notes_flush_tried = False
+            if not result.success:
+                self.notes_unreadable.setText("")
         if empty is not None and stack is not None:
             if not result.success:
                 empty.set_text(t("Yüklenemedi"), result.message)
                 stack.setCurrentIndex(1)
+        elif tool_name in ("memory_edit", "memory_forget"):
+            self.notes_notice.setText(result.message)
         elif not (result.success and "recent_turns" in result.data):
             self.notice.setText(result.message)
             if tool_name == "conversation_history" and not result.success:
                 self._history_error = result.message
+        busy_msg = t("Başka işlem sürüyor; istek çalıştırılmadı.")
         if result.success and (
-            self.notice.text() == t("Başka işlem sürüyor; istek çalıştırılmadı.")
+            self.notice.text() == busy_msg
             or (tool_name == "conversation_history" and self.notice.text() == self._history_error)
         ):
             self.notice.setText("")  # yenileme başardı: eski hata kalmasın
+        if result.success and tool_name == "memory_list" and self.notes_notice.text() == busy_msg:
+            self.notes_notice.setText("")
         if tool_name in ("memory_change_undo", "memory_rule_remove", "memory_rule_add"):
             # Çakışma dahil her sonuçta liste tazelenir; iş bitip meşguliyet kalkınca istenir.
             self._memory_pending = True
+        if tool_name in ("memory_edit", "memory_forget"):
+            # Başarı ya da hata fark etmeksizin liste tazelenir; meşguliyet kalkınca istenir.
+            self._notes_pending = True
+            if tool_name == "memory_edit" and result.success:
+                self._editing_note_id = None
+                self._editing_original = ""
+                self._note_edit_input = None
+                self._restore_note_edit_focus = False
+            if tool_name == "memory_forget":
+                self._confirm_delete_note_id = None
         if not result.success:
+            if self._notes_pending or self._memory_pending or self._reminders_pending:
+                self.set_busy(self._busy)
             return
         if tool_name == "conversation_history":
             if not self._memory_loaded:
                 self._memory_loaded = True
+                self._notes_pending = True
                 self._memory_pending = True
                 self._reminders_pending = True
             self._history_loaded = True
@@ -555,6 +952,24 @@ class DataPanel(QWidget):
                     t("Kayıt yok"), t("Bu filtreye uyan hatırlatma yok.")
                 )
                 self.items_stack.setCurrentIndex(1)
+        elif tool_name == "memory_list":
+            self._notes_loaded = True
+            raw_unreadable = result.data.get("unreadable", 0)
+            self._notes_unreadable = (
+                max(0, raw_unreadable)
+                if isinstance(raw_unreadable, int) and not isinstance(raw_unreadable, bool)
+                else 0
+            )
+            self._notes = [
+                {
+                    "id": int(item["id"]),
+                    "text": str(item["text"]),
+                    "created_at": str(item.get("created_at", "")),
+                }
+                for item in result.data.get("notes", [])
+                if isinstance(item, dict) and "id" in item and "text" in item
+            ]
+            self._render_notes()
         elif tool_name == "memory_changes":
             self._render_memory(list(result.data.get("rules", [])))
         elif tool_name == "reminder_retry":

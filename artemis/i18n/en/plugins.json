@@ -199,5 +199,15 @@
   "Dosya kopyalama": "Copying file",
   "Dosya kopyalandı": "File copied",
   "Toplu dosya taşıma": "Moving files in bulk",
-  "Dosyalar taşındı": "Files moved"
+  "Dosyalar taşındı": "Files moved",
+  "Hafıza notunu düzeltme": "Edit memory note",
+  "Hafıza notu düzeltildi": "Memory note edited",
+  "memory_list'teki numarasıyla bir hafıza notunun metnini günceller (en çok 300 karakter).": "Updates the text of a memory note by its number from memory_list (at most 300 characters).",
+  "Not güncellendi.": "Note updated.",
+  "Not güncellendi ancak eski metin izleri diskten temizlenemedi.": "Note updated, but old text residue could not be cleared from disk.",
+  "Not silindi ancak eski metin izleri diskten temizlenemedi.": "Note deleted, but old text residue could not be cleared from disk.",
+  "{count} not var ({unreadable} okunamadı).": "{count} notes ({unreadable} unreadable).",
+  "Bu metinde başka bir not zaten kayıtlı.": "Another note with this text is already saved.",
+  "Notu düzelt": "Edit note",
+  "Kayıtlı bir hafıza notunun metnini günceller.": "Updates the text of a saved memory note."
 }
