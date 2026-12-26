@@ -85,6 +85,15 @@ class ModelConfig(BaseModel):
     # (yerel/ücretsiz modelde açık); açık değer otomatiği ezer.
     light_mode: bool | None = None
 
+    @property
+    def hears_audio(self) -> bool:
+        """Ses eki modele ulaşır mı? Claude ses almaz; aradaki vekil sunucu eki hata vermeden
+        atıyor (2026-12-26: sesli ve sessiz istek aynı 193 token), bu yüzden retten anlaşılmaz."""
+        return (
+            self.provider in ("openai_compatible", "openrouter")
+            and "claude" not in self.model.lower()
+        )
+
     @model_validator(mode="after")
     def validate_endpoint_use(self) -> Self:
         if (self.provider == "openai_compatible") != (self.endpoint is not None):

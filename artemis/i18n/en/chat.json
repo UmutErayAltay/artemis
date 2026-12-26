@@ -81,5 +81,7 @@
   "Şunu araştır: …": "Research this: …",
   "kod ajanı": "code agent",
   "{dropped} eski etkinlik görünümden düştü; kartlar eksik olabilir.": "{dropped} older activities were dropped from view; cards may be incomplete.",
-  "{speaker} mesajı": "Message from {speaker}"
+  "{speaker} mesajı": "Message from {speaker}",
+  "{model} sesi dinleyemiyor; doğrudan sesli komut yerine bu bilgisayardaki tanıma modelinin yazısı gidiyor. Ses destekleyen bir model seçince tanıma Small'a iner.": "{model} cannot listen to audio; instead of the direct voice command, the text from this computer's recognition model is sent. Recognition drops to Small once you pick a model that supports audio.",
+  "Doğrudan sesli komut için Small tanıma modeli bulunamadı; seçili model yüklü kalıyor. Ayarlar > Ses'ten Small'u indirebilirsin.": "The Small recognition model for direct voice commands was not found; the selected model stays loaded. You can download Small under Settings > Voice."
 }

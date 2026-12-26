@@ -142,6 +142,7 @@ class VoiceController(LiveStepsMixin):
         muted: bool = False,
         profile_getter: Callable[[], str] | None = None,
         capture_screen: Callable[[], bytes | None] | None = None,
+        brain_deaf: bool = False,
     ) -> None:
         self.runner = runner
         # ADR 0069: eşleşme tek başına uyandırmaz/çalıştırmaz; yalnız eşleşmesiz bölütler STT'ye
@@ -224,6 +225,7 @@ class VoiceController(LiveStepsMixin):
         self._muted = muted
         self._profile_getter = profile_getter
         self._capture_screen = capture_screen
+        self._brain_deaf = brain_deaf
 
     @property
     def _steered(self) -> bool:
@@ -621,9 +623,10 @@ class VoiceController(LiveStepsMixin):
             # Opt-in doğrudan ses modu: ham ses yalnız beyin modeline gider, ikinci bulut STT
             # yüklemesi yapılmaz; çok uzun kayıtlar boyut sınırında güvenli biçimde metne düşer.
             audio_wav = encode_direct_audio_wav(segment.pcm, self.config.sample_rate)
-        elif (
+        if (
             command
-            and not self.config.direct_audio_input
+            # Beyin sesi duymuyorsa komut yine yazıdan anlaşılır: seçili bulut tanıma sürer.
+            and (self._brain_deaf or not self.config.direct_audio_input)
             and not self._is_private_profile()
             and self.cloud_recognizer is not None
             and (self._should_use_cloud is None or self._should_use_cloud())

@@ -626,3 +626,44 @@ async def test_game_mode_cloud_without_small_keeps_audio_local(monkeypatch):
     assert "game:unavailable" in states
     assert controller.cloud_recognizer is None
     assert controller._should_use_cloud is None
+
+
+@pytest.mark.parametrize(("name", "hard", "direct", "installed", "small", "state"), [
+    ("gemini-3.1-flash-lite", None, True, True, True, None),
+    ("gemini-3.1-flash-lite", None, False, True, False, None),
+    ("gemini-3.1-flash-lite", None, True, False, False, "direct:no_light"),
+    ("claude-haiku-5-5", None, True, True, False, "direct:deaf:beyin"),
+    ("gemini-3.1-flash-lite", "claude-sonnet-5-6", True, True, False, "direct:deaf:zor"),
+])
+async def test_direct_audio_uses_the_light_model_only_if_the_brain_hears(
+    monkeypatch, tmp_path, name, hard, direct, installed, small, state
+):
+    from artemis.channels.voice import stt_catalog
+
+    _patch_voice_deps(monkeypatch, object())
+    seen: list[VoiceConfig] = []
+
+    def make_whisper(cfg):
+        seen.append(cfg)
+        return SimpleNamespace(prepare=lambda: None, unload=lambda: None)
+
+    monkeypatch.setattr(factory, "FasterWhisperRecognizer", make_whisper)
+    light = tmp_path / "small"
+    monkeypatch.setattr(stt_catalog, "installed_path", lambda _name: light if installed else None)
+    big = tmp_path / "large-v3"
+    settings = Settings(
+        workspace=tmp_path / "ws", state_dir=tmp_path / "state", audit_path=tmp_path / "a.jsonl",
+        primary_model="beyin", hard_model="zor" if hard else None,
+        endpoints={"uc": EndpointConfig(base_url="http://127.0.0.1:9/v1", api_key=False)},
+        models={key: ModelConfig(provider="openai_compatible", endpoint="uc", model=model,
+                                 input_per_million=0, output_per_million=0)
+                for key, model in (("beyin", name), ("zor", hard)) if model},
+        # Oyun modu açık: small zaten dinliyorsa ikinci bir small kurulmaz.
+        voice=VoiceConfig(stt_model=big, direct_audio_input=direct, game_mode=small),
+    )
+    states: list[str] = []
+    runtime = SimpleNamespace(settings=settings, audit=object(), runner=object())
+    controller = await factory.build_voice_controller(runtime, lambda _: None, states.append)
+    assert controller._brain_deaf is (state or "").startswith("direct:deaf")
+    assert [cfg.stt_model for cfg in seen] == [light if small else big]
+    assert [s for s in states if s.startswith("direct:")] == ([state] if state else [])

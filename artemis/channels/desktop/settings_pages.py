@@ -425,9 +425,9 @@ def _cloud_stt_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
         "ses yeniden başlayınca uygulanır."
     ))
     stt_layout.addLayout(with_help(panel.direct_audio_input, t(
-        "Uyandırma yerelde kalır; komut sesi doğrudan seçili beyin modeline (ör. Gemini) "
-        "gönderilir (gizlilik bedeli). Desteklemeyen modelde yerel metne düşer. Ses "
-        "yeniden başlayınca uygulanır."
+        "Komut sesi doğrudan beyin modeline (ör. Gemini) gider (gizlilik bedeli); yerel "
+        "tanıma Small'a iner, ekran belleği boşalır. Claude gibi ses almayan modelde "
+        "seçili tanıma modeli kullanılır. Ses yeniden başlayınca uygulanır."
     )))
     panel.multimodal_screen_box, mm_layout = _conditional_box(spacing=6)
     panel.multimodal_screen_context = QCheckBox(

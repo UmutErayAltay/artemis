@@ -161,6 +161,20 @@ def _restore_after_computer(window: DesktopWindow) -> None:
         window.raise_()
 
 
+def _direct_audio_notice(message: str) -> str:
+    kind, _, model = message.partition(":")
+    if kind == "deaf":
+        return t(
+            "{model} sesi dinleyemiyor; doğrudan sesli komut yerine bu bilgisayardaki "
+            "tanıma modelinin yazısı gidiyor. Ses destekleyen bir model seçince tanıma "
+            "Small'a iner."
+        ).format(model=model)
+    return t(
+        "Doğrudan sesli komut için Small tanıma modeli bulunamadı; seçili model yüklü "
+        "kalıyor. Ayarlar > Ses'ten Small'u indirebilirsin."
+    )
+
+
 def handle_state(window: DesktopWindow, event: State) -> None:
     if event.request_id is not None and event.request_id != window._active_request:
         return
@@ -336,6 +350,8 @@ def handle_state(window: DesktopWindow, event: State) -> None:
             msg = game_messages.get(raw)
         if msg:
             window._append_chat("Artemis", msg)
+    elif event.state == "voice_direct":
+        window._append_chat("Artemis", _direct_audio_notice(event.message))
     elif event.state == "voice_error":
         window._append_chat("Artemis", event.message)
         window.pet.flash_error()

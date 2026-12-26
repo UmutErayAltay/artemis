@@ -236,6 +236,30 @@ def _live_profile(runtime: Runtime) -> str:
     return str(getattr(_live_settings(runtime), "work_profile", "work"))
 
 
+def _direct_audio_voice(
+    runtime: Runtime, voice: VoiceConfig, on_state: StateCallback
+) -> tuple[VoiceConfig, bool]:
+    """Komutu beyin modeli sesten anlıyorsa yerelde yalnız uyandırma kalır; hafif model yeter.
+
+    İkinci değer: beyin sesi duymuyor, komut yazıdan anlaşılacak (seçili tanıma yolu sürer).
+    """
+    if not voice.direct_audio_input:
+        return voice, False
+    settings = effective_settings_for_profile(_live_settings(runtime))
+    if not settings.voice.direct_audio_input:  # gizli profil sesi dışarı göndermez
+        return voice, False
+    for name in filter(None, (settings.primary_model, settings.hard_model)):
+        model = settings.models.get(name)
+        if model is None or not model.hears_audio:
+            on_state(f"direct:deaf:{name}")
+            return voice, True
+    light_path = resolve_light_model(voice)
+    if light_path is None:
+        on_state("direct:no_light")
+        return voice, False
+    return voice.model_copy(update={"stt_model": light_path}), False
+
+
 def _setup_game_mode(
     runtime: Runtime,
     whisper: FasterWhisperRecognizer,
@@ -252,7 +276,7 @@ def _setup_game_mode(
     detector: Callable[[], bool] = lambda: (  # noqa: E731
         fullscreen_app_active() or is_game_profile(_live_profile(runtime))
     )
-    primary_label = resolve_model_label(settings.voice.stt_model, "ana yerel model")
+    primary_label = resolve_model_label(local_voice.stt_model, "ana yerel model")
     light_path = resolve_light_model(settings.voice)
     if settings.voice.game_mode_target == "cloud" and not is_local_only_profile(profile):
         if not _cloud_stt_ready(runtime):
@@ -295,6 +319,8 @@ def _setup_game_mode(
     if light_path is None:
         # Hafif model yoksa büyük model GPU'da kalır; durum görünür olur.
         on_state("game:unavailable")
+        return whisper, cloud_recognizer, None
+    if light_path == local_voice.stt_model:  # zaten hafif model dinliyor
         return whisper, cloud_recognizer, None
     with _voice_stage("stt_whisper"):
         light = FasterWhisperRecognizer(local_voice.model_copy(update={"stt_model": light_path}))
@@ -530,6 +556,7 @@ async def build_voice_controller(
                 local_voice = VoiceConfig.model_validate(
                     {**local_voice.model_dump(), "stt_hotwords": (local_voice.wake_word,)}
                 )
+            local_voice, brain_deaf = _direct_audio_voice(runtime, local_voice, on_state)
             whisper = FasterWhisperRecognizer(local_voice)
             await _prepare(whisper)
         recognizer, cloud_recognizer, should_use_cloud = _setup_game_mode(
@@ -581,6 +608,7 @@ async def build_voice_controller(
             muted=should_mute_tts(_live_profile(runtime)),
             profile_getter=lambda: _live_profile(runtime),
             capture_screen=capture_screen,
+            brain_deaf=brain_deaf,
         )
         cleanup.pop_all()
         return controller

@@ -1053,6 +1053,9 @@ class DesktopBridge:
         if state.startswith("game:"):
             self._events.put(State("voice_game", state.removeprefix("game:")))
             return
+        if state.startswith("direct:"):
+            self._events.put(State("voice_direct", state.removeprefix("direct:")))
+            return
         if state.startswith("heard:"):
             self._events.put(State("voice_heard", state.removeprefix("heard:")))
             return
