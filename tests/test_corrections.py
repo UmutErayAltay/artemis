@@ -211,6 +211,9 @@ async def test_learning_through_steering(tmp_path: Path) -> None:
     "block Selim", "Selim'i arşivle", "Selim'i gruptan çıkar", "Selim'i engelle ve ayarları aç",
     "Selim'i engelleyip ayarları aç", "Selim sohbetini aç", "open the chat with Selim",
     "Selim'i engelle, ayarları aç", "open settings and block Selim",
+    "Selim'i kapat ayarları aç", "Selim'i engelle ayarları aç", "open settings close Selim",
+    "Selim'i engelle! Ayarları aç", "Selim'i sustur\nayarları aç", "Selim'i engelle aç",
+    "Selim'i gruptan çıkar ayarları aç", "open settings - remove Selim",
     "Selim silme ekranını aç", "Selim ödeme sayfasını aç",
 ])
 def test_only_going_somewhere_is_ever_rewritten(text: str) -> None:

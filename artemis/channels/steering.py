@@ -373,11 +373,17 @@ _VERB_FORM = re.compile(
 _SCREEN_WORDS = frozenset({"tam", "ekran", "monitor", "kontrol", "screen", "control"})
 # Öğrenilen ad yalnız tek ve zararsız gitme/açma emrinde kullanılır: "Selim'i engelle", "arşivle",
 # "kapat" gibi sözleri tek tek yasaklamak hep bir fiili dışarıda bırakırdı.
-_NAVIGATION = re.compile(
-    rf"[^,;.:]*(?<!\w)(?:aç|geç|git|gid|getir|göster|dön|başlat|oynat|izle|çal){_FORMS}\W*|"
-    r"\W*(?:(?:please|artemis|ok|okay|now)\W+)*(?:open|launch|start|go to|switch to|show|bring|"
-    r"play|watch)\s[^,;.:]*"
+# Yapı da dardır (en çok iki sözcüklük ad, isteğe bağlı "sekme/pencere", tek fiil): virgülsüz
+# "Selim'i engelle ayarları aç" iki emirdir.
+_TARGET = (
+    r"[\w'’]+(?:\s+[\w'’]+)?(?:\s+(?:sekme|pencere|uygulama|sayfa|site|tab|window|app|page)[\w'’]*)?"
 )
+_NAVIGATION = re.compile(
+    rf"\s*{_TARGET}\s+(?:aç|geç|git|gid|getir|göster|dön|başlat|oynat|izle|çal){_FORMS}\W*|"
+    r"\s*(?:(?:please|artemis|ok|okay|now)\W+)?(?:open|launch|start|go to|switch to|show|bring|"
+    rf"play|watch)\s+(?:the\s+)?{_TARGET}\W*"
+)
+_CLOSING = re.compile(r"(?<!\w)(?:kapa|close|quit|exit|engel|block|arsiv|archiv|mute|sessiz)")
 _LINKED = re.compile(r"(?<!\w)(?:ve|sonra|ardindan|and|then|\w+[iu]p)(?!\w)|sohbet|chat|konusma")
 _TYPING = re.compile(r"(?<!\w)(?:yaz(?!i|a(?!\w))\w*|type|write|say|reply|tell)(?!\w)")
 
@@ -402,6 +408,7 @@ def _correction_guard(text: str) -> tuple[object, ...] | None:
         or _TYPING.search(_fold(text))  # `dictated` metinlerini de kapsar
         or _NAVIGATION.fullmatch(text.replace("İ", "i").replace("I", "ı").lower()) is None
         or _LINKED.search(_fold(text))
+        or _CLOSING.search(_fold(text))
     ):
         return None
     command = read_command(text, True)
