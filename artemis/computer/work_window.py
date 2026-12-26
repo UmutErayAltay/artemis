@@ -498,6 +498,7 @@ class Target:
     asked: bool = False  # bu ekrana alınması istendi: sonraki işler de orada
     pet: int = 0  # petin taşınacağı ekran
     known: frozenset[int] = frozenset()
+    ready: bool = False  # önde açık iletişim kutusu: zaten önde, öne alınmaz
     problem: str = ""  # denetim kaydı için gerçek neden
 
 
@@ -548,6 +549,10 @@ async def choose_target(
         if asked:
             raise NoWindow(unread) from None
         return Target(goal)
+    try:
+        focused, _ = await run_blocking(backend.foreground_window)
+    except (AttributeError, OSError, RuntimeError):  # odak el değiştirirken okunamaz
+        focused = 0
     where = {w.hwnd: monitor_index_for_rect(w.rect, monitors) for w in seen}  # üstteki önce
     if len(monitors) < 2 or screen > len(monitors):
         screen = 0  # seçilen ekran takılı değil
@@ -577,7 +582,15 @@ async def choose_target(
         target.pet = index
         return target
     listed = [w for w in listed if _app(w) != "artemis"]
-    ids = [n for n in where if moved is not None or where[n] == index]
+    # Sahipli pencere (ipucu balonu, sekme önizlemesi) en üstte görünür ama öne alınamaz:
+    # `control_window` onu "bulunamadı" diye reddediyordu (2026-12-26).
+    # Odaktaysa iletişim kutusudur.
+    known = {w.id for w in listed}
+    ids = [
+        n for n in where
+        if (n in known and moved is not None)
+        or (where[n] == index and (n in known or n == focused))
+    ]
     top = next((w for w in seen if ids and w.hwnd == ids[0]), None)
     front = None if top is None else WindowInfo(top.hwnd, top.title, _stem(top.exe), False)
     called = window_names(goal) if moved is None else [named] if named else []
@@ -599,13 +612,14 @@ async def choose_target(
         raise NoWindow(lost)
     target.window = front
     target.move = where[front.id] != index
+    target.ready = front.id not in known
     return target
 
 
 async def bring(target: Target, control: SystemControl) -> str | None:
     """Pencereyi gerekirse seçilen ekrana çeker, sonra öne alır; olmadıysa nedeni."""
     window = target.window
-    if window is None:
+    if window is None or target.ready:
         return None
     try:
         if target.move:
@@ -619,7 +633,7 @@ async def bring(target: Target, control: SystemControl) -> str | None:
             if outcome.status == "ok":
                 return None
             await asyncio.sleep(wait)
-        target.problem = outcome.message
+        target.problem = f"{outcome.message} ({window.process})"
     except (AttributeError, OSError, RuntimeError, ValueError) as error:
         target.problem = type(error).__name__
     return t("Pencereyi öne getiremedim.")
@@ -653,8 +667,9 @@ def screen_keeper(
         seen = [w for w in await run_blocking(backend.visible_windows) if w.pid != os.getpid()]
         if any(w.hwnd == current.id for w in seen):
             return False
-        for w in seen:
-            if monitor_index_for_rect(w.rect, monitors) == target.screen:
+        listed = {w.id for w in (await run_blocking(control.list_windows)).windows}
+        for w in seen:  # sahipli pencere (ipucu balonu) öne alınamaz, atlanır
+            if w.hwnd in listed and monitor_index_for_rect(w.rect, monitors) == target.screen:
                 current = WindowInfo(w.hwnd, w.title, _stem(w.exe), False)
                 return await bring(Target("", target.screen, current), control) is None
         return False

@@ -50,16 +50,20 @@ _ASK = (
     r"(?:sana|sene|[iu]n(?:[iu]z)?|[iu]ver(?:sene)?|[aeiu]?r m[iu]s[iu]n(?:[iu]z)?|"
     r"y?alim|y?elim)?"
 )
+# Tanıyıcı "kontrol"ü "Control", "Ctrl" diye yazıyor (2026-12-26: 11 denemenin 7'si).
+_CTL = r"(?:[kc]ontrol|ctrl)['’]?"
 _ON = re.compile(
     r"^\W*(?:(?:artemis|tamam|hadi|simdi|lutfen|ok|okay|please|now)\W+)*(?:"
-    r"(?:you have (?:the )?control|kontrol\s+(?:artik\s+)?sen\s?de|"
+    rf"(?:you have (?:the )?control|{_CTL}(?:u|unu)?\s+(?:artik\s+)?sen\s?der?(?:\s+{_CTL})?|"
+    rf"{_CTL}(?:u|unu)?\s+sana\s+ver(?:iyorum|dim)|"
     r"(?:you )?take (?:over|control)(?: of (?:the|my) (?:computer|screen))?|"
     r"control (?:the|my) (?:computer|screen)|(?:turn on|start|open) (?:the )?computer mode)"
     # "Kontrol sende değil", "take control of the situation" kipi açmaz.
     r"(?=\W*$|\s*[,.;:!]|\s+(?:ve|sonra|ardindan|and|then)(?!\w))|"
-    rf"(?:bilgisayar|ekran)(?:i|in)?\s+kontrol(?:u|unu)?\s+(?:et|ed|al|ele al|devral){_ASK}|"
-    rf"kontrol(?:u|unu)\s+(?:al|ele al|devral){_ASK}|"
-    r"(?:bilgisayar|ekran|kontrol|yonlendirme)\s+(?:kontrol[u]?\s+)?(?:kip|mod)(?:i|u|ini|unu|ine|una)?"
+    rf"(?:bilgisayar|ekran)(?:i|in)?\s+{_CTL}(?:u|unu)?\s+(?:et|ed|al|ele al|devral){_ASK}|"
+    rf"{_CTL}(?:u|unu)\s+(?:al|ele al|devral){_ASK}|"
+    rf"(?:bilgisayar|ekran|{_CTL}|yonlendirme)\s+(?:{_CTL}u?\s+)?"
+    r"(?:kip|mod)(?:i|u|ini|unu|ine|una)?"
     rf"\s+(?:ac|gec|baslat){_ASK})(?!\w)\W*(?:(?:ve|sonra|ardindan|and|then)\s+)*"
 )
 _OFF = re.compile(
@@ -67,9 +71,12 @@ _OFF = re.compile(
     r"i have (?:the )?control|(?:i.?m|we.?re|i am|we are) done|"
     r"(?:give me|release|let go of|give back) (?:the )?(?:control|computer)|"
     r"(?:turn off|stop|close|exit|leave) (?:the )?computer mode|"
-    rf"(?:bilgisayar(?:i|in)?\s+|ekran(?:i|in)?\s+)?(?:kontrol(?:u|unu)?\s+)?birak{_ASK}|bitti|"
-    r"kontrol\s+(?:artik\s+)?ben\s?de|"
-    r"(?:bilgisayar|ekran|kontrol|yonlendirme)\s+(?:kontrol[u]?\s+)?(?:kip|mod)(?:i|u|ini|unu|inden|undan)?"
+    rf"(?:bilgisayar(?:i|in)?\s+|ekran(?:i|in)?\s+)?(?:{_CTL}(?:u|unu)?\s+)?birak{_ASK}|bitti|"
+    rf"(?:{_CTL}(?:u|unu)?\s+(?:bana|buna)\s+ver{_ASK}\W+)?"
+    rf"{_CTL}(?:u|unu)?\s+(?:artik\s+)?ben\s?de(?:\W+{_CTL})?|"
+    rf"{_CTL}(?:u|unu)?\s+(?:bana|buna)\s+ver{_ASK}|"
+    rf"(?:bilgisayar|ekran|{_CTL}|yonlendirme)\s+(?:{_CTL}u?\s+)?"
+    r"(?:kip|mod)(?:i|u|ini|unu|inden|undan)?"
     rf"\s+(?:kapat|cik|bitir){_ASK})(?:\W+(?:artemis|tesekkurler|sagol))*"
 )
 _STOP = re.compile(

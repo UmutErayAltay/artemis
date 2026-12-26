@@ -193,6 +193,32 @@ def close_unrequested(goal: str, user_text: str | None = None) -> str | None:
     )
 
 
+_CLOSE_EN = re.compile(r"(?<!\w)close(?!\w)")
+_ONE_TAB = re.compile(
+    r"(?<!\w)(?:sekme|pencere)(?:yi|sini)(?!\w)|"
+    r"(?<!\w)close(?:\s+[\w’']+){0,4}?\s+(?:tab|window)(?!\w)"
+)
+_MORE_TABS = re.compile(
+    # "3 sekmeyi" sayıdır, "3. sekmeyi" sıradır, "Windows 11 sekmesini" addır.
+    r"(?<!\w)(?:iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|birkaç|\d+)(?:\s+tane)?\s+(?:sekme|pencere)yi|"
+    r"(?:sekme|pencere)ler|(?<!\w)close(?:\s+[\w’']+)*?\s+(?:tabs|windows)(?!\w|\s+\d)|"
+    r"(?<!\w)(?:hepsi(?:ni)?|tüm|bütün|her|ikisi(?:ni)?|kez|kere|kadar|all|both|every|times|twice)(?!\w)|"
+    r"(?<!\w)[\w’']+[’'][yn]?[ıiuü]?\w?\s*(?:,|(?:\s(?:ve|ile|de|da)(?!\w)))"
+)
+
+
+def closes_one(goal: str, user_text: str | None = None) -> bool:
+    """Açıkça tek sekme/pencere mi kapatılacak ("açık sekmeyi kapat"); emin değilse hayır.
+
+    O istekte model aynı adlı komşu sekmeyi görüp onu da kapattı (2026-12-26)."""
+    text = (goal if user_text is None else user_text).replace("İ", "i")
+    lowered = text.lower() if _CLOSE_EN.search(text.lower()) else text.replace("I", "ı").lower()
+    return (
+        len(_ONE_TAB.findall(lowered)) == 1 == len(_CLOSE_REQUEST.findall(lowered))
+        and _MORE_TABS.search(lowered) is None
+    )
+
+
 # "Tam ekrana al" isteğinde görsel model pencereyi simge durumuna küçülttü (2026-12-24).
 _FULLSCREEN_REQUEST = re.compile(
     r"(?<!\w)tam ekran(?:[ıi]|a|da)?(?: (?:moduna|modunda|olarak))?"

@@ -190,7 +190,8 @@ def test_opening_words(text: str, rest: str) -> None:
 
 
 @pytest.mark.parametrize("text", ["kontrol listesini aç", "sürümü kontrol et",
-    "Kontrol sende değil", "Take over the meeting notes", "take control of the situation",
+    "Kontrol sende değil", "Control sende değil", "Ctrl C'ye bas", "control panel",
+    "Take over the meeting notes", "take control of the situation",
 ])
 def test_other_uses_of_kontrol_do_not_open_the_mode(text: str) -> None:
     assert read_command(text, False) is None
@@ -463,6 +464,9 @@ async def test_the_answer_window_does_not_let_the_video_steer() -> None:
 
 @pytest.mark.parametrize("text", [
     "Artemis, kontrol sende", "kontrol sen de.", "You have control.",
+    # 2026-12-26 kayıtlarındaki yazımlar
+    "Control sende", "Control sende.", "Ctrl Sender", "Ctrl sende", "kontrol sende kontrol",
+    "Kontrolü sana veriyorum", "Control'ü al", "control modunu aç",
     "take control of the computer",
 ])
 def test_the_short_sentence_opens_the_mode(text: str) -> None:
@@ -471,6 +475,8 @@ def test_the_short_sentence_opens_the_mode(text: str) -> None:
 
 @pytest.mark.parametrize("text", [
     "kontrol bende", "Tamam, kontrol bende.", "I have control", "I'm done", "give me control",
+    "Control bende", "Ctrl bende.", "Kontrolü Buna Ver Kontrolü Bende", "kontrolü bana ver",
+    "ctrl modundan çık", "control modunu kapat",
 ])
 def test_the_short_sentence_closes_the_mode(text: str) -> None:
     assert read_command(text, True) == ("off", "") and cancels_running(text)

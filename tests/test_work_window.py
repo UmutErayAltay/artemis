@@ -16,6 +16,7 @@ from artemis.computer.windows import WindowInfo as Seen
 from artemis.computer.work_window import (
     NoWindow,
     Target,
+    bring,
     choose_target,
     other_window,
     read_place,
@@ -105,6 +106,37 @@ async def test_the_sentence_overrides_the_setting_and_an_empty_screen_refuses() 
     for goal, screen in (("aşağı kaydır", 2), ("3. ekranda ara", 0), ("diğer ekranda ara", 1)):
         with pytest.raises(NoWindow, match="O ekranda"):
             await pick(goal, screen, Desktop(BRAVE, OWN))
+
+
+class Owned(Desktop):
+    """Sahipli pencere üstte görünür ama `list_windows` onu saymaz, `control_window` reddeder."""
+
+    def __init__(self, owned: Seen, *windows: Seen, focused: Seen) -> None:
+        super().__init__(owned, *windows)
+        self.owned, self.focused = owned, focused
+        self.refuse = {(owned.hwnd, "focus")}
+
+    def list_windows(self) -> SystemOutcome:
+        listed = tuple(w for w in super().list_windows().windows if w.id != self.owned.hwnd)
+        return SystemOutcome("ok", "", windows=listed)
+
+    def foreground_window(self) -> tuple[int, tuple[int, int, int, int]]:
+        return self.focused.hwnd, self.focused.rect
+
+
+async def test_an_owned_popup_is_not_brought_to_the_front() -> None:
+    # 2026-12-26: "en üstteki repoya gir" üç kez "Pencereyi öne getiremedim" dedi.
+    page = Seen(2, "GitHub - Brave", "C:\\brave.exe", -8, ON[2])
+    popup = Seen(20, "UmutErayAltay/artemis", "C:\\brave.exe", -8, ON[2])
+    desktop = Owned(popup, page, CLAUDE, focused=page)
+    found = await pick("en üstteki repoya gir", 2, desktop)
+    assert found.window is not None and found.window.id == 2
+    assert await bring(found, desktop) is None  # type: ignore[arg-type]
+    # Odaktaki sahipli pencere iletişim kutusudur: iş onda sürer, öne alma denenmez.
+    desktop = Owned(popup, page, focused=popup)
+    found = await pick("Evet'e tıkla", 2, desktop)
+    assert found.window is not None and found.window.id == 20
+    assert await bring(found, desktop) is None and desktop.calls == []  # type: ignore[arg-type]
 
 
 async def test_an_unreadable_window_list_is_not_an_empty_screen() -> None:

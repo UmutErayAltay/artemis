@@ -411,6 +411,7 @@ class ComputerSession(QuickMixin, InputGuardMixin):
             self._initial_title = fg_title
             self._episode_goal = resolve_episode_goal(goal, fg_title, view.elements)
         self._fg_title = fg_title
+        self._note_close()
         snapshot = make_observation_snapshot(
             hwnd=layout.window[0] if layout else None,
             window_title=window_title,
@@ -740,6 +741,7 @@ class ComputerSession(QuickMixin, InputGuardMixin):
     ) -> SessionResult | str | None:
         """Eylemi denetler ve uygular. Oturum bitecekse sonucu, adım engellendiyse nedeni
         (modele geri bildirilir), adım uygulandıysa None döner."""
+        self._closing = False
         if self._clock() >= limit:
             return self._result("timeout", "Oturum süresi doldu.")
         point, point_error = self._resolve_action_point(action, screens)
@@ -836,6 +838,8 @@ class ComputerSession(QuickMixin, InputGuardMixin):
             action, point, layout, turn_id, window,
             sensitive=sensitive, approved=approved, auto_approved=auto_approved,
         )
+        if self._closing:
+            self._closed_from = self._tab_state()
         return None
 
     async def _input_gates(

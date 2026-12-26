@@ -253,6 +253,7 @@ def test_close_permission_needs_a_real_request() -> None:
 
 async def test_tab_close_button_is_blocked_but_popup_close_is_not() -> None:
     from artemis.computer.actions import Action
+    from artemis.computer.planner import SessionMemory
     from artemis.computer.session_guard import InputGuardMixin
     from artemis.computer.windows import UiElement
 
@@ -261,6 +262,7 @@ async def test_tab_close_button_is_blocked_but_popup_close_is_not() -> None:
             self._goal = self._user_text = "one piece sekmesini aç"
             self._audit = type("A", (), {"emit": lambda *_a, **_k: None})()
             self._backend = _UiaBackend([])
+            self._memory = SessionMemory()
             self._elements = {
                 1: UiElement(1, "TabItem", "One Piece", (8, 50, 100, 26), True, False),
                 2: UiElement(2, "Button", "Kapat", (110, 54, 13, 18), True, False),

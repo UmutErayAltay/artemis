@@ -768,6 +768,7 @@ class SessionMemory:
     steps: list[StepRecord] = field(default_factory=list)
     progress: str = ""
     strategy: str = ""
+    closed: bool = False  # istenen tek sekme/pencere kapandı
 
     def add(self, record: StepRecord) -> None:
         self.steps.append(record)

@@ -16,6 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 from artemis.brain.models import Completion, Message
+from artemis.brain.strict_rules import closes_one
 from artemis.computer import windows
 from artemis.computer.actions import (
     SYSTEM_PROMPT_UIA,
@@ -599,3 +600,67 @@ def test_windows_ui_elements_logs_warnings_on_failures(
     assert any(
         "UIA okuma başarısız (json)." in record.message for record in caplog.records
     )
+
+
+class TabBar(FakeBackend):
+    """Aynı adlı üç sekme; Ctrl+W ve "Kapat" (çalışıyorsa) birini kapatır."""
+
+    def __init__(self, *, works: bool = True) -> None:
+        tabs = [
+            UiElement(n, "TabItem", "91 YouTube", (n * 40, 0, 30, 20), True, False)
+            for n in (1, 2, 3)
+        ]
+        close = UiElement(4, "Button", "Kapat", (0, 0, 10, 10), True, False)
+        super().__init__(elements=[*tabs, close])
+        self.works = works
+
+    def press_keys(self, keys: tuple[str, ...]) -> None:
+        super().press_keys(keys)
+        if self.works and keys == ("ctrl", "w"):
+            self.elements.pop(0)
+
+
+SHUT = act(type="key", keys="ctrl+w")
+
+
+@pytest.mark.parametrize(("goal", "works", "closed"), [
+    ("Açık sekmeyi kapat", True, 1), ("Açık iki sekmeyi kapat", True, 2),
+    ("Açık sekmeyi kapat", False, 2),  # ilk tuş işe yaramadı: yeniden denenebilir
+])
+async def test_a_single_close_request_closes_once(goal: str, works: bool, closed: int) -> None:
+    # 2026-12-26: aynı adlı komşu sekme "hâlâ açık" sanılıp ikinci Ctrl+W gönderildi.
+    env = Env(
+        SHUT, act(type="click_element", element=3), SHUT, DONE, YES, backend=TabBar(works=works)
+    )
+    result = await env.run(goal)
+    assert result.reason == "done"
+    assert env.backend.calls.count(("keys", ("ctrl", "w"))) == closed
+    assert len(env.audit.named("computer_blocked")) == 2 - closed
+
+
+async def test_the_close_button_counts_as_a_close() -> None:
+    env = Env(SHUT, act(type="click_element", element=4), DONE, YES, backend=TabBar())
+    await env.run("Açık sekmeyi kapat")
+    assert env.backend.calls == [("keys", ("ctrl", "w"))]
+
+
+@pytest.mark.parametrize("text", [
+    "Açık sekmeyi kapat", "3. sekmeyi kapat", "ikinci sekmeyi kapat", "YouTube sekmesini kapat",
+    "videoyu durdur ve sekmeyi kapat", "tamam, bu sekmeyi kapat", "Hepsiburada sekmesini kapat",
+    "Windows 11 sekmesini kapat", "close this tab", "close the YouTube tab",
+    "close the tab and open YouTube", "Close the tab and tell me the time",
+])
+def test_one_tab_is_asked(text: str) -> None:
+    assert closes_one("hedef", text)
+
+
+@pytest.mark.parametrize("text", [
+    "3 sekmeyi kapat", "son iki sekmeyi kapat", "bütün sekmeleri kapat", "hepsini kapat",
+    "Discord'u ve Spotify'ı kapat", "Discord ve Spotify'ı kapat", "bunları kapat",
+    "Discord'u ve bu sekmeyi kapat", "Discord'u kapat, sonra bu sekmeyi kapat",
+    "YouTube sekmesini de GitHub sekmesini de kapat", "sekmeyi iki kez kapat", "Discord'u kapat",
+    "close all tabs", "close Discord and Spotify", "close them",
+    "close this tab and close the other tab",
+])
+def test_more_or_something_else_is_asked(text: str) -> None:
+    assert not closes_one("hedef", text)
