@@ -315,7 +315,7 @@
   "Sesle, yazıyla ya da Otomasyon sayfasından çalıştırırsın. Her adım kendi onay kurallarıyla yürür; onaylanmayan ya da başarısız ilk adımda durur.": "Run them by voice, by text or from the Automation page. Each step follows its own approval rules; the routine stops at the first step that is not approved or fails.",
   "Komut sesi doğrudan beyin modeline (ör. Gemini) gider (gizlilik bedeli); yerel tanıma Small'a iner, ekran belleği boşalır. Claude gibi ses almayan modelde seçili tanıma modeli kullanılır. Ses yeniden başlayınca uygulanır.": "The command audio goes straight to the brain model (e.g. Gemini), at a privacy cost; local recognition drops to Small and frees GPU memory. With a model that takes no audio, such as Claude, the selected recognition model is used. Applies when voice restarts.",
   "Sesimi tanı": "Recognize my voice",
-  "İlk açılışta yaklaşık 28 MB model indirilir; ses kaydı değil yalnız sayısal ses izi saklanır ve hiçbir zaman onay yerine geçmez.": "About 28 MB is downloaded once; only a numeric voice print is kept, no recording, and it never replaces confirmation.",
+  "Bilgisayar kipinde başka seslerin komut vermesini engeller; sesini \"Artemis\" dediğin komutlardan öğrenir. İlk açılışta yaklaşık 28 MB model indirilir; ses kaydı değil yalnız sayısal ses izi saklanır ve hiçbir zaman onay yerine geçmez.": "In computer mode, keeps other voices from giving commands; learns your voice from commands where you say \"Artemis\". About 28 MB is downloaded once; only a numeric voice print is kept, no recording, and it never replaces confirmation.",
   "Sıfırla": "Reset",
   "Ses izini sıfırla": "Reset voice print",
   "Ses izi silinsin mi?": "Delete voice print?",

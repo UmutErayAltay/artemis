@@ -308,8 +308,9 @@ def _wake_group(panel: SettingsPanel, voice: QVBoxLayout) -> None:
     check_hint(
         wake,
         t(
-            "İlk açılışta yaklaşık 28 MB model indirilir; ses kaydı değil yalnız sayısal "
-            "ses izi saklanır ve hiçbir zaman onay yerine geçmez."
+            "Bilgisayar kipinde başka seslerin komut vermesini engeller; sesini \"Artemis\" "
+            "dediğin komutlardan öğrenir. İlk açılışta yaklaşık 28 MB model indirilir; ses kaydı "
+            "değil yalnız sayısal ses izi saklanır ve hiçbir zaman onay yerine geçmez."
         ),
     )
     panel.speaker_print_status = meta_label("")
