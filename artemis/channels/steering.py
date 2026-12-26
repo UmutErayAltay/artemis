@@ -397,6 +397,7 @@ class Asked(NamedTuple):
     until: float
 
 
+UNLOAD_AFTER_SECONDS = 5.0
 ANSWER_SECONDS = 60.0
 
 
@@ -440,7 +441,10 @@ class Steering:
         self._on_change(on)
 
     def pause(self) -> None:
-        """Tur sürerken boşta kalma süresi işlemez."""
+        """Tur sürerken boşta kalma süresi işlemez, model boşaltılmaz."""
+        if self._unload is not None:
+            self._unload.cancel()
+            self._unload = None
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -448,6 +452,12 @@ class Steering:
     def resume(self) -> None:
         if self.active:
             self._wait_for_next()
+            self._unload = asyncio.ensure_future(self._free_models())
+
+    async def _free_models(self) -> None:
+        """İş bitince görsel model ekran kartından iner; hemen gelen komut onu yüklü bulur."""
+        await asyncio.sleep(UNLOAD_AFTER_SECONDS)
+        await unload_local_models(self._loop.context.settings)
 
     def _wait_for_next(self) -> None:
         self.pause()

@@ -55,7 +55,14 @@ async def test_only_our_loaded_models_are_unloaded(
         assert request.url.host == "127.0.0.1"
         if request.url.path == "/api/ps":
             return httpx.Response(
-                200, json={"models": [{"name": "artemis-4b:latest"}, {"name": "qwen3-coder:30b"}]}
+                200,
+                json={
+                    "models": [
+                        {"name": "artemis-4b:latest"},
+                        {"name": "artemis-vlm:latest"},
+                        {"name": "qwen3-coder:30b"},
+                    ]
+                },
             )
         assert request.url.path == "/api/generate"
         sent.append(request.content)
@@ -65,7 +72,8 @@ async def test_only_our_loaded_models_are_unloaded(
     await unload_local_models(_settings(tmp_path))
     assert sent == []
     await unload_local_models(_settings(tmp_path, unload_local_models=True))
-    assert len(sent) == 1 and b"artemis-4b:latest" in sent[0] and b'"keep_alive":0' in sent[0]
+    assert len(sent) == 2 and all(b'"keep_alive":0' in body for body in sent)
+    assert not any(b"qwen3-coder" in body for body in sent)
 
 
 async def test_a_stopped_ollama_does_not_break_the_turn(

@@ -586,6 +586,29 @@ async def test_risky_work_after_another_phrase_is_asked_too(tmp_path: Path, text
     assert (await runner.run(text)).text == f"Yapayım mı: {text}?" and host.sessions == 0
 
 
+async def test_models_leave_the_gpu_between_commands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    freed: list[bool] = []
+
+    async def unload(_settings: object) -> None:
+        freed.append(True)
+
+    monkeypatch.setattr("artemis.channels.steering.unload_local_models", unload)
+    monkeypatch.setattr("artemis.channels.steering.UNLOAD_AFTER_SECONDS", 0.05)
+    runner, *_ = build(tmp_path)
+    await runner.set_steering(True)
+    await runner.run("aşağı kaydır")
+    assert runner.steering is not None and not freed
+    runner.steering.pause()  # yeni komut geldi: model yüklü kalır
+    await asyncio.sleep(0.1)
+    assert not freed
+    runner.steering.resume()
+    await asyncio.sleep(0.1)
+    assert freed == [True] and runner.steering.active
+    runner.steering.pause()
+
+
 async def test_noise_and_new_commands_are_not_answers(tmp_path: Path) -> None:
     runner, host, _, _ = build(tmp_path)
     await runner.set_steering(True)

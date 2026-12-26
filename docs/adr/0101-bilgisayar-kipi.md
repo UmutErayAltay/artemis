@@ -12,7 +12,7 @@ ayrı tur olduğu için açık sekme unutuldu.
    Esc'e iki kez basma aynen geçerlidir. Biten önceki komut modele not olarak
    verilir; durdurulan komut ne not ne de izin olarak taşınır.
 2. Açma: "bilgisayarı kontrol et", pet'e tek sol tık ya da pet menüsü. Kapama: "bitti", "kontrolü bırak", aynı
-   tık ya da 5 dakika komutsuz kalma. Tek tık önceden hızlı kutuyu açıyordu (ADR 0048); kutu menüye taşındı.
+   tık ya da 5 dakika komutsuz kalma. `unload_local_models` açıksa görsel model kipte de her komuttan 5 saniye sonra ekran kartından iner. Tek tık önceden hızlı kutuyu açıyordu (ADR 0048); kutu menüye taşındı.
 3. Sesli komut uyandırma sözcüğü istemez. Hoparlördeki sesin komut olmaması için çağrılmadan gelen söz yalnız
    kısa ve emirle bitiyorsa kabul edilir; gerisi süren adımı kesmeden atlanır. Silme, mesaj, arama, ödeme,
    onay ve hesap işleri için "Artemis" demek gerekir (`strict_rules.grants_…`). Yeni komut süren adımı keser.
