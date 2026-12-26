@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -188,6 +189,17 @@ def selected_stt_name(panel: SettingsPanel, path: Path | None) -> str | None:
 GEMINI_STT_MODEL = "gemini-transcribe-1"
 
 
+_STT_NAME = re.compile(r"whisper|transcri|\b(?:stt|asr)\b", re.IGNORECASE)
+# Akış modelleri ayrı bir bağlantı ister; komut kaydını tek istekte yazamaz.
+_STREAM_NAME = re.compile(r"\b(?:live|realtime)\b", re.IGNORECASE)
+
+
+def recognition_models(models: list[str]) -> list[str]:
+    """Sunucu listesinden konuşma tanıma modelleri; ad ipucu vermiyorsa boş döner."""
+    names = [name.removeprefix("models/") for name in models]
+    return [name for name in names if _STT_NAME.search(name) and not _STREAM_NAME.search(name)]
+
+
 def _installed(panel: SettingsPanel, name: str) -> Path | None:
     """Kurulu model yolu; yalnız arka plan taramasının sonucuna bakılır (GUI'de dosya/HF yok)."""
     return panel._stt_installed.get(name)
@@ -320,6 +332,11 @@ def cloud_models_done(panel: SettingsPanel, message: str, models: list[str]) -> 
     panel.cloud_stt_hint.setText(message)
     if not models:
         return
+    if found := recognition_models(models):  # hiçbiri tanınmazsa bütün liste kalır
+        models = found
+        panel.cloud_stt_hint.setText(
+            t("{count} ses tanıma modeli bulundu.").format(count=len(found))
+        )
     current = panel.cloud_model.currentText()
     panel.cloud_model.blockSignals(True)  # liste yenilemesi kirli sayılmasın
     panel.cloud_model.clear()

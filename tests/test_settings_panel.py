@@ -811,7 +811,7 @@ def test_cloud_models_fetch_fills_combo_and_keeps_choice(
         "whisper-1", "whisper-x"
     ]
     assert panel.cloud_model.currentText() == "whisper-x"
-    assert "2 model" in panel.cloud_stt_hint.text()
+    assert "2 ses tanıma modeli" in panel.cloud_stt_hint.text()
     assert not panel._dirty
     # yazılmış ama saklanmamış anahtar kayıtlıdan önce gelir
     panel.cloud_key.setText(SECRET)
@@ -855,6 +855,28 @@ def test_finish_inventory_waits_for_running_model_fetch(
     assert panel._cloud_fetch is not None and panel._cloud_fetch.isRunning()
     panel.finish_inventory()
     assert not panel._cloud_fetch.isRunning()
+    panel.deleteLater()
+
+
+def test_cloud_models_list_shows_only_recognition_models(tmp_path: Path) -> None:
+    panel = _hybrid_panel(config(tmp_path, cloud=True))
+    panel._cloud_fetch_for = "bulut"
+
+    def shown(models: list[str]) -> list[str]:
+        panel._cloud_models_done("Bağlantı tamam.", models)
+        return [panel.cloud_model.itemText(i) for i in range(panel.cloud_model.count())]
+
+    assert shown([
+        "models/gemini-4-pro", "models/gemini-3.5-transcribe", "models/gemini-3.5-transcribe-live",
+        "models/gemini-live-1", "models/gemini-transcribe-1", "models/gemini-transcribe-live-1",
+    ]) == ["gemini-3.5-transcribe", "gemini-transcribe-1"]
+    assert "2 ses tanıma modeli" in panel.cloud_stt_hint.text()
+    assert shown(["allam-2-7b", "whisper-large-v3", "gpt-4o-transcribe", "qwen3-asr"]) == [
+        "whisper-large-v3", "gpt-4o-transcribe", "qwen3-asr"
+    ]
+    # Ad ipucu vermeyen sunucuda liste gizlenmez.
+    assert shown(["ozel-a", "ozel-b"]) == ["ozel-a", "ozel-b"]
+    assert panel.cloud_stt_hint.text() == "Bağlantı tamam."
     panel.deleteLater()
 
 
