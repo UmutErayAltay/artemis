@@ -3,7 +3,7 @@
 Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır.
 
-## Yayımlanmadı
+## 0.3.0 (2026-12-26)
 
 - Çizim: "Paint'te kedi çiz" deyince Artemis Paint'i açıp fareyle çizer. Büyük bulut modeli resmi kendisi tasarlar, yerel küçük model hazır çizimleri kullanır. İnternetten resim arama Ayarlar'dan açılır, varsayılan kapalıdır; açıkken çizilecek konunun adı (ve istemci kimliği olarak projenin GitHub adresi) Wikimedia'ya gider.
 - Ayarlar: bilgisayar kullanımı kendi sayfasına taşındı ve aç/kapat düğmesi eklendi (önceden yalnız ayar dosyasından açılıyordu). Takvim, posta ve beceri ayrıntıları özellik kapalıyken gizlenir, "Model ve Bağlantılar" sayfasının adı "Modeller" oldu, açıklamalar kısaldı.
@@ -17,7 +17,6 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 - İngilizce: bilgisayar kipi, sekme, video ve ekran komutları İngilizce de çalışır ("you have control", "go to the third tab", "move Brave to the second screen", "I have control").
 - Pencereler: adı yazıya yanlış dökülen uygulama okunuşundan bulunur ("Cloud", "Laude" Claude'dur). "X'i öne getir" modele sorulmadan yapılır. "X'i öne getir" ya da "X'i 2. ekrana al" derken ad açık pencerelerin hiçbirine uymuyorsa başka pencereye dokunulmaz, söylenir; "X'i kapat" derken öndeki pencere X değilse kapatılmaz.
 - Bilgisayar kipi: "Bir de tam ekrana al" gibi ek komut süren işi kesmez, bitince başlar. "f" tuşu tam ekran yapmazsa Artemis videoya çift tıklamayı dener; takılınca yardımcı modeli en çok 25 saniye bekler (55 saniyeye çıkabiliyordu). Sürükleme gibi yapamadığı işi yapmış gibi göstermez, söyler.
-
 - Ayarlar: "Kaydet" düğmesi kaydettikten sonra ekranda kalıyordu, düzeltildi. İç sekmeler, Projeler, Otomasyon ve Geçmiş gözden geçirildi: kapalı özelliklerin boş listeleri ve o an işe yaramayan düğmeler gizlenir, basılamayan kırmızı düğmeler soluk görünür, uzun açıklamalar "?" balonuna taşındı.
 - Geçmiş: saatler 3 saat geri (UTC) yazıyordu, artık yerel saatle "Bugün 00:40" gibi görünür. Hatırlatmalar sayfa açılınca kendiliğinden yüklenir. Projeler listesinde görevin adı da yazar.
 
