@@ -27,6 +27,7 @@ from artemis.computer.actions import (
     SYSTEM_PROMPT_UIA,
     UIA_ADDENDUM,
     Action,
+    in_user_language,
     is_sensitive,
     key_block_reason,
     mask_screen_secrets,
@@ -249,7 +250,8 @@ class ComputerSession(QuickMixin, FollowMixin):
         else:
             base = SYSTEM_PROMPT
         # Kısa cevap ve devam adımı Claude içindir; yerel modeller eğitildikleri istemi görür.
-        return f"{base}\n\n{STRICT_COMPUTER_RULES if self._strict else COMPACT_ADDENDUM}"
+        rules = STRICT_COMPUTER_RULES if self._strict else COMPACT_ADDENDUM
+        return in_user_language(f"{base}\n\n{rules}")
 
     def _action_signature(
         self,

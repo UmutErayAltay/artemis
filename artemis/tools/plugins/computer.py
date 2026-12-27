@@ -35,6 +35,7 @@ from artemis.computer.session import (
     SessionMemory,
     SessionResult,
 )
+from artemis.computer.session_verify import VIDEO_IDLE
 from artemis.computer.work_window import NoWindow, Target, bring, choose_target, screen_keeper
 from artemis.config.settings import Settings
 from artemis.config.work_profile import is_local_only_profile
@@ -394,7 +395,11 @@ def _to_tool_result(result: SessionResult) -> ToolResult:
             message=t("{text} ({steps} adım).{detail}").format(
                 text=head, steps=result.steps, detail=detail
             ),
-            data={"reason": "done", "steps": result.steps, "verified": verified},
+            data={
+                "reason": "done", "steps": result.steps, "verified": verified,
+                # Kanıt yazısı çevrilebilir; sesli yanıt bu işarete bakar.
+                **({"video_idle": True} if VIDEO_IDLE in (result.evidence or "") else {}),
+            },
             external=True,
             content_kind="screen",
         )

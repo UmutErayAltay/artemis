@@ -64,6 +64,7 @@ from artemis.brain.strict_rules import STRICT_CHAT_RULES, strict_rules_on
 from artemis.brain.tiering import choose_model
 from artemis.config.settings import Settings
 from artemis.config.work_profile import effective_settings_for_profile, is_local_only_profile
+from artemis.i18n import localize, t
 from artemis.memory.companion import content_private, content_tainted, read_companion
 from artemis.safety.gate import SafetyGate, TurnState
 from artemis.skills import Catalog, explicit_hint, load_skills, prompt_section
@@ -918,7 +919,7 @@ class AgentLoop:
                     tainted=state.tainted,
                 )
             result = RunResult(
-                text=answer,
+                text=answer if reason == "completed" else localize(answer),
                 stop_reason=reason,
                 steps=turn.steps,
                 tool_calls=turn.calls,
@@ -935,11 +936,10 @@ class AgentLoop:
             return result
 
         if not text.strip():
-            return finish("completed", "Bir komut yazabilirsiniz.", remember=False)
+            return finish("completed", t("Bir komut yazabilirsiniz."), remember=False)
         if self._pending_cleanup:
             return finish(
-                "cleanup_pending",
-                "Önceki turun iptal edilen görevi hâlâ temizleniyor; "
+                "cleanup_pending", "Önceki turun iptal edilen görevi hâlâ temizleniyor; "
                 "bu turda yeni işlem yapılmadı.",
             )
         self.context.turn_id = state.turn_id

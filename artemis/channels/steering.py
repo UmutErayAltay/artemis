@@ -29,7 +29,6 @@ from artemis.brain.strict_rules import grants_contact, grants_destructive
 from artemis.channels.corrections import Corrections
 from artemis.computer.draw_request import drawing_request
 from artemis.computer.planner import SessionMemory, StepRecord
-from artemis.computer.session_verify import VIDEO_IDLE
 from artemis.computer.work_window import fold as _fold
 from artemis.computer.work_window import front_screen, read_place
 from artemis.config.work_profile import effective_settings_for_profile
@@ -181,7 +180,13 @@ _GRAVE = re.compile(
     r"(?<!\w)(?:paylas|yayinla|satin al|siparis|ode(?!v)|oduyor|havale|transfer|"
     r"sil(?!eg)|kaldir|confirm|accept|delete|buy|"
     r"pay(?!las)|bosalt|bicimlendir|onayla|onayli|kabul e[td]|abone ol|hesa[pb](?! makine)|"
-    r"temizle|sifirla)"
+    r"temizle|sifirla|"
+    r"publish|share|subscribe|purchase|check ?out|donate|uninstall|erase|wipe|unfriend|"
+    r"post (?:it|this|that|the|a|an|my|on|to)(?!\w)|"
+    r"(?:place|submit|complete|confirm) (?:\w+ )?order|"
+    r"order (?:me|it|this|that|the|a|an|some)(?!\w)|"
+    r"(?:clear|reset|format) (?:\w+ ){0,3}?(?:history|cookies|cache|data|disk|drive|settings|all|"
+    r"everything|password|account)|empty (?:\w+ )?(?:trash|recycle)|sign (?:me )?up)"
 )
 # "Arama kutusuna One Piece yaz", "YouTube'da ara": yazı kişiye değil aramaya gider.
 _SPAN = r"(?:(?!görüntülü|sesli|tıkla|(?<!\w)bas|['’]y?[ea](?!\w))[^.,;:!?…])*?(?<!\w)"
@@ -860,7 +865,7 @@ class Steering:
         if result.success:
             self._previous = goal
             answer = t("Tamam.")
-        elif VIDEO_IDLE in result.message:
+        elif result.data.get("video_idle"):
             answer = t("Denedim ama video oynamıyor.")
         elif result.data.get("reason") == "done":
             answer = t("Denedim ama olduğunu ekranda doğrulayamadım.")

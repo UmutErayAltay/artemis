@@ -13,6 +13,8 @@ from pydantic import (
     model_validator,
 )
 
+from artemis.i18n import current_language
+
 MODIFIERS: tuple[str, ...] = ("ctrl", "alt", "shift", "win")
 
 NAMED_KEYS: frozenset[str] = frozenset(
@@ -767,6 +769,39 @@ Speed rules (they override the field rules above):
   "enter" is accepted in "then" only for the address bar, as in the second example. Anything that
   sends, submits, buys or deletes must be its own step, never in "then".
 """.strip()
+
+
+# İngilizce kipte sonuç, soru ve kanıt İngilizce istenir. Örnek cümleler de değişir: küçük
+# modeller dili örnekten kapar. Ekran etiketleri ("Ekran 1", "Pencere öğeleri") veri biçimidir.
+_ENGLISH_PROMPT = (
+    ("Turkish", "English"),
+    ("tam ekran nedeniyle sonraki bölüm düğmesi gizli olabilir; önce f ile çıkacağım",
+     "fullscreen may hide the next episode button; I will leave it with f first"),
+    ("video tam ekranda olabilir; f ile çıkıp sonraki bölüm düğmesine bakacağım",
+     "the video may be fullscreen; I will leave it with f and look for the next episode button"),
+    ("Gönder düğmesine tıklıyorum", "Clicking the Send button"),
+    ("Düğmeye tıklıyorum", "Clicking the button"),
+    ("Adres çubuğuna odaklanıyorum", "Focusing the address bar"),
+    ("Metni yazıyorum", "Typing the text"),
+    ("Metin yazıldı.", "The text was typed."),
+    ("Hedef tamamlandı", "Goal completed"),
+    ("Tıklıyorum", "Clicking"),
+    ("Arama kutusu", "Search box"),
+    ("Adrese gidiyorum", "Going to the address"),
+    ("video durdu", "the video stopped"),
+    ("ekran değişmedi", "the screen did not change"),
+    ("alan odaklandı", "the field got focus"),
+    ("liste değişmedi", "the list did not change"),
+    ("merhaba", "hello"),
+)
+
+
+def in_user_language(prompt: str) -> str:
+    """İstemi etkin dile uyarlar; Türkçede aynen kalır (yerel model bu metinle eğitildi)."""
+    if current_language() == "en":
+        for turkish, english in _ENGLISH_PROMPT:
+            prompt = prompt.replace(turkish, english)
+    return prompt
 
 
 COMPACT_VERIFY: str = 'Speed rule: "evidence" is at most 12 words.'

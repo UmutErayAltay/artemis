@@ -94,7 +94,7 @@ from artemis.channels.voice.factory import (
 )
 from artemis.channels.voice.metrics import EventCollector, collector_report, write_report
 from artemis.config.settings import DictationConfig, MemoryConfig
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.proactive.delivery import Deliverer
 from artemis.proactive.scheduler import ProactiveScheduler
 from artemis.proactive.store import ProactiveStore, ProactiveStoreError
@@ -137,11 +137,11 @@ def format_voice_error(
     stage = voice_stage_of(error) or ("voice_session" if phase == "run" else "unknown")
     raw_text = str(error).strip()
     if raw_text in _KNOWN_VOICE_MESSAGES:
-        ui_msg = t("Ses açılamadı: {detail}").format(detail=raw_text[:300])
+        ui_msg = t("Ses açılamadı: {detail}").format(detail=localize(raw_text[:300]))
         return stage, error_type, ui_msg, raw_text
     if phase == "start" and isinstance(error, VoiceConfigError) and raw_text:
         stage_reason = VOICE_STAGE_MESSAGES.get(stage, _VOICE_UNKNOWN_STAGE_MSG)
-        ui_msg = t("Ses açılamadı: {detail}").format(detail=raw_text[:300])
+        ui_msg = t("Ses açılamadı: {detail}").format(detail=localize(raw_text[:300]))
         return stage, error_type, ui_msg, f"{stage_reason} ({error_type})"
     if stage in VOICE_STAGE_MESSAGES:
         reason_tr = VOICE_STAGE_MESSAGES[stage]

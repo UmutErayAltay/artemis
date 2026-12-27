@@ -1,4 +1,5 @@
 {
+  "Bir komut yazabilirsiniz.": "You can type a command.",
   "(Windows bildirimi gösterilmedi: {message})": "(Windows notification not shown: {message})",
   "Adım ayrıntılarını göster": "Show step details",
   "Ana panelle aynı oturum": "Same session as the main panel",
