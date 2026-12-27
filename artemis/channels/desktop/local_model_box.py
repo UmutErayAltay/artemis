@@ -31,7 +31,7 @@ from artemis.channels.desktop.thread_shutdown import (
     shutdown_thread,
     start_unparented,
 )
-from artemis.i18n import t
+from artemis.i18n import localize, t
 
 _DETACHED = DETACHED
 _MIB = 1024 * 1024
@@ -87,7 +87,7 @@ class Artemis4BInstallThread(QThread):
             if self._is_cancelled():
                 self.failed.emit(t("Kurulum iptal edildi."))
             else:
-                self.failed.emit(str(exc) or type(exc).__name__)
+                self.failed.emit(localize(str(exc)) or type(exc).__name__)
             return
         if self._is_cancelled():
             self.failed.emit(t("Kurulum iptal edildi."))

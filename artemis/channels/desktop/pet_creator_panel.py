@@ -57,7 +57,7 @@ from artemis.channels.desktop.thread_shutdown import (
 from artemis.channels.desktop.widgets import HelpTip, with_help
 from artemis.config.settings import ModelConfig, load_settings
 from artemis.config.work_profile import is_local_only_profile
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.safety.audit import AuditLog
 
 CALL_TIMEOUT = 120.0
@@ -84,15 +84,21 @@ class ModelCall(QThread):
             completion = asyncio.run(router.complete(self._messages, [], timeout=CALL_TIMEOUT))
         except BudgetExceeded as error:
             self.done.emit(
-                "", t("Ücretli model ya da bütçe sınırı: {error}").format(error=error)
+                "", t("Ücretli model ya da bütçe sınırı: {error}").format(
+                    error=localize(str(error))
+                )
             )
         except RateLimitedError:
             self.done.emit("", t("Model kota sınırında; biraz sonra yeniden dene."))
         except ProviderError as error:
-            self.done.emit("", t("Model yanıt veremedi: {error}").format(error=error))
+            self.done.emit("", t("Model yanıt veremedi: {error}").format(
+                error=localize(str(error))
+            ))
         except (OSError, ValueError, yaml.YAMLError) as error:
             self.done.emit(
-                "", t("Ayarlar ya da denetim kaydı kullanılamadı: {error}").format(error=error)
+                "", t("Ayarlar ya da denetim kaydı kullanılamadı: {error}").format(
+                    error=localize(str(error))
+                )
             )
         else:
             self.done.emit(completion.content, "")
@@ -151,15 +157,21 @@ class ImageCall(QThread):
             self.done.emit(None, t("İptal edildi."))
         except BudgetExceeded as error:
             self.done.emit(
-                None, t("Ücretli model ya da bütçe sınırı: {error}").format(error=error)
+                None, t("Ücretli model ya da bütçe sınırı: {error}").format(
+                    error=localize(str(error))
+                )
             )
         except RateLimitedError:
             self.done.emit(None, t("Model kota sınırında; biraz sonra yeniden dene."))
         except (ProviderError, pipe.PetImageError) as error:
-            self.done.emit(None, t("Resim modeli yanıt veremedi: {error}").format(error=error))
+            self.done.emit(None, t("Resim modeli yanıt veremedi: {error}").format(
+                error=localize(str(error))
+            ))
         except (OSError, ValueError, yaml.YAMLError) as error:
             self.done.emit(
-                None, t("Ayarlar ya da denetim kaydı kullanılamadı: {error}").format(error=error)
+                None, t("Ayarlar ya da denetim kaydı kullanılamadı: {error}").format(
+                    error=localize(str(error))
+                )
             )
         else:
             self.done.emit(result, "")
@@ -497,7 +509,9 @@ class CreatorPanel(QFrame):
         try:
             loaded = load_settings(self._config_path)
         except (OSError, ValueError) as error:
-            self.status.setText(t("Model listesi okunamadı: {error}").format(error=error))
+            self.status.setText(t("Model listesi okunamadı: {error}").format(
+                error=localize(str(error))
+            ))
             return
         self._models = dict(loaded.models)
         self._work_profile = loaded.work_profile
@@ -911,14 +925,14 @@ class CreatorPanel(QFrame):
                     self._pets_dir, overwrite=overwrite,
                 )
             except PetExistsError as error:
-                msg = t("{error} Üzerine yazılsın mı?").format(error=error)
+                msg = t("{error} Üzerine yazılsın mı?").format(error=localize(str(error)))
                 if overwrite or not self._confirm(msg):
-                    self.status.setText(str(error))
+                    self.status.setText(localize(str(error)))
                     return
                 overwrite = True
                 continue
             except (PetError, OSError) as error:  # OSError: disk dolu/yazılamaz (K12)
-                self.status.setText(t("Pet kurulamadı: {error}").format(error=error))
+                self.status.setText(t("Pet kurulamadı: {error}").format(error=localize(str(error))))
                 return
             break
         self.status.setText(t("'{name}' kuruldu ve seçildi.").format(name=info.display_name))

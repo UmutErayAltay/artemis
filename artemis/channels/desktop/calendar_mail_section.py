@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
 from artemis.channels.desktop.form_kit import button_row, field, meta_label
 from artemis.channels.desktop.thread_shutdown import is_thread_running, start_unparented
 from artemis.config.settings import load_settings
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.tools import calendar_mail as core
 from artemis.tools import calendar_mail_write as core_write
 from artemis.tools.credentials import delete_secret, write_secret
@@ -35,7 +35,7 @@ def check_calendar(url: str, timezone: str) -> str | None:
         begin, end = core.day_window(local, None, 1)
         core.parse_events(core.fetch_ics(url), local, begin, end)
     except core.SourceError as error:
-        return str(error)
+        return localize(str(error))
     except ZoneInfoNotFoundError:
         return t("Geçersiz saat dilimi.")
     except (ValueError, OSError):
@@ -50,7 +50,7 @@ def check_mail(host: str, port: int, username: str, password: str, folder: str) 
             password=password, folder=folder, limit=1,
         )
     except core.SourceError as error:
-        return str(error)
+        return localize(str(error))
     except (imaplib.IMAP4.error, OSError, ValueError):
         return t("Posta okunamadı.")
     return None
@@ -89,7 +89,7 @@ class _Job(QThread):
         try:
             error = self._job()
         except core.SourceError as exc:
-            self.error = str(exc) or t("Doğrulama tamamlanamadı.")
+            self.error = localize(str(exc)) or t("Doğrulama tamamlanamadı.")
             self.verified = False
         except (
             ZoneInfoNotFoundError,
@@ -107,7 +107,7 @@ class _Job(QThread):
                 self.error = None
                 self.verified = True
             else:
-                self.error = str(error) or t("Doğrulama tamamlanamadı.")
+                self.error = localize(str(error)) or t("Doğrulama tamamlanamadı.")
                 self.verified = False
 
 

@@ -38,7 +38,7 @@ from artemis.channels.desktop.page_kit import (
 from artemis.channels.desktop.pet_creator_panel import CreatorPanel
 from artemis.channels.desktop.pet_sprite import PetError, PetExistsError, PetInfo
 from artemis.channels.desktop.widgets import HelpTip
-from artemis.i18n import t
+from artemis.i18n import localize, t
 
 _SOURCE_LABEL = {"artemis": "Artemis", "codex": "Codex"}
 _HELP_NEW = (
@@ -540,14 +540,16 @@ class PetSection(PageBody):  # ortak sayfa kabuğu: en çok PAGE_MAX_WIDTH, app.
             try:
                 info = pet_sprite.import_pet(path, self._pets_dir, overwrite=overwrite)
             except PetExistsError as error:
-                msg = t("{error} Üzerine yazılsın mı?").format(error=error)
+                msg = t("{error} Üzerine yazılsın mı?").format(error=localize(str(error)))
                 if overwrite or not self._confirm(msg):
-                    self.status.setText(str(error))
+                    self.status.setText(localize(str(error)))
                     return None
                 overwrite = True
                 continue
             except PetError as error:
-                self.status.setText(t("Pet yüklenemedi: {error}").format(error=error))
+                self.status.setText(t("Pet yüklenemedi: {error}").format(
+                    error=localize(str(error))
+                ))
                 return None
             break
         self.refresh()
@@ -568,7 +570,7 @@ class PetSection(PageBody):  # ortak sayfa kabuğu: en çok PAGE_MAX_WIDTH, app.
         try:
             pet_sprite.delete_pet(self._pets_dir, info.id)
         except PetError as error:
-            self.status.setText(str(error))
+            self.status.setText(localize(str(error)))
             return
         if self._current == info.id:
             self._current = pet_sprite.ORB

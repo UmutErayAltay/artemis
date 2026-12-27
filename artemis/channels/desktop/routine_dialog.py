@@ -34,7 +34,7 @@ from artemis.channels.desktop.dialog_shell import FormDialog
 from artemis.channels.desktop.retranslate import set_i18n_context
 from artemis.channels.desktop.tool_titles import arg_label, tool_display, tool_summary
 from artemis.channels.desktop.widgets import with_help
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.proactive.routines import (
     FORBIDDEN_PREFIX,
     MAX_ROUTINES,
@@ -446,7 +446,7 @@ class RoutineDialog(FormDialog):
         try:
             return "", validate_steps(steps, self._registry)
         except ValueError as error:
-            return str(error), []
+            return localize(str(error)), []
 
     def _revalidate(self, *_args: object) -> None:
         problem, _steps = self._check()
@@ -546,7 +546,7 @@ class RoutineFileDialog(FormDialog):
         try:
             self._store.save(routines)
         except RoutinesError as error:
-            self.error.setText(str(error))
+            self.error.setText(localize(str(error)))
             self.error.show()
             return
         self.saved = True

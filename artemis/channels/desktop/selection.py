@@ -31,7 +31,7 @@ from artemis.channels.desktop.selection_uia import read_uia_selection
 from artemis.computer.actions import process_block_reason
 from artemis.config.settings import Settings
 from artemis.config.work_profile import is_local_only_profile
-from artemis.i18n import t
+from artemis.i18n import localize, t
 
 MAX_CHARS = 6000
 ACTIONS = ("translate", "fix", "summarize", "explain")
@@ -749,7 +749,7 @@ class SelectionActions:
         except ProviderError as error:
             outcome, message = (
                 "provider_error",
-                t("Model sağlayıcısı yanıt veremedi: {error}").format(error=error),
+                t("Model sağlayıcısı yanıt veremedi: {error}").format(error=localize(str(error))),
             )
         except (OSError, RuntimeError, ValueError):
             pass

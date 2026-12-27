@@ -32,7 +32,7 @@ from artemis.channels.desktop.thread_shutdown import (
     start_unparented,
 )
 from artemis.delta_update_client import download_update
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.update_check import (
     UpdateDownloadError,
     UpdateResult,
@@ -86,7 +86,7 @@ class UpdateDownloadThread(QThread):
             )
         except (UpdateDownloadError, update_delta.DeltaError, OSError) as exc:
             # OSError de yakalanır: yoksa iş parçacığı ölür, "İndiriliyor…" takılı kalır (K13).
-            self.failed.emit(str(exc))
+            self.failed.emit(localize(str(exc)))
             return
         self.done.emit(path)
 

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 from artemis.channels.desktop.dialog_shell import FormDialog
 from artemis.channels.desktop.widgets import HelpTip
 from artemis.config.settings import Settings
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.skills import (
     MAX_BODY,
     MAX_DESCRIPTION,
@@ -333,7 +333,7 @@ class SkillDialog(FormDialog):
         try:
             parse_bytes(self._file_text().encode("utf-8"), self.name.text().strip())
         except ValueError as error:
-            return str(error)
+            return localize(str(error))
         return ""
 
     def _validate(self, *_args: object) -> None:
@@ -372,7 +372,7 @@ class SkillDialog(FormDialog):
             else:
                 create_skill(self._settings, name, self._file_text())
         except SkillWriteError as error:
-            self.status.setText(str(error))
+            self.status.setText(localize(str(error)))
             self.status.setVisible(True)
             return
         self.accept()

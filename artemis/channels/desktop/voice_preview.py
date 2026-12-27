@@ -45,7 +45,7 @@ from artemis.config.settings import (
     load_settings,
 )
 from artemis.config.work_profile import effective_settings_for_profile, is_local_only_profile
-from artemis.i18n import current_language, t
+from artemis.i18n import current_language, localize, t
 from artemis.safety.audit import AuditLog
 
 if TYPE_CHECKING:
@@ -278,7 +278,7 @@ class VoicePreviewThread(QThread):
         except (ValueError, OSError, RuntimeError, ImportError) as error:
             reported = True
             logger.warning("Ses önizleme başarısız (%s).", type(error).__name__)
-            self.failed.emit(str(error) or type(error).__name__)
+            self.failed.emit(localize(str(error)) or type(error).__name__)
         except Exception as error:  # noqa: BLE001 - İşçi sınırı: beklenmeyen hata da GUI'ye bildirilir.
             reported = True
             logger.warning(

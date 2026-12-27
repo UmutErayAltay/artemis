@@ -55,7 +55,7 @@ from artemis.channels.desktop.provider_section import store_endpoint_key
 from artemis.channels.desktop.settings_io import _write_validated
 from artemis.channels.desktop.thread_shutdown import shutdown_thread
 from artemis.config.settings import Settings, load_settings
-from artemis.i18n import t
+from artemis.i18n import localize, t
 
 KEY_PAGES: dict[str, str] = {
     "openrouter": "https://openrouter.ai/keys",
@@ -430,12 +430,12 @@ class _OpenRouterLoginThread(QThread):
         try:
             key = self._oauth.exchange(self._oauth.wait_code())
         except (OSError, TimeoutError, ValueError) as error:
-            self.finished_with.emit("", [], str(error))
+            self.finished_with.emit("", [], localize(str(error)))
             return
         try:
             models = self._oauth.fetch_free_models()
         except ValueError as error:
-            self.finished_with.emit(key, [], str(error))
+            self.finished_with.emit(key, [], localize(str(error)))
             return
         self.finished_with.emit(key, models, "")
 
@@ -889,7 +889,7 @@ class ConnectWizard(QDialog):
         try:
             self._open_url(self._oauth.start())
         except OSError as error:
-            self.status.setText(str(error))
+            self.status.setText(localize(str(error)))
             return
         thread = _OpenRouterLoginThread(self._oauth, self)
         self._login_thread = thread

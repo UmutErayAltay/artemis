@@ -128,7 +128,7 @@ from artemis.config.settings import (
     Settings,
     load_settings,
 )
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.tools.github_repos import GitHubError, Runner, SyncReport, run_command, sync_repos
 
 _BLOCK_MAX_WIDTH = PAGE_MAX_WIDTH  # liste + sayfa bloğu; geniş pencerede ortalanır
@@ -162,7 +162,7 @@ class GitHubSync(QThread):
                 self._sync(self.owner, self.repos_dir, run_command, self.isInterruptionRequested)
             )
         except GitHubError as error:
-            self.failed.emit(str(error))
+            self.failed.emit(localize(str(error)))
 
 
 _LAST_SECTION_KEY = "settings/section"

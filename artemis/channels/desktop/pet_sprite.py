@@ -30,7 +30,7 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QImage, QImageReader, QPixmap
 
 from artemis.config.settings import load_settings
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.safety.paths import safe_join
 
 log = logging.getLogger(__name__)
@@ -131,7 +131,9 @@ def read_pet(folder: Path, source: Source) -> PetInfo:
     except (OSError, ValueError) as error:  # JSONDecodeError/UnicodeDecodeError ValueError'dır
         if isinstance(error, PetFormatError):
             raise
-        raise PetFormatError(t("pet.json okunamadı: {error}").format(error=error)) from error
+        raise PetFormatError(t("pet.json okunamadı: {error}").format(
+            error=localize(str(error))
+        )) from error
     if not isinstance(data, dict):
         raise PetFormatError(t("pet.json bir nesne olmalı."))
     pet_id = _text(data, "id", 64)
@@ -154,7 +156,7 @@ def read_pet(folder: Path, source: Source) -> PetInfo:
         if isinstance(error, PetFormatError):
             raise
         raise PetFormatError(
-            t("Spritesheet yolu geçersiz: {error}").format(error=error)
+            t("Spritesheet yolu geçersiz: {error}").format(error=localize(str(error)))
         ) from error
     size = _header_size(sheet)
     if not size.isValid():
@@ -344,7 +346,9 @@ def import_pet(src: Path, pets_dir: Path, *, overwrite: bool = False) -> PetInfo
         pets_dir.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".import-", dir=pets_dir))
     except OSError as error:
-        raise PetImportError(t("Pet klasörü hazırlanamadı: {error}").format(error=error)) from error
+        raise PetImportError(t("Pet klasörü hazırlanamadı: {error}").format(
+            error=localize(str(error))
+        )) from error
     try:
         if src.is_dir():
             _stage(_folder_entries(src), staging)
@@ -387,7 +391,9 @@ def import_pet(src: Path, pets_dir: Path, *, overwrite: bool = False) -> PetInfo
             shutil.rmtree(backup, ignore_errors=True)
         return read_pet(target, "artemis")
     except OSError as error:
-        raise PetImportError(t("Pet kurulamadı: {error}").format(error=error)) from error
+        raise PetImportError(t("Pet kurulamadı: {error}").format(
+            error=localize(str(error))
+        )) from error
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
@@ -402,5 +408,5 @@ def delete_pet(pets_dir: Path, pet_id: str) -> None:
             raise PetError(t("Pet bulunamadı."))
         shutil.rmtree(folder)
     except (OSError, ValueError) as error:
-        raise PetError(t("Pet silinemedi: {error}").format(error=error)) from error
+        raise PetError(t("Pet silinemedi: {error}").format(error=localize(str(error)))) from error
 

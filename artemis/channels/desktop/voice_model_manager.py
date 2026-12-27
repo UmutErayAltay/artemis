@@ -47,7 +47,7 @@ from artemis.channels.voice.model_health import (
     summarize_health,
     verify_voice_model,
 )
-from artemis.i18n import current_language, t
+from artemis.i18n import current_language, localize, t
 
 _DETACHED = DETACHED
 
@@ -83,7 +83,7 @@ def _family_name(family: str) -> str:
 
 def _ready_message(entry: VoiceModelEntry) -> str:
     """İndirme sonu iletisi; özet/revizyon sabitlenmemiş Piper/Whisper için uyarı ekler (SE7)."""
-    msg = t("{label} indirildi ve hazır.").format(label=t(entry.label))
+    msg = t("{label} indirildi ve hazır.").format(label=localize(entry.label))
     if entry.family in ("piper", "whisper") and entry.integrity != "sha256_ok":
         msg += " " + t("Uyarı: bu model için SHA-256 özeti sabitli değil, içerik doğrulanamadı.")
     return msg
@@ -149,12 +149,12 @@ class _ModelOpThread(QThread):
         except (OSError, ValueError, RuntimeError, ImportError, httpx.HTTPError) as error:
             reported = True
             self.failed.emit(
-                self.generation, self.op, str(error) or type(error).__name__
+                self.generation, self.op, localize(str(error)) or type(error).__name__
             )
         except Exception as error:  # noqa: BLE001 - İşçi iş parçacığı sınırı: beklenmeyen tür de failed sinyaliyle GUI'ye bildirilir, durum etiketi takılı kalmaz.
             reported = True
             self.failed.emit(
-                self.generation, self.op, str(error) or type(error).__name__
+                self.generation, self.op, localize(str(error)) or type(error).__name__
             )
         finally:
             if not reported:
@@ -424,7 +424,7 @@ class VoiceModelManagerWidget(QFrame):
                     flags.append(t("paket içi"))
                 if entry.active:
                     flags.append(t("etkin"))
-                text = f"{t(entry.label)} · {' · '.join(flags)}"
+                text = f"{localize(entry.label)} · {' · '.join(flags)}"
                 item = QListWidgetItem(text)
                 item.setData(Qt.ItemDataRole.UserRole, entry.id)
                 item.setToolTip(f"{_family_name(entry.family)} · {self._entry_detail_text(entry)}")
@@ -486,7 +486,7 @@ class VoiceModelManagerWidget(QFrame):
                     if entry.active
                     else t("Önceki bir EMA eklenti sürümü için kurulmuş; güncelleme gerekli.")
                 )
-        return entry.detail
+        return localize(entry.detail)
 
     def _is_thread_running(self) -> bool:
         thread = self._thread
@@ -679,15 +679,15 @@ class VoiceModelManagerWidget(QFrame):
             ]
             if verified.status == "ok":
                 msg = t("{label} doğrulandı ({detail}).").format(
-                    label=t(verified.label), detail=verified.detail
+                    label=localize(verified.label), detail=localize(verified.detail)
                 )
             elif verified.status == "outdated":
                 msg = t("{label} için güncelleme gerekli: {detail}").format(
-                    label=t(verified.label), detail=self._entry_detail_text(verified)
+                    label=localize(verified.label), detail=self._entry_detail_text(verified)
                 )
             else:
                 msg = t("{label} doğrulanamadı: {detail}").format(
-                    label=t(verified.label), detail=verified.detail
+                    label=localize(verified.label), detail=localize(verified.detail)
                 )
             return entries, msg
 
@@ -779,7 +779,7 @@ class VoiceModelManagerWidget(QFrame):
         def _work() -> tuple[list[VoiceModelEntry], str]:
             cleaned = self._clean_fn(target_id, self._config_path)
             entries = self._inventory_fn(self._config_path)
-            msg = t("{label} diskten temizlendi.").format(label=t(cleaned.label))
+            msg = t("{label} diskten temizlendi.").format(label=localize(cleaned.label))
             return entries, msg
 
         return self._start_task("clean", t("Model temizleniyor…"), _work)
@@ -823,7 +823,7 @@ class VoiceModelManagerWidget(QFrame):
         def _work() -> tuple[list[VoiceModelEntry], str]:
             imported = self._import_piper_fn(src, self._config_path, overwrite)
             entries = self._inventory_fn(self._config_path)
-            msg = t("{label} eklendi ve kullanıma hazır.").format(label=t(imported.label))
+            msg = t("{label} eklendi ve kullanıma hazır.").format(label=localize(imported.label))
             return entries, msg
 
         return self._start_task("import_piper", t("Piper sesi ekleniyor…"), _work)

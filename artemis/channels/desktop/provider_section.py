@@ -90,7 +90,7 @@ from artemis.channels.desktop.settings_io import _write_validated
 from artemis.channels.desktop.thread_shutdown import shutdown_thread
 from artemis.channels.desktop.widgets import with_help
 from artemis.config.settings import ENDPOINT_ID_RE, EndpointConfig, Settings, load_settings
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.tools.credentials import delete_secret
 from artemis.tools.credentials import write_secret as write_secret
 from artemis.tools.platform import child_environment
@@ -295,7 +295,7 @@ class ProviderSection(QWidget):
             return
         model = settings.models.get(settings.primary_model)
         if self._problem:
-            text, color = self._problem, self._colors["error"]
+            text, color = localize(self._problem), self._colors["error"]
         elif model is not None:
             text = t("Beyin: {model} ({conn})").format(
                 model=settings.primary_model, conn=connection_label(model)
