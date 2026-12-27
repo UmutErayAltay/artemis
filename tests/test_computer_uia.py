@@ -431,6 +431,10 @@ def test_windows_ui_elements_parses_truncates_and_uses_env_not_argv(
     ]
     items = windows.ui_elements(123456, timeout=3.0, runner=runner, max_items=3)
     assert [(e.id, e.name) for e in items] == [(1, "Satır 0"), (2, "Satır 1"), (3, "Ben yaparım")]
+    # Düğmeler sınırı tek başına doldursa da metne yer kalır (sonuç ve hata satırı okunur).
+    payload.extend({**payload[-1], "n": f"D{i}"} for i in range(20))
+    items = windows.ui_elements(123456, timeout=3.0, runner=runner, max_items=10)
+    assert sum(not e.interactive for e in items) == 2 and len(items) == 10
     assert "123456" not in " ".join(seen["command"])
 
 

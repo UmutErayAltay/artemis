@@ -1088,7 +1088,7 @@ class SystemControl:
             if payload.get("accepted") is not True:
                 return SystemOutcome("error", f"{app} sarma komutunu kabul etmedi.")
             if payload.get("changed") is True:
-                return SystemOutcome("ok", f"{app} {position} konumuna sarıldı.")
+                return SystemOutcome("ok", f"{app}: {position} konumuna sarıldı.")
             return SystemOutcome(
                 "sent", f"{app}: {position} için sarma komutu gönderildi; konum doğrulanamadı."
             )

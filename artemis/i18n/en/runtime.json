@@ -1170,7 +1170,7 @@
   "Pencere bulunamadı.": "Window not found.",
   "Ses düzeyi %{read_level}, ses {state}.": "Volume {read_level}%, sound {state}.",
   "birden çok uygulama": "multiple apps",
-  "{app} {position} konumuna sarıldı.": "{app} moved to {position}.",
+  "{app}: {position} konumuna sarıldı.": "{app} moved to {position}.",
   "{app}: {label_lower} yapıldı, şu an {after}.": "{app}: {label_lower} done, now {after}.",
   "Bildirim metni boş.": "The notification text is empty.",
   "Soru metni gerekli.": "Question text is required.",

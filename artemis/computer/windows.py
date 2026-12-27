@@ -1025,8 +1025,12 @@ def _first_needed(elements: list[UiElement], limit: int) -> list[UiElement]:
     modele hiç gitmiyordu (2026-12-27, Claude penceresinde 15 düğme)."""
     if len(elements) <= limit:
         return elements
-    ranked = sorted(elements, key=lambda item: not (item.interactive or item.focused))
-    kept = {item.id for item in ranked[:limit]}
+    logger.info("Öğe listesi kısaltıldı: %d -> %d", len(elements), limit)
+    first = [item for item in elements if item.interactive or item.focused]
+    texts = [item for item in elements if not (item.interactive or item.focused)]
+    # Doğrulama metne bakar ("gönderildi", hata satırı): beşte bir yer her zaman metnindir.
+    first = first[: limit - min(len(texts), limit // 5)]
+    kept = {item.id for item in (*first, *texts[: limit - len(first)])}
     shown = [item for item in elements if item.id in kept]
     return [replace(item, id=index) for index, item in enumerate(shown, 1)]
 

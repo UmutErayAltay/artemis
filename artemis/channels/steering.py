@@ -170,6 +170,8 @@ _COMMAND_EN = re.compile(
     r"search|look up|type|write|enter|select|choose|scroll|move|bring|put|maximi[sz]e|minimi[sz]e|"
     r"make|turn|raise|lower|mute|unmute|refresh|reload|save|send|reply|call|check|fill|drag|copy|"
     r"paste|show|hide|skip|change|delete|remove|buy|pay|order|confirm|accept|submit|share|post|clear|reset|"
+    r"publish|subscribe|unsubscribe|purchase|donate|uninstall|erase|wipe|unfriend|place|complete|"
+    r"format|empty|sign (?:me )?up|check ?out|"
     r"draw|watch|full ?screen|next|previous|zoom)(?!\w)"
 )
 _NEGATED_EN = re.compile(

@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import pytest
 
 from artemis import i18n
+from artemis.channels import steering
 from artemis.channels.steering import needs_yes
 from artemis.computer.actions import (
     COMPACT_ADDENDUM,
@@ -103,3 +104,13 @@ def test_settings_tab_shows_ampersand() -> None:
     tabs.addTab(QWidget(), "Models & metrics")
     assert QTabWidget.tabText(tabs, 0) == "Models && metrics"
     assert tabs.tabText(0) == "Models & metrics" and app is not None
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["subscribe to this channel", "donate ten dollars", "publish the video", "place the order",
+     "sign me up", "uninstall Discord", "wipe the browser cache", "empty the recycle bin"],
+)
+def test_risky_command_is_understood_and_asked(text: str) -> None:
+    """Riskli söz komut sayılmazsa soru yerine "anlamadım" denirdi."""
+    assert steering._COMMAND_EN.search(text) and needs_yes(text)

@@ -496,7 +496,8 @@ class SafetyGate:
         state: TurnState,
         started: float,
     ) -> ToolResult:
-        result = result.model_copy(update={"message": localize(result.message)})
+        if call.name != "skill_read":  # iletisi kullanıcının kendi yazdığı beceri metnidir
+            result = result.model_copy(update={"message": localize(result.message)})
         try:
             context.audit.emit(
                 "tool_result",
