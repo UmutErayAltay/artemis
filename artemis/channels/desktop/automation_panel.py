@@ -43,7 +43,7 @@ from artemis.channels.desktop.page_kit import (
 from artemis.channels.desktop.text_viewer import open_text_file
 from artemis.channels.desktop.widgets import with_help
 from artemis.config.settings import load_settings
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.proactive.daily_summary import parse_day, summary_path
 from artemis.proactive.routines import RoutinesError, RoutineStore
 from artemis.proactive.store import ProactiveStore, ProactiveStoreError
@@ -156,7 +156,7 @@ def load_snapshot(config_path: Path) -> dict[str, Any]:
                     if routine.schedule else "",
                 })
         except RoutinesError as error:
-            routines["error"] = str(error)
+            routines["error"] = localize(str(error))
     snap["routines"] = routines
 
     research: dict[str, Any] = {"enabled": settings.research.enabled, "items": []}

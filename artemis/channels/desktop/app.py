@@ -537,6 +537,7 @@ class DesktopWindow(QMainWindow):
         self.auto_button.blockSignals(False)
         self._show_auto_state(on)
         self.settings_panel.continuous_mode.toggled.connect(self._live_continuous)
+        self.settings_panel.speaker_print_cleared.connect(self._reset_speaker_print)
         self.settings_panel.computer_auto.toggled.connect(self._toggle_auto_mode)
         self.settings_panel.github_synced.connect(self._github_synced)
         self.settings_panel.providers.changed.connect(self._providers_changed)
@@ -963,12 +964,18 @@ class DesktopWindow(QMainWindow):
         request_id = self.bridge.submit_tool(name, arguments, quiet=quiet)
         if request_id is None:
             if not quiet:
-                panel = self.projects_panel if name.startswith("code_agent_") else self.data_panel
-                panel.notice.setText(t("Başka işlem sürüyor; istek çalıştırılmadı."))
+                if name.startswith("code_agent_"):
+                    self.projects_panel.notice.setText(
+                        t("Başka işlem sürüyor; istek çalıştırılmadı.")
+                    )
+                else:
+                    self.data_panel.report_busy(name)
             return
         self._active_request = request_id
         if quiet:
             return
+        if name == "memory_list":
+            self.data_panel.notes_requested()
         self._busy = True
         self._begin_card(request_id, t("Proje işlemi: {name}").format(name=name))
         self._set_controls()
@@ -1049,6 +1056,9 @@ class DesktopWindow(QMainWindow):
     def _live_continuous(self, checked: bool) -> None:
         # Kayıt Uygula ile olur; ses açıksa kip hemen uygulanır.
         self.bridge.set_continuous(checked)
+
+    def _reset_speaker_print(self) -> None:
+        self.bridge.reset_speaker_print()
 
     def _on_profile_action(self, action: QAction) -> None:
         profile = action.data()

@@ -24,7 +24,7 @@ _DRAW = re.compile(rf"(?<!\w)[çc]iz{_ASK}(?!\w)")
 # İngilizcede fiil baştadır; "click the draw button", "don't draw", "draw.io" çizim isteği değildir.
 _DRAW_EN = re.compile(
     r"^(?:(?:hey|artemis|please|now|then|and|can you|could you|will you|open (?:ms )?paint|"
-    r"in (?:ms )?paint)[\s,]+)*draw\s+(.+)$"
+    r"in (?:ms )?paint)[\s,]+)*(?:draw|(?:paint|sketch)(?= (?:me )?an? ))\s+(.+)$"
 )
 _APP = re.compile(
     r"(?<!\w)(?:ms )?paint(?:['’ ]?(?:in|i|ı|te|de|ta|da|e|a|teki))?(?!\w)"
@@ -49,6 +49,7 @@ _NOT_A_DRAWING = re.compile(
     r"(?<!\w)(?:şema|grafi[kğ]|tablo|diyagram|çizgi(?!\s+(?:film|roman))|rota|akış|"
     r"photoshop|krita|gimp|figma|canva|word|excel|powerpoint|blender|autocad)\w*|"
     r"(?<!\w)(?:neden|niye|nasıl|kim|what|why|how|chart|diagram|graph|line|plan[ıi]?|"
+    r"outline|proposal|ideas?|strategy|situation|summary|essay|report|wall|fence|"
     r"kapat|git|yaz|tıkla|kaydet|sil|gönder|boya|başlat|oynat|dur|yapma|sakın)(?!\w)|"
     r"\w['’][dt][ea](?!\w)|\d{3,}"
 )

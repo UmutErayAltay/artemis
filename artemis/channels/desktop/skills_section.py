@@ -28,7 +28,7 @@ from artemis.channels.desktop.settings_io import _write_validated
 from artemis.channels.desktop.settings_lists import ListWithEmpty
 from artemis.channels.desktop.skill_dialog import SkillDialog, read_for_edit
 from artemis.config.settings import Settings, load_settings
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.skills import (
     NAME_PATTERN,
     SkillWriteError,
@@ -236,7 +236,7 @@ class SkillsSection(QWidget):
             try:
                 original = read_for_edit(settings, name)
             except SkillWriteError as error:
-                self.notice.setText(str(error))
+                self.notice.setText(localize(str(error)))
                 return
         SkillDialog(settings, name, original, self).exec()
         self.refresh()  # iptal edilse de dış değişiklikler listede güncel görünsün
@@ -273,7 +273,7 @@ class SkillsSection(QWidget):
             try:
                 delete_skill(settings, file_name)
             except SkillWriteError as error:
-                problem = str(error)
+                problem = localize(str(error))
         self.refresh()
         if problem:  # refresh bildirimi sildiği için hata ondan sonra yazılır
             self.notice.setText(problem)

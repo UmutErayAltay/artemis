@@ -38,6 +38,7 @@ from artemis.channels.desktop.form_kit import (
 )
 from artemis.channels.desktop.local_model_box import LocalModelBox
 from artemis.channels.desktop.page_kit import AutoHideLabel, SettingsTabWidget
+from artemis.channels.desktop.provider_helpers import model_kind
 from artemis.channels.desktop.retranslate import set_i18n_context
 from artemis.channels.desktop.widgets import with_help
 from artemis.i18n import t
@@ -385,6 +386,7 @@ def build_add_box(section: ProviderSection, layout: QVBoxLayout) -> None:
     field(prices, t("Girdi fiyatı (USD / milyon jeton)"), section.input_price)
     field(prices, t("Çıktı fiyatı (USD / milyon jeton)"), section.output_price)
     section.price_box.setVisible(False)
+    section._listed = []
     section.kind = QComboBox()
     section.kind.setAccessibleName(t("Model türü"))
     section.kind.addItem(t("Sohbet"), "chat")
@@ -440,6 +442,32 @@ def build_add_box(section: ProviderSection, layout: QVBoxLayout) -> None:
     section.cli_test_button.setToolTip(t("Küçük bir gerçek istek atar; kotadan az harcar."))
     section.cli_test_button.clicked.connect(section._test_cli)
     add.addLayout(button_row(section.cli_test_button, section.add_button))
+
+
+def show_listed_models(section: ProviderSection, *, refill: bool = False) -> None:
+    """Getirilen listeden yalnız seçili türü gösterir; elle yazılan ad tür değişince korunur."""
+    combo, listed = section.model_name, section._listed
+    kind = str(section.kind.currentData() or "chat")
+    if not refill and (not listed or combo.property("shownKind") == kind):
+        return
+    combo.setProperty("shownKind", kind)
+    typed = combo.currentText()
+    models = [model for model in listed if model_kind(model) == kind]
+    combo.clear()
+    combo.addItems(models)
+    if not refill and typed and typed not in listed:
+        combo.setEditText(typed)
+    if not listed:
+        return
+    found = {
+        "chat": t("{count} sohbet modeli listelendi."),
+        "image": t("{count} resim modeli listelendi."),
+        "speech": t("{count} ses modeli listelendi."),
+    }[kind]
+    section.status.setText(
+        found.format(count=len(models)) if models
+        else t("Bu bağlantıda bu türde model bulunamadı; adını elle yazabilirsin.")
+    )
 
 
 def build_connections_box(section: ProviderSection, layout: QVBoxLayout) -> None:

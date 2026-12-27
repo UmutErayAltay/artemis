@@ -19,6 +19,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from artemis.i18n import localize, t
 from artemis.tools.base import BaseTool, GateHandle, Risk, ToolContext, ToolResult, normalize_risk
 from artemis.tools.registry import ToolRegistry
 
@@ -495,6 +496,8 @@ class SafetyGate:
         state: TurnState,
         started: float,
     ) -> ToolResult:
+        if call.name != "skill_read":  # iletisi kullanıcının kendi yazdığı beceri metnidir
+            result = result.model_copy(update={"message": localize(result.message)})
         try:
             context.audit.emit(
                 "tool_result",
@@ -510,6 +513,6 @@ class SafetyGate:
             # denetim açığı kullanıcıya dürüstçe söylenir. Yürütme öncesi `tool_dispatch`
             # kaydı yazılamazsa araç hiç çalışmaz (o hata yukarı yayılır).
             return result.model_copy(
-                update={"message": f"{result.message} (Denetim kaydı yazılamadı.)"}
+                update={"message": f"{result.message} {t('(Denetim kaydı yazılamadı.)')}"}
             )
         return result

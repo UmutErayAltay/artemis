@@ -168,7 +168,11 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _scrub_residue(path: Path) -> None:
+class ResidueError(RuntimeError):
+    """Değişiklik veritabanına işlendi ancak eski izler diskten temizlenemedi."""
+
+
+def _scrub_residue(path: Path) -> bool:
     # DELETE/UPDATE yalnız satırı işaretler: metin WAL'da ve boş sayfalarda kalır. Kullanıcı
     # "sil" dediğinde veya şifrelemeye geçerken dosyada okunabilir iz bırakmamak için
     # secure_delete açılır, WAL ana dosyaya işlenip kesilir ve dosya VACUUM ile yeniden
@@ -177,7 +181,21 @@ def _scrub_residue(path: Path) -> None:
         db.execute("PRAGMA secure_delete = ON")
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         db.execute("VACUUM")
-        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        # Başka bağlantı okurken kesme hata vermez, yalnız sonuç satırında "meşgul" der.
+        row = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        return row is None or not row[0]
+
+
+def _cleanup_note_residue(path: Path) -> None:
+    """Commit sonrası eski not metni ve yedek izlerini temizler; hata ResidueError olur."""
+    try:
+        clean = _scrub_residue(path)
+        purge_backups(path)
+    except (sqlite3.Error, OSError) as error:
+        raise ResidueError("Eski not metni izleri diskten temizlenemedi.") from error
+    # Kilitli yedek sessizce atlanır; silindiğini varsaymak yerine bakılır.
+    if clean is False or any(path.parent.glob(f"{path.name}.bak-v*")):
+        raise ResidueError("Eski not metni izleri diskten temizlenemedi.")
 
 
 class MemoryStore:
@@ -396,6 +414,10 @@ class MemoryStore:
 
     # --- katman 2: öz notlar ---------------------------------------------------------
 
+    def count_notes(self) -> int:
+        with self._connect() as db:
+            return int(db.execute("SELECT COUNT(*) FROM notes").fetchone()[0])
+
     def list_notes(self) -> list[Note]:
         """Yeniden eskiye."""
         with self._connect() as db:
@@ -444,10 +466,40 @@ class MemoryStore:
             )
             return "added", cursor.lastrowid
 
+    def update_note(self, note_id: int, text: str, *, private: bool = False) -> str:
+        """Var olan notu günceller: "updated", "missing" veya "duplicate".
+
+        Başka bir okunabilir not aynı `turkish_fold` metnine sahipse "duplicate" döner;
+        notun kendisi sayılmaz (yalnız büyük/küçük harf değişikliği çalışır). `private`
+        yalnız artar, asla düşmez (ADR 0056); `created_at` ve `turn_id` korunur.
+        """
+        folded = turkish_fold(text)
+        with self._connect() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute("SELECT id, text FROM notes").fetchall()
+            if not any(int(existing_id) == note_id for existing_id, _ in rows):
+                return "missing"
+            for existing_id, existing in rows:
+                if int(existing_id) == note_id:
+                    continue
+                try:
+                    plain_existing = self._protector.unprotect(existing)
+                except UnreadableMemory as error:
+                    self._log_unreadable("notes", int(existing_id), error)
+                    continue
+                if turkish_fold(plain_existing) == folded:
+                    return "duplicate"
+            db.execute(
+                "UPDATE notes SET text = ?, private = CASE WHEN ? THEN 1 ELSE private END"
+                " WHERE id = ?",
+                (self._protector.protect(text), int(private), note_id),
+            )
+        _cleanup_note_residue(self.path)
+        return "updated"
+
     def delete_note(self, note_id: int) -> bool:
         with self._connect() as db, db:
             deleted = db.execute("DELETE FROM notes WHERE id = ?", (note_id,)).rowcount > 0
         if deleted:
-            _scrub_residue(self.path)
-            purge_backups(self.path)
+            _cleanup_note_residue(self.path)
         return deleted

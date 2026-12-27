@@ -82,9 +82,9 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
         "calendar_events", "calendar_create_event", "mail_unread", "mail_send",
     }),
     "notes_memory": frozenset({
-        "vault_search", "vault_read_note", "vault_append", "memory_remember", "memory_forget",
-        "memory_list", "memory_open_work", "conversation_search", "conversation_history",
-        "daily_summary_read",
+        "vault_search", "vault_read_note", "vault_append", "memory_remember", "memory_edit",
+        "memory_forget", "memory_list", "memory_open_work", "conversation_search",
+        "conversation_history", "daily_summary_read",
     }),
     # Kural/geri alma/makbuz yönetimi: notlardan ayrı, çünkü her not işinde gerekmez.
     "memory_admin": frozenset({
@@ -126,7 +126,7 @@ _KEYWORDS: dict[str, str] = {
     r"youtube|ara(?:ştırma)? yap|"
     # Günlük bilgi soruları web'den gelir; araç sunulmazsa küçük model uydurur (gercek kümesi).
     r"internetten|araştır\w*|kaç lira|fiyat\w*|döviz|dolar(?!\w)|euro(?!\w)|"
-    r"hava durum\w*|yağmur\w*|yağış\w*|maç(?:ı|lar\w*)?(?!\w)|haber\w*",
+    r"hava durum\w*|weather|yağmur\w*|yağış\w*|maç(?:ı|lar\w*)?(?!\w)|haber\w*",
     # "açar mısın", "açabilir misin", "açın": istek kipleri; "açıkla"/"açık" eşleşmez.
     "apps_windows": r"(?:aç|açsana|kapat\w*|başlat\w*|open|close|launch|quit)(?!\w)|"
     r"aç(?:ar|abil|ın|ıver|alım|ayım|ıp|mak|man|tır)\w*|pencere|"
@@ -134,7 +134,7 @@ _KEYWORDS: dict[str, str] = {
     # Uygulama adını düzelten kullanıcı: app_alias_remember sunulmalı.
     r"kastet\w*|kasted\w*|kastım",
     "reminders_calendar_mail": r"hatırlat|alarm|takvim|randevu|toplantı|etkinlik|e-?posta|"
-    r"mail|posta|gelen kutusu|remind|calendar|meeting|event|appointment|inbox|email",
+    r"mail|posta|gelen kutusu|remind|wake me|calendar|meeting|event|appointment|inbox|email",
     # "notlar.txt" dosya, "Not Defteri" uygulamadır: not grubunu açmaz.
     "notes_memory": r"(?:not(?:lar\w*|um\w*|ım\w*|un\w*|ın\w*|u(?:n(?:d[ae]n?|[ıu])?)?|t[ae]n?)?|"
     r"notes?)(?!\w)(?!\.\w)(?!\s+defteri)|vault|"
@@ -142,8 +142,7 @@ _KEYWORDS: dict[str, str] = {
     r"nerede kalmıştık|obsidian|remember|memory|forget|ikinci beyin|"
     r"açık iş(?:ler\w*|im\w*|in\w*)?(?!\w)|yarım kalan",
     "memory_admin": (
-        r"bundan sonra|bundan böyle|her zaman|asla|kural|rule|makbuz|receipt|"
-        + _UNDO_INTENT
+        r"bundan sonra|bundan böyle|her zaman|asla|kural|rule|makbuz|receipt|" + _UNDO_INTENT
     ),
     "system_media": r"(?:ses|sesi)(?!\w)|volume|parlaklık|parlak\w*|brightness|"
     r"yeniden başlat|uyut|kilitle|"
@@ -151,12 +150,13 @@ _KEYWORDS: dict[str, str] = {
     r"işlemci\w*|bellek|ekran kart\w*|donanım\w*|"
     r"sistem|system|saat|zaman|tarih(?!\w)|time|date|pano|clipboard|mute|sessiz|"
     r"müzi[kğ]\w*|şarkı\w*|parça\w*|video\w*|oynat\w*|spotify|duraklat\w*|durdur\w*|"
-    r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|"
-    r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip",
-    "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|"
-    r"anime\w*|dizi(?:yi|nin|de)?(?!\w)|film(?:i|in|de)?(?!\w)|(?:şimdi|hemen) izle|"
-    r"görüntü|whatsapp|discord|sohbet(?:i(?:n[ei])?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)|"
-    r"bilgisayar\w* kullan(?:arak|ıp)|computer[\s_-]?use\w*|çiz(?:sene|er|ebilir|in|iver)?(?!\w)",
+    r"sonraki|önceki|devam ettir\w*|sar(?:ar|sana|ın)?(?!\w)|seek|rewind|jump to|louder|quieter|"
+    r"çal(?:ar|sana|ıver|)(?!\w)|music|song|pause|play(?!\w)|next track|skip|turn it (?:up|down)",
+    "screen_computer": r"ekran|screen|tıkla|click|sekme|video|fare|mouse|klavye|keyboard|anime\w*|"
+    r"dizi(?:yi|nin|de)?(?!\w)|film(?:i|in|de)?(?!\w)|(?:şimdi|hemen) izle|görüntü|whatsapp|"
+    r"discord|sohbet(?:i(?:n[ei])?|e)\s+(?:gir\w*|aç\w*|tıkla\w*|geç\w*)|computer[\s_-]?use\w*|"
+    r"bilgisayar\w* kullan(?:arak|ıp)|çiz(?:sene|er|ebilir|in|iver)?(?!\w)|"
+    r"(?:draw|paint|sketch) (?:me )?an?(?!\w)",
     # "VS Code" uygulama adıdır; kod ajanı grubunu açıp araç setini taşırıyordu.
     "code_agent": r"kod(?!\w)|kodu|kodla|(?<!vs )(?<!visual studio )code|codex|"
     r"proje|project|ajan|agent|commit|repo|"
@@ -189,7 +189,7 @@ _DEEP_RESEARCH_INTENT_FOLDED = re.compile(
     _DEEP_RESEARCH_INTENT.pattern.translate(_FOLD), re.IGNORECASE
 )
 _QUICK_FACT_WEB = re.compile(
-    r"(?<!\w)(?:kaç lira|fiyat\w*|döviz|dolar|euro|hava durum\w*|yağmur\w*|yağış\w*|"
+    r"(?<!\w)(?:kaç lira|fiyat\w*|döviz|dolar|euro|hava durum\w*|weather|yağmur\w*|yağış\w*|"
     r"maç|haber\w*|saat kaç)",
     re.IGNORECASE,
 )
@@ -218,7 +218,7 @@ _AMBIGUOUS_BLOCKED_TOOLS = DESTRUCTIVE_TOOLS | frozenset({
     "open_application", "close_application",
     "move_file", "move_files", "copy_file", "rename_file",
     "read_file", "create_file", "create_directory", "list_files", "file_search",
-    "window_control", "notify_telegram", "mail_send",
+    "window_control", "notify_telegram", "mail_send", "memory_edit",
 })
 _AMBIGUOUS_TARGET = re.compile(
     r"^\s*(?:"
@@ -236,7 +236,7 @@ _AMBIGUOUS_TARGET = re.compile(
     r"|(?:aç|kapat|sil|taşı|oku|kopyala|open|close|delete|remove|move|rename)"
     r"|(?:please\s+)?(?:delete|remove|erase|close|open|move|rename|read|copy)\s+"
     r"(?:it|this|that|them|(?:the|this|that)\s+(?:file|folder|app|application|window|note)s?)"
-    r"(?:\s+(?:to\s+(?:a|the)\s+folder|there|here|please|now))*"
+    r"(?:\s+(?:ones?|to\s+(?:a|the)\s+folder|there|here|please|now))*"
     r")\s*[.!?]*\s*$",
     re.IGNORECASE,
 )
@@ -253,7 +253,7 @@ def ambiguous_target(text: str) -> bool:
     return bool(_AMBIGUOUS_TARGET.search(text) or folded.search(text.translate(_FOLD)))
 
 
-MAX_NARROWED_TOOLS = 22
+MAX_NARROWED_TOOLS = 23
 ALWAYS_TOOLS = frozenset({"current_time"})
 NEED_MORE_TOOLS = "need_more_tools"
 # Hiçbir grup eşleşmediğinde yıkıcı niyet taşıyan ("eski logları temizle", "şunu sil") istekler
@@ -1096,7 +1096,7 @@ _NAMES_SCREEN_TOOL = (
 _EXPLICIT_REQUEST = re.compile(
     rf"(?<!\w)(?:(?:{_VERB}|al|draw|çiz(?:ebilir misin(?:iz)?)?)"
     r"(?:sana|sene|[ıi]ver(?:sene)?|[ıi]n|[ıiae]?r m[ıi]s[ıi]n(?:[ıi]z)?)?|"
-    rf"{_NAMES_SCREEN_TOOL})(?!\w)",
+    rf"(?:paint|sketch)(?= (?:me )?an? )|{_NAMES_SCREEN_TOOL})(?!\w)",
     re.IGNORECASE,
 )
 _ONLY_SCREEN_TOOL = re.compile(

@@ -8,7 +8,7 @@ import json
 import os
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,6 +17,10 @@ CURATED_PIPER_VOICES: tuple[str, ...] = (
     "tr_TR-dfki-medium",
     "en_US-lessac-medium",
     "en_GB-alba-medium",
+)
+SHIPPED_DEFAULT_PIPER_VOICE = "tr_TR-dfki-medium"
+ENGLISH_PIPER_VOICE_MISSING_NOTICE = (
+    "İngilizce Piper sesi kurulu değil; Ayarlar > Ses bölümünden indirebilirsin."
 )
 
 _PIPER_VOICE_RE = re.compile(
@@ -141,6 +145,58 @@ def build_piper_voice_spec(voice_id: str) -> PiperVoiceSpec:
     if cleaned in PIPER_VOICE_CATALOG:
         return PIPER_VOICE_CATALOG[cleaned]
     return _build_piper_spec(cleaned, cleaned, 0)
+
+
+def is_shipped_turkish_piper_default(
+    piper_voice: str, piper_model: Path | None
+) -> bool:
+    """Piper seçimi paketle gelen Türkçe varsayılanıysa True; açık kullanıcı seçiminde False."""
+    voice_id = piper_voice.strip()
+    if voice_id and voice_id != SHIPPED_DEFAULT_PIPER_VOICE:
+        return False
+    return not (piper_model is not None and piper_model.stem != SHIPPED_DEFAULT_PIPER_VOICE)
+
+
+def piper_voice_search_dirs(
+    configured_model: Path | None = None,
+    *,
+    config_path: Path | None = None,
+    state_dir: Path | None = None,
+    extra_dirs: Sequence[Path] = (),
+) -> list[Path]:
+    """Kurulu Piper .onnx/.onnx.json çiftlerinin aranacağı tekilleştirilmiş klasörler."""
+    candidates: list[Path] = list(extra_dirs)
+    if configured_model is not None:
+        candidates.append(configured_model.parent)
+    if config_path is not None:
+        candidates.extend([config_path.parent / "models", config_path.parent.parent / "models"])
+    if state_dir is not None:
+        candidates.extend([state_dir.parent / "models", state_dir.parent.parent / "models"])
+    unique: list[Path] = []
+    seen: set[Path] = set()
+    for directory in candidates:
+        key = directory
+        with contextlib.suppress(OSError):
+            key = directory.resolve()
+        if key not in seen:
+            seen.add(key)
+            unique.append(directory)
+    return unique
+
+
+def find_installed_piper_voice(
+    search_dirs: Sequence[Path], language: str
+) -> tuple[str, Path, Path] | None:
+    """Katalogda bu dildeki ("en", "tr") seslerden diskte kurulu ilk çift; asla indirmez."""
+    ids = [voice for voice in CURATED_PIPER_VOICES if voice.startswith(f"{language}_")]
+    ids.sort(key=lambda voice: voice != SHIPPED_DEFAULT_PIPER_VOICE)
+    for voice_id in ids:
+        for directory in search_dirs:
+            onnx_path = directory / f"{voice_id}.onnx"
+            json_path = Path(f"{onnx_path}.json")
+            if onnx_path.is_file() and json_path.is_file():
+                return voice_id, onnx_path, json_path
+    return None
 
 
 def _atomic_write_piper_pair(

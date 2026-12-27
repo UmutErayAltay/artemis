@@ -32,6 +32,25 @@ def apply_call_options(payload: dict[str, Any]) -> None:
         payload["options"].update(repeat_penalty=1.15, repeat_last_n=256)
 
 
+async def load_local_model(settings: Settings, name: str) -> None:
+    """Yerel Ollama modelini ekran kartına önden yükler; istem göndermez, yanıt üretmez.
+
+    Bağlam boyu çağrıdakiyle aynıdır, farklı olsaydı Ollama modeli yeniden yüklerdi. Hata
+    yalnız kazancı yok eder: asıl çağrı modeli kendisi yükler ve sorunu kendisi bildirir."""
+    model = settings.models.get(name)
+    url = settings.ollama_base_url
+    if model is None or model.provider != "ollama" or not is_local_ollama_url(url):
+        return
+    payload = {
+        "model": model.model, "keep_alive": "10m", "options": {"num_ctx": model.context_window},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            await client.post(f"{url.rstrip('/')}/api/generate", json=payload)
+    except httpx.HTTPError:
+        return
+
+
 async def unload_local_models(settings: Settings) -> None:
     """Ayarlardaki modellerden yerel Ollama'da yüklü olanları ekran kartından boşaltır.
 

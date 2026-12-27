@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from artemis.brain.strict_rules import (
     close_unrequested,
+    closes_one,
     contact_unrequested,
     destructive_unrequested,
     is_close_name,
@@ -24,7 +25,7 @@ from artemis.computer.actions import (
     process_block_reason,
     scale_point,
 )
-from artemis.computer.planner import _LIST_SYNTAX
+from artemis.computer.planner import _LIST_SYNTAX, StepRecord
 from artemis.computer.session_core import SessionCore
 from artemis.computer.session_types import (
     _NO_COORDS_IN_UIA,
@@ -44,6 +45,10 @@ if TYPE_CHECKING:
     from artemis.computer.windows import UiElement
 
 
+CLOSED_ONCE = (
+    "İstenen sekme ya da pencere kapandı; ikinci kapatma başkasını kapatırdı. "
+    "Aynı adla görünen ayrı bir sekmedir"
+)
 _CLOSE_KEYS = ({"ctrl", "w"}, {"ctrl", "f4"}, {"alt", "f4"}, {"ctrl", "shift", "w"})
 
 
@@ -152,7 +157,7 @@ class InputGuardMixin(SessionCore):
                     0, "Focus", focus_name, (0, 0, 0, 0), interactive=True, focused=True
                 )
         if action.type == "key" and set(parse_keys(action.keys or "")) in _CLOSE_KEYS:
-            return close_unrequested(self._goal, self._user_text) or await self._not_named("close")
+            return await self._may_close()
         if element is None:
             return None
         # Sekme şeridindeki/başlık çubuğundaki "Kapat"; sayfa içi pencerenin "Kapat"ı serbesttir.
@@ -167,8 +172,7 @@ class InputGuardMixin(SessionCore):
         if (is_close_name(element.name) and (not bare or element.rect[1] - top < 90)) or (
             element.kind == "TabItem" and action.button == "middle"  # orta tık sekmeyi kapatır
         ):
-            reason = close_unrequested(self._goal, self._user_text)
-            reason = reason or await self._not_named("close")
+            reason = await self._may_close()
             if reason is not None:
                 self._audit.emit("computer_close_blocked", turn_id=turn_id)
                 return reason
@@ -187,6 +191,30 @@ class InputGuardMixin(SessionCore):
                 "computer_destructive_blocked", turn_id=turn_id, element_kind=element.kind
             )
         return reason
+
+    async def _may_close(self) -> str | None:
+        """Kapatma istendi mi, doğru pencerede mi ve istenen tek sekme zaten kapanmadı mı."""
+        reason = close_unrequested(self._goal, self._user_text) or await self._not_named("close")
+        if reason is None and self._memory.closed and closes_one(self._goal, self._user_text):
+            return _Stale(CLOSED_ONCE)  # pencere yasak değil: model bitirebilir
+        self._closing = reason is None
+        return reason
+
+    def _tab_state(self) -> tuple[int, str | None, int]:
+        return self._layout.window[0] if self._layout else 0, self._fg_title, self._tab_count
+
+    def _note_close(self) -> None:
+        """Yeni gözlemde kapatmanın etkisi görülürse ikincisine izin kalmaz.
+
+        Sekmeler sayılıyor ve değişmediyse hak harcanmaz (tuş boşa gitti), ama geç kapanan sekme
+        için izleme sürer. Sayılamıyorsa aynı adlı komşu sekme kapanışı gizler: hak harcanır."""
+        before = self._closed_from
+        if before is None or (before[2] and before == self._tab_state()):
+            return
+        self._closed_from = None
+        self._memory.closed = True
+        if closes_one(self._goal, self._user_text):
+            self._memory.add(StepRecord(note=f"{CLOSED_ONCE}. Başka iş kalmadıysa done de."))
 
     async def _not_named(self, does: str) -> _Stale | None:
         """"Discord'u kapat" denmişken öndeki pencere Discord değilse atlama nedeni."""

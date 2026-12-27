@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from artemis.brain.light_mode import (
+    _AMBIGUOUS_BLOCKED_TOOLS,
     ALWAYS_TOOLS,
     DESTRUCTIVE_TOOLS,
     MAX_NARROWED_TOOLS,
@@ -356,3 +357,9 @@ def test_notunda_declension_routes_vault_and_file_without_overflow() -> None:
 def test_english_negation_does_not_trigger_notes_memory() -> None:
     text = "Create the folder backup, copy invoice.txt into it and do not touch other files."
     assert "notes_memory" not in route_groups(text)
+
+
+def test_memory_edit_fits_the_narrowed_set_and_the_ambiguous_guard() -> None:
+    # Yeni araç "dosya + not" isteğini sınırın üstüne itip küçük modele bütün araçları açıyordu.
+    assert route_tools("hafızandaki dosya notunu sil") is not None
+    assert {"memory_edit", "memory_forget"} <= _AMBIGUOUS_BLOCKED_TOOLS

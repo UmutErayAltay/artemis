@@ -214,7 +214,8 @@ class VoiceConfig(BaseModel):
     stt_cloud_endpoint: str = ""
     stt_cloud_model: str = ""
     # ADR 0050: xAI'nin STT REST ucu OpenAI uyumlu değildir (/stt, model alanı yok).
-    stt_cloud_protocol: Literal["openai", "xai"] = "openai"
+    # ADR 0109: gemini, Google'ın ses yazma ucudur (/interactions).
+    stt_cloud_protocol: Literal["openai", "xai", "gemini"] = "openai"
     # ADR 0047: konuşurken akan YALNIZ GÖSTERİM metni (yerel, `pip install .[stream]`).
     # Model kimliği koda gömülmez; açıkken depo ve sabit revision config'ten gelir.
     live_transcript: bool = False
@@ -224,6 +225,10 @@ class VoiceConfig(BaseModel):
     # paylaşır) uyandırma sözü olmayan bölütleri STT'den ÖNCE eler; kararı yine transkript verir.
     wake_backend: Literal["transcript", "kws"] = "transcript"
     wake_kws_threshold: float = Field(default=0.2, gt=0, lt=1)
+    # ADR 0107: bilgisayar kipinde (uyandırmasız) başka kişilerin ve TV sesinin komut
+    # tetiklemesini önlemek için kullanıcının ses izini öğrenir; asla onay veya izin vermez.
+    speaker_print: bool = False
+    speaker_threshold: float = Field(default=0.4, gt=0, lt=1)
     tts_backend: Literal["piper", "edge", "ema", "cloud"] = "piper"
     # ema: yerel Türkçe EMA Lightning (`pip install .[ema]`, torch CPU)
     tts_local_fallback: bool = True
@@ -1046,7 +1051,7 @@ class Settings(BaseModel):
                 raise ValueError("Bas-konuş kısayolu diğer kısayollarla aynı olamaz.")
         if voice.stt_mode == "hybrid" and (
             voice.stt_cloud_endpoint not in self.endpoints
-            or (voice.stt_cloud_protocol == "openai" and not voice.stt_cloud_model.strip())
+            or (voice.stt_cloud_protocol != "xai" and not voice.stt_cloud_model.strip())
         ):
             raise ValueError(
                 "Karma tanıma için stt_cloud_endpoint endpoints içinde tanımlı ve "

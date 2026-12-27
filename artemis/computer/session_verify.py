@@ -18,6 +18,7 @@ from artemis.brain.ollama_options import OLLAMA_CALL_OPTIONS
 from artemis.brain.providers import Provider
 from artemis.brain.strict_rules import wants_fullscreen, wants_playback
 from artemis.computer.actions import (
+    COMPACT_VERIFY,
     Action,
     action_schema,
     mask_screen_secrets,
@@ -269,6 +270,8 @@ class VerifyMixin(ObservationMixin):
                 elements=shown,
                 context_block=context_block,
             )
+        if not self._strict:
+            messages[0].content = f"{messages[0].content}\n\n{COMPACT_VERIFY}"
         try:
             parsed = await self._ask(messages, limit, parse_verdict)
         except ProviderError as error:

@@ -99,7 +99,7 @@ def test_ensure_example_handles_race_file_exists(
     tpl_a = "---\nname: ornek-a\ndescription: test\n---\n\nGövde A\n"
     tpl_b = "---\nname: ornek-b\ndescription: test\n---\n\nGövde B\n"
     monkeypatch.setattr(
-        skills_mod, "templates", lambda: [("ornek-a", tpl_a), ("ornek-b", tpl_b)]
+        skills_mod, "templates", lambda *_: [("ornek-a", tpl_a), ("ornek-b", tpl_b)]
     )
 
     orig_exists = Path.exists
@@ -129,7 +129,7 @@ def test_ensure_example_rolls_back_on_partial_failure(
     tpl_a = "---\nname: ornek-a\ndescription: test\n---\n\nGövde A\n"
     tpl_b = "---\nname: ornek-b\ndescription: test\n---\n\nGövde B\n"
     monkeypatch.setattr(
-        skills_mod, "templates", lambda: [("ornek-a", tpl_a), ("ornek-b", tpl_b)]
+        skills_mod, "templates", lambda *_: [("ornek-a", tpl_a), ("ornek-b", tpl_b)]
     )
 
     orig_open = Path.open

@@ -226,6 +226,47 @@ def retarget(text: str, language: str, context: str | None = None) -> str:
     return translate_source(source, language, context=context)
 
 
+def _known_message(text: str) -> str | None:
+    """Tam ya da kalıplı katalog karşılığı; birden çok kalıp uyarsa sabit yazısı en uzun olan."""
+    exact = _load_en_catalog().get(text) if _CONTEXT_SEP not in text else None
+    if exact is not None:
+        return exact
+    best: tuple[int, str, dict[str, str]] | None = None
+    for ctx, tr_re, _en_re, raw_key, _tr_clean, en_clean in _template_patterns():
+        literal = re.sub(r"\{[^}]*\}", "", raw_key)
+        fixed = len(literal)
+        # Neredeyse yalnız yer tutucu olan kalıp ("{ad}: {değer}") her metne uyardı.
+        if ctx is not None or sum(map(str.isalpha, literal)) < 8:
+            continue
+        if best is not None and fixed <= best[0]:
+            continue
+        if (match := tr_re.fullmatch(text)) is not None:
+            best = (fixed, en_clean, match.groupdict())
+    if best is None:
+        return None
+    # İçteki hata cümlesi de çevrilir; tek sözcük (dosya, uygulama adı) veri sayılır.
+    parts = {
+        name: (_known_message(value) or value) if value.count(" ") >= 2 else value
+        for name, value in best[2].items()
+    }
+    return best[1].format(**parts)
+
+
+def localize(text: str) -> str:
+    """Çalışma anında kurulmuş Türkçe iletiyi etkin dile çevirir; bilinmeyen metin aynen kalır.
+
+    İletiler `t()` dışında kurulur; kullanıcıya çıktıkları sınırda (araç sonucu, tur sonu, onay)
+    bir kez buradan geçer. Modelin kendi yanıtına uygulanmaz."""
+    if _language != "en" or len(text) > 4000:
+        return text
+    whole = _known_message(text)
+    if whole is not None:
+        return whole
+    if "\n" in text:
+        return "\n".join(_known_message(line) or line for line in text.split("\n"))
+    return text
+
+
 def t(text: str, context: str | None = None) -> str:
     """Türkçe kaynak metni etkin dile çevirir; eksik çeviri Türkçe kalır.
 

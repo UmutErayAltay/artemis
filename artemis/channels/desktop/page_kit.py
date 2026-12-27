@@ -253,9 +253,16 @@ class SettingsTabWidget(QTabWidget):
         self.updateGeometry()
 
     def addTab(self, widget: QWidget, label: str) -> int:  # type: ignore[override]
-        idx = super().addTab(widget, label)
+        idx = super().addTab(widget, label.replace("&", "&&"))
         self._on_tab_changed(self.currentIndex())
         return idx
+
+    # Qt tek "&" işaretini kısayol sayıp siler ("Models & metrics" → "Models _metrics").
+    def tabText(self, index: int) -> str:
+        return super().tabText(index).replace("&&", "&")
+
+    def setTabText(self, index: int, text: str) -> None:
+        super().setTabText(index, text.replace("&", "&&"))
 
     def hasHeightForWidth(self) -> bool:
         page = self.currentWidget()

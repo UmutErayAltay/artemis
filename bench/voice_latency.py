@@ -338,6 +338,8 @@ async def live_report(
             states.add(state)
         elif state.startswith("wake:unavailable:"):
             states.add("wake:unavailable")
+        elif state.startswith("speaker:unavailable:"):
+            states.add("speaker:unavailable")
 
     def approve(name: str, arguments: dict[str, Any]) -> bool:
         nonlocal approval_active

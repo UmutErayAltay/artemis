@@ -13,6 +13,7 @@ from artemis.computer.session_types import ComputerBackend, Reason, SessionResul
 from artemis.config.settings import ComputerUseConfig
 
 if TYPE_CHECKING:
+    from artemis.computer.planner import SessionMemory
     from artemis.computer.windows import UiElement
 
 
@@ -35,6 +36,11 @@ class SessionCore:
     _user_text: str | None
     _earlier_text: str = ""
     _elements: dict[int, UiElement]
+    _memory: SessionMemory
+    _tab_count: int = 0  # kırpılmamış listedeki sekmeler; 0: sayılamıyor
+    _strict: bool = False  # yerel/Claude dışı model: eğitildiği istemi görür
+    _closing: bool = False  # sıradaki girdi sekme/pencere kapatıyor (`_may_close`)
+    _closed_from: tuple[int, str | None, int] | None = None  # kapatmadan önceki pencere
     _step_has_image: bool
     _relative_coords: bool = False
     _last_used_vision: bool

@@ -24,15 +24,16 @@ from artemis.brain.agent_loop import (
 )
 from artemis.brain.conversation import ToolExchange, TurnRecord
 from artemis.brain.models import Message, ToolCall
-from artemis.brain.ollama_options import unload_local_models
+from artemis.brain.ollama_options import load_local_model, unload_local_models
 from artemis.brain.strict_rules import grants_contact, grants_destructive
+from artemis.channels.corrections import Corrections
 from artemis.computer.draw_request import drawing_request
 from artemis.computer.planner import SessionMemory, StepRecord
-from artemis.computer.session_verify import VIDEO_IDLE
 from artemis.computer.work_window import fold as _fold
 from artemis.computer.work_window import front_screen, read_place
 from artemis.config.work_profile import effective_settings_for_profile
 from artemis.i18n import current_language, t
+from artemis.memory.protect import protector_for
 from artemis.safety.gate import TurnState
 from artemis.tools.app_resolver import UNINSTALL_WORDS
 from artemis.tools.base import ToolContext, ToolResult, run_blocking
@@ -50,26 +51,35 @@ _ASK = (
     r"(?:sana|sene|[iu]n(?:[iu]z)?|[iu]ver(?:sene)?|[aeiu]?r m[iu]s[iu]n(?:[iu]z)?|"
     r"y?alim|y?elim)?"
 )
+# Tanıyıcı "kontrol"ü "Control", "Ctrl" diye yazıyor (2026-12-26: 11 denemenin 7'si).
+_CTL = r"(?:[kc]ontrol|ctrl)['’]?"
 _ON = re.compile(
     r"^\W*(?:(?:artemis|tamam|hadi|simdi|lutfen|ok|okay|please|now)\W+)*(?:"
-    r"(?:you have (?:the )?control|kontrol\s+(?:artik\s+)?sen\s?de|"
+    rf"(?:you have (?:the )?control|{_CTL}(?:u|unu)?\s+(?:artik\s+)?sen\s?der?(?:\s+{_CTL})?|"
+    rf"{_CTL}(?:u|unu)?\s+sana\s+ver(?:iyorum|dim)|"
     r"(?:you )?take (?:over|control)(?: of (?:the|my) (?:computer|screen))?|"
-    r"control (?:the|my) (?:computer|screen)|(?:turn on|start|open) (?:the )?computer mode)"
+    r"control (?:the|my) (?:computer|screen)|computer mode on|turn (?:the )?computer mode on|"
+    r"(?:turn on|switch on|start|open|enable|enter|activate) (?:the )?computer mode)"
     # "Kontrol sende değil", "take control of the situation" kipi açmaz.
     r"(?=\W*$|\s*[,.;:!]|\s+(?:ve|sonra|ardindan|and|then)(?!\w))|"
-    rf"(?:bilgisayar|ekran)(?:i|in)?\s+kontrol(?:u|unu)?\s+(?:et|ed|al|ele al|devral){_ASK}|"
-    rf"kontrol(?:u|unu)\s+(?:al|ele al|devral){_ASK}|"
-    r"(?:bilgisayar|ekran|kontrol|yonlendirme)\s+(?:kontrol[u]?\s+)?(?:kip|mod)(?:i|u|ini|unu|ine|una)?"
+    rf"(?:bilgisayar|ekran)(?:i|in)?\s+{_CTL}(?:u|unu)?\s+(?:et|ed|al|ele al|devral){_ASK}|"
+    rf"{_CTL}(?:u|unu)\s+(?:al|ele al|devral){_ASK}|"
+    rf"(?:bilgisayar|ekran|{_CTL}|yonlendirme)\s+(?:{_CTL}u?\s+)?"
+    r"(?:kip|mod)(?:i|u|ini|unu|ine|una)?"
     rf"\s+(?:ac|gec|baslat){_ASK})(?!\w)\W*(?:(?:ve|sonra|ardindan|and|then)\s+)*"
 )
 _OFF = re.compile(
     r"(?:(?:artemis|tamam|hadi|simdi|artik|ok|okay|now)\W+)*(?:"
     r"i have (?:the )?control|(?:i.?m|we.?re|i am|we are) done|"
     r"(?:give me|release|let go of|give back) (?:the )?(?:control|computer)|"
-    r"(?:turn off|stop|close|exit|leave) (?:the )?computer mode|"
-    rf"(?:bilgisayar(?:i|in)?\s+|ekran(?:i|in)?\s+)?(?:kontrol(?:u|unu)?\s+)?birak{_ASK}|bitti|"
-    r"kontrol\s+(?:artik\s+)?ben\s?de|"
-    r"(?:bilgisayar|ekran|kontrol|yonlendirme)\s+(?:kontrol[u]?\s+)?(?:kip|mod)(?:i|u|ini|unu|inden|undan)?"
+    r"(?:turn off|switch off|stop|close|exit|leave|disable|deactivate) (?:the )?computer mode|"
+    r"(?:turn |switch )?(?:the )?computer mode off|"
+    rf"(?:bilgisayar(?:i|in)?\s+|ekran(?:i|in)?\s+)?(?:{_CTL}(?:u|unu)?\s+)?birak{_ASK}|bitti|"
+    rf"(?:{_CTL}(?:u|unu)?\s+(?:bana|buna)\s+ver{_ASK}\W+)?"
+    rf"{_CTL}(?:u|unu)?\s+(?:artik\s+)?ben\s?de(?:\W+{_CTL})?|"
+    rf"{_CTL}(?:u|unu)?\s+(?:bana|buna)\s+ver{_ASK}|"
+    rf"(?:bilgisayar|ekran|{_CTL}|yonlendirme)\s+(?:{_CTL}u?\s+)?"
+    r"(?:kip|mod)(?:i|u|ini|unu|inden|undan)?"
     rf"\s+(?:kapat|cik|bitir){_ASK})(?:\W+(?:artemis|tesekkurler|sagol))*"
 )
 _STOP = re.compile(
@@ -79,7 +89,8 @@ _STOP = re.compile(
     r"(?:\W+(?:dur|durdur|iptal|et|vazgec|lutfen|artik|biraz|simdi|hemen|artemis))*"
 )
 _STOP_EN = re.compile(
-    r"(?:(?:artemis|no|ok|okay|please)\W+)*(?:stop|cancel|never ?mind|wait|hold on)"
+    r"(?:(?:artemis|no|ok|okay|please)\W+)*"
+    r"(?:stop|cancel|abort|forget (?:it|that|about it)|never ?mind|wait|hold on)"
     r"(?:\W+(?:it|that|now|please|stop|artemis|a (?:second|moment|minute)))*"
 )
 # İş istemeyen söz ve Whisper'ın sessizlikte uydurdukları (2026-12-26 ölçümü). Sözcük sözcük
@@ -90,16 +101,18 @@ _EMPTY = frozenset({
     "watching", "bye", "altyazi", "m", "k", "mk", "izlediginiz", "icin",
     "evet", "hayir", "simdi", "peki", "yani", "iste", "hadi", "olur", "aynen",
     "yes", "yeah", "yep", "no", "ok", "okay", "sure", "right", "so", "well", "now",
+    "um", "uh", "uhm",
 })
 # Sorulan soruya yanıt.
 _YES = re.compile(
     r"(?:(?:evet|aynen|olur|tamam|tabii?|elbette|he|artemis|lutfen|yap(?:sana|abilirsin)?|onayliyorum|"
-    r"istiyorum|yes|yeah|yep|sure|ok|okay|please|do it|go ahead|correct)(?:\W+|$))+"
+    r"istiyorum|yes|yeah|yep|sure|ok|okay|please|do it|go ahead|of course|correct)(?:\W+|$))+"
 )
 _YES_THEN = re.compile(r"(?:evet|aynen|olur|yes|yeah|yep|sure)(?!\w)")
 _NO = re.compile(
     r"(?:(?:hayir|yok|olmaz|istemiyorum|istemem|gerek yok|bosver|kalsin|artemis|tesekkurler|"
-    r"no|nope|don.?t(?: do it)?|thanks|thank you)(?:\W+|$))+"
+    r"no|nope|don.?t(?: do it)?|not now|not yet|forget (?:it|that|about it)|"
+    r"thanks|thank you)(?:\W+|$))+"
 )
 _HUM = re.compile(r"h*m+|h+i*|e+h*|a+h*")
 _ADDRESS = re.compile(r"(?:https?://)?www\.\S+")
@@ -115,8 +128,10 @@ _STAY = re.compile(
     rf"(?:[dt][ae]\s+(?:calismaya\s+(?:basla|gec|devam et|devam ed)|calis|devam et|devam ed|kal|"
     rf"is yap|islerini yap|islerini hallet)|[ae]\s+gec|i\s+al){_ASK}(?!\w)|"
     rf"{_LEADS}(?:work|stay|continue|start working|switch|go|use)\s+(?:(?:on|to)\s+)?(?:the\s+)?"
-    r"(?:(?:first|second|third|left|right|other)\s+(?:screen|monitor)|"
-    r"(?:screen|monitor)\s+(?:[123]|one|two|three))(?!\w)"
+    r"(?:(?:first|second|third|1st|2nd|3rd|left|right|other)\s+(?:screen|monitor)|"
+    r"(?:screen|monitor)\s+(?:[123]|one|two|three))(?!\w)|"
+    # Fiilsiz İngilizce ekran sözü yalnız tek başınaysa seçimdir.
+    rf"{_LEADS}(?:the\s+)?(?:second|third|2nd|3rd|other)\s+(?:screen|monitor)(?=\W*$)"
 )
 _EN_NUMBER = re.compile(r"(?:screen|monitor)\s+([123]|one|two|three)(?!\w)")
 _EN_ORDER = {"1": "first", "one": "first", "2": "second", "two": "second"}
@@ -155,6 +170,8 @@ _COMMAND_EN = re.compile(
     r"search|look up|type|write|enter|select|choose|scroll|move|bring|put|maximi[sz]e|minimi[sz]e|"
     r"make|turn|raise|lower|mute|unmute|refresh|reload|save|send|reply|call|check|fill|drag|copy|"
     r"paste|show|hide|skip|change|delete|remove|buy|pay|order|confirm|accept|submit|share|post|clear|reset|"
+    r"publish|subscribe|unsubscribe|purchase|donate|uninstall|erase|wipe|unfriend|place|complete|"
+    r"format|empty|sign (?:me )?up|check ?out|"
     r"draw|watch|full ?screen|next|previous|zoom)(?!\w)"
 )
 _NEGATED_EN = re.compile(
@@ -172,7 +189,18 @@ _GRAVE = re.compile(
     r"(?<!\w)(?:paylas|yayinla|satin al|siparis|ode(?!v)|oduyor|havale|transfer|"
     r"sil(?!eg)|kaldir|confirm|accept|delete|buy|"
     r"pay(?!las)|bosalt|bicimlendir|onayla|onayli|kabul e[td]|abone ol|hesa[pb](?! makine)|"
-    r"temizle|sifirla)"
+    r"temizle|sifirla|"
+    r"publish|share(?!\w)|(?:un)?subscribe|deactivate|purchase|check ?out|"
+    r"donate|uninstall|erase|wipe|unfriend|"
+    r"post (?:it|this|that|the|a|an|my|on|to|comment)(?!\w)|"
+    r"(?:place|submit|complete|confirm) (?:\w+ )?order|"
+    r"order (?:me|it|this|that|the|a|an|some)(?!\w)|(?<!in )order (?!(?:by|of|in|to)(?!\w))\w|"
+    r"cancel (?:\w+ ){0,4}?(?:subscription|order|account|membership|plan)|"
+    r"(?:send|wire) [^;!?]*?(?:(?<!\w)(?:money|dollars?|bucks|euros?|pounds?|liras?)(?!\w)|[$€£₺])|"
+    # İzin kuralı dar kalır (yalnız cümle başı); burada fazladan sormak güvenli yöndür.
+    r"(?:and|then|also|please|you|to),? e[ -]?mail (?=\w)|"
+    r"(?:clear|reset|format) (?:\w+ ){0,3}?(?:history|cookies|cache|data|disk|drive|settings|all|"
+    r"everything|password|account)|empty (?:\w+ )?(?:trash|recycle)|sign (?:me )?up)"
 )
 # "Arama kutusuna One Piece yaz", "YouTube'da ara": yazı kişiye değil aramaya gider.
 _SPAN = r"(?:(?!görüntülü|sesli|tıkla|(?<!\w)bas|['’]y?[ea](?!\w))[^.,;:!?…])*?(?<!\w)"
@@ -202,6 +230,7 @@ def is_noise(text: str) -> bool:
     words = re.findall(r"\w+", bare)
     return (
         not re.search(r"[a-z0-9]", bare) or _ADDRESS.fullmatch(bare) is not None
+        or bare == "got it"
         or all(word in _EMPTY or _HUM.fullmatch(word) for word in words)
     )
 
@@ -273,6 +302,47 @@ def dictated(goal: str) -> str:
     return f'{where} şu metni yaz: "{words}"' + (" ve gönder" if found["send"] else ", gönderme")
 
 
+_NEXT = re.compile(
+    r"[\s,;.]+(?:ve\s+|and\s+)?(?:(?:daha|ondan|bundan)\s+sonra|sonra(?:\s+da)?|ardından|"
+    r"then|after\s+that)(?!\w)[\s,]*"
+)
+_ENDS_IN_VERB = re.compile(rf"(?<!\w)(?:{_VERBS}){_FORMS}\W*$")
+# Yazdırılan metnin içindeki "sonra" ve öncekine bağlı "onu gönder" bölünemez.
+_TIED = re.compile(
+    r"[\"“”«»:]|(?<!\w)yaz\w*\s+(?!(?:ve\s+|and\s+)?(?:daha\s+|ondan\s+|bundan\s+)?"
+    r"(?:sonra|ardından)(?!\w))\w|(?<!\w)(?:type|write|say|send|tell|reply)(?!\w)|"
+    r"(?<!\w)(?:onu|bunu|şunu|onları|bunları|ona|buna|orada|it|them|there)(?!\w)"
+)
+
+
+_CHAT = re.compile(r"(?<!\w)(?:sohbet|mesaj|cevap|istem|yorum)")
+
+
+def split_steps(goal: str) -> list[str]:
+    """"YouTube'da lofi ara, sonra ilk videoyu aç" → iki iş; emin olunmayan söz bölünmez.
+
+    Uzun işte model erken "bitti" diyordu (24 görevin 5'i, uzun görevler 1/6). Her iş ayrı
+    doğrulanır ve izni yalnız kendi sözünden okunur."""
+    text = " ".join(goal.split())
+    lowered = text.replace("İ", "i").replace("I", "ı").lower()
+    if len(lowered) != len(text) or _TIED.search(lowered) or dictated(goal) != goal:
+        return [goal]
+    parts, start = [], 0
+    for found in _NEXT.finditer(lowered):
+        parts.append(text[start:found.start()])
+        start = found.end()
+    parts.append(text[start:])
+    clean = [part.strip(_EDGES) for part in parts]
+    if _CHAT.search(clean[0].lower()) and re.search(r"(?<!\w)yaz\w*$", clean[-1].lower()):
+        return [goal]  # "sohbete eve git sonra ışığı kapat yaz": hepsi yazılacak metin
+    whole = all(len(part.split()) > 1 and _commands(part) for part in clean)
+    ends = all(
+        _ENDS_IN_VERB.search(part.lower()) or _COMMAND_EN.search(_fold(part))
+        for part in clean[:-1]
+    )
+    return clean if len(clean) > 1 and whole and ends else [goal]
+
+
 def _stops_in_english(text: str) -> bool:
     folded = _fold(text)
     return bool(_STOP_EN.fullmatch(folded.strip(_EDGES)) or _NEGATED_EN.match(folded))
@@ -315,6 +385,59 @@ def read_command(text: str, active: bool) -> tuple[Kind, str] | None:
     return ("act", text.strip()) if bare else None
 
 
+# Düzeltme öğrenme (ADR 0108): emir kipleri dışındaki fiil çekimleri de komut sözcüğüdür.
+_VERB_FORM = re.compile(
+    rf"(?:{_VERBS})(?:[ıiuü]?[nl])?(?:m[ae]|[ıiuü]p|[ae]r|[ıiuü]yor|y?[ae]c[ae]k|[dt][ıiuü]|"
+    rf"m[ıiuü]ş)\w*|(?:{_VERBS}){_FORMS}"
+)
+_SCREEN_WORDS = frozenset({"tam", "ekran", "monitor", "kontrol", "screen", "control"})
+# Öğrenilen ad yalnız tek ve zararsız gitme/açma emrinde kullanılır: "Selim'i engelle", "arşivle",
+# "kapat" gibi sözleri tek tek yasaklamak hep bir fiili dışarıda bırakırdı.
+# Yapı da dardır (en çok iki sözcüklük ad, isteğe bağlı "sekme/pencere", tek fiil): virgülsüz
+# "Selim'i engelle ayarları aç" iki emirdir.
+_TARGET = (
+    r"[\w'’]+(?:\s+[\w'’]+)?(?:\s+(?:sekme|pencere|uygulama|sayfa|site|tab|window|app|page)[\w'’]*)?"
+)
+_NAVIGATION = re.compile(
+    rf"\s*{_TARGET}\s+(?:aç|geç|git|gid|getir|göster|dön|başlat|oynat|izle|çal){_FORMS}\W*|"
+    r"\s*(?:(?:please|artemis|ok|okay|now)\W+)?(?:open|launch|start|go to|switch to|show|bring|"
+    rf"play|watch)\s+(?:the\s+)?{_TARGET}\W*"
+)
+_CLOSING = re.compile(r"(?<!\w)(?:kapa|close|quit|exit|engel|block|arsiv|archiv|mute|sessiz)")
+_LINKED = re.compile(r"(?<!\w)(?:ve|sonra|ardindan|and|then|\w+[iu]p)(?!\w)|sohbet|chat|konusma")
+_TYPING = re.compile(r"(?<!\w)(?:yaz(?!i|a(?!\w))\w*|type|write|say|reply|tell)(?!\w)")
+
+
+def _command_word(word: str) -> bool:
+    """Fiil, evet/hayır, durdurma ya da boş söz: bunlar öğrenilmez ve değiştirilmez."""
+    lowered, folded = word.replace("İ", "i").replace("I", "ı").lower(), _fold(word)
+    return (
+        _commands(lowered) or _VERB_FORM.fullmatch(lowered) is not None
+        or folded in _EMPTY or folded in _SCREEN_WORDS
+        or any(p.fullmatch(folded) for p in (_YES, _NO, _STOP, _STOP_EN))
+    )
+
+
+def _correction_guard(text: str) -> tuple[object, ...] | None:
+    """None: riskli, başkasına ulaşan ya da yazdırılan söz; ona hiç dokunulmaz.
+
+    Demet, değiştirmeden önce ve sonra aynı kalmalıdır."""
+    if (
+        needs_yes(text) or grants_contact(_SEARCH.sub(" ", text)) or _CONTACT.search(_fold(text))
+        or re.search(r"[\"“”«»]", text)
+        or _TYPING.search(_fold(text))  # `dictated` metinlerini de kapsar
+        or _NAVIGATION.fullmatch(text.replace("İ", "i").replace("I", "ı").lower()) is None
+        or _LINKED.search(_fold(text))
+        or _CLOSING.search(_fold(text))
+    ):
+        return None
+    command = read_command(text, True)
+    return (
+        cancels_running(text), is_noise(text), command and command[0],
+        len(split_steps(text)),
+    )
+
+
 class Opening(NamedTuple):
     said: str
     name: str | None  # None: izinli uygulamalarda yok
@@ -324,7 +447,8 @@ class Opening(NamedTuple):
 _OPEN_EN = re.compile(
     r"^\W*(?:(?:artemis|ok|okay|now|please|can you|could you)\W+)*(?:open|launch|start)(?: up)? "
     r"(?:the )?(?P<name>\w[\w+.-]*(?: [\w+.-]+){0,3}?)(?P<kind> (?:app|application|program))?"
-    r"(?P<case>(?!))?(?: (?:please|now))*(?:(?:,? (?:and|then)(?: then)?|,) (?P<rest>\w.*))?\W*$",
+    r"(?P<case>(?!))?(?: (?:for me|please|now))*"
+    r"(?:(?:,? (?:and|then)(?: then)?|,) (?P<rest>\w.*))?\W*$",
     re.IGNORECASE,
 )
 _OPEN = re.compile(
@@ -385,9 +509,11 @@ class Asked(NamedTuple):
     goal: str
     question: str
     until: float
+    rest: tuple[str, ...] = ()  # yanıttan sonra yapılacak adımlar
 
 
 UNLOAD_AFTER_SECONDS = 5.0
+SPEECH_SECONDS = 30.0  # önden yüklenen model, komut hiç gelmezse bu kadar sonra iner
 ANSWER_SECONDS = 60.0
 
 
@@ -411,11 +537,19 @@ class Steering:
         self._previous = ""
         self._interrupted = False
         self._unload: asyncio.Future[None] | None = None  # çöp toplayıcı görevi yarıda bırakmasın
+        self._load: asyncio.Future[None] | None = None
         self._asked: Asked | None = None
         self._answered = ""  # yanıtlanan soru: sıradaki çağrıya not
+        self._rest: tuple[str, ...] = ()  # yanıtlanan sorunun bekleyen adımları
         self.unsure = False  # sıradaki söz "Artemis" denmeden duyulan riskli iş
         self.active = False
         self.running = False  # ekran adımı başladı ya da başlamak üzere
+        settings = loop.context.settings
+        self.corrections = Corrections(
+            settings.state_dir, loop.context.audit,
+            protector_for(settings.memory.encrypt_at_rest), guard=_correction_guard,
+            command_word=_command_word, enabled=settings.persist_memory,
+        )
 
     def set_active(self, on: bool) -> None:
         self.pause()
@@ -423,7 +557,7 @@ class Steering:
             self._wait_for_next()
         if on == self.active:
             return
-        self.active, self._previous, self._asked = on, "", None
+        self.active, self._previous, self._asked, self._rest = on, "", None, ()
         self.unsure = False
         # Kip boyunca pencerenin taşındığı ekran (`computer_use` yazar).
         self._loop.context.services["computer_screen"] = [] if on else None
@@ -444,9 +578,37 @@ class Steering:
             self._wait_for_next()
             self._unload = asyncio.ensure_future(self._free_models())
 
-    async def _free_models(self) -> None:
+    def speech_started(self) -> None:
+        """Kullanıcı söze girdi: komut bitene dek yerel görsel model yüklenmiş olur.
+
+        Tur sürerken (`pause`, zamanlayıcı yok) dokunmaz. Söz komut çıkmazsa model yine iner."""
+        if not self.active or self._timer is None:
+            return
+        if self._load is not None and not self._load.done():
+            return
+        from artemis.tools.plugins.computer import vision_models
+
+        settings = self._loop.context.settings
+        names = vision_models(settings)
+        if not names:
+            return
+        if self._unload is not None:
+            self._unload.cancel()
+        # Yükleme iptal edilmez: yarıda kesilen istek Ollama'ya yüklemeyi de bıraktırır.
+        self._load = asyncio.ensure_future(self._load_model(names[0]))
+        self._unload = asyncio.ensure_future(self._free_models(SPEECH_SECONDS))
+
+    async def _load_model(self, name: str) -> None:
+        settings = self._loop.context.settings
+        await load_local_model(settings, name)
+        if not self.active:  # kip yükleme sürerken kapandı: boşaltma onu henüz göremedi
+            await unload_local_models(settings)
+
+    async def _free_models(self, after: float | None = None) -> None:
         """İş bitince görsel model ekran kartından iner; hemen gelen komut onu yüklü bulur."""
-        await asyncio.sleep(UNLOAD_AFTER_SECONDS)
+        await asyncio.sleep(UNLOAD_AFTER_SECONDS if after is None else after)
+        if self._load is not None:
+            await asyncio.wait({self._load})  # yüklenmekte olan model listede görünmez
         await unload_local_models(self._loop.context.settings)
 
     def _wait_for_next(self) -> None:
@@ -469,7 +631,7 @@ class Steering:
     def _read(self, text: str) -> tuple[Kind | Literal["say"], str] | None:
         """`read_command` ve sorulan soruya gelen yanıt; "say": iş yok, yalnız bu söylenir."""
         asked, unsure = self._waiting(), self.unsure
-        self.unsure, self._answered = False, ""
+        self.unsure, self._answered, self._rest = False, "", ()
         bare = _fold(text).strip(_EDGES)
         if is_noise(text) and not self.answers(text):
             return "say", t("Seni dinliyorum.")  # bekleyen soru durur: gürültü yanıt değildir
@@ -479,11 +641,13 @@ class Steering:
                 return "say", t("Tamam, yapmıyorum.")
             yes = _YES.fullmatch(bare) is not None
             if yes and not asked.question:
+                self._rest = asked.rest
                 return read_command(asked.goal, True)
             # "evet, gönder" yanıttır; "bu dosyayı sil" yeni iştir.
             more = _YES_THEN.match(bare) or not _commands(text)
             act = read_command(text, True) == ("act", text.strip())
             if yes or (asked.question and more and act):
+                self._rest = asked.rest
                 self._answered = f'Sen sordun: "{asked.question}" Kullanıcı: "{text.strip()}"'
                 text = asked.goal if yes else f"{asked.goal}. {text.strip()}"
                 if not unsure:
@@ -492,15 +656,26 @@ class Steering:
         if unsure and command is not None and command[1]:
             if not _commands(text):  # "kabul ediyorum": dizi sesi de olabilir
                 return "say", t("Anlamadım, ne yapayım?")
-            self._asked = Asked(text, "", monotonic() + ANSWER_SECONDS)
+            self._asked = Asked(text, "", monotonic() + ANSWER_SECONDS, self._rest)
+            self._rest = ()
             return "say", t("Yapayım mı: {text}?").format(text=text.strip(_EDGES))
         return command
 
     async def handle(self, text: str, *, history_external: bool) -> RunResult | None:
         """Söz kipi ilgilendiriyorsa turu burada bitirir; değilse None (olağan tur)."""
+        heard = text
+        if self._waiting() is not None:
+            # Yanıt, sorulan işle birleşir ("Ayşe'ye mesaj gönder. Kaan"): koruma yalnız yanıtı
+            # görürdü ve öğrenilen ad alıcıyı değiştirebilirdi.
+            self.corrections.forget()
+        elif self.active:
+            # Tek uygulama noktası. İzin kuralları (`context.user_text`) düzeltilmiş sözü okur:
+            # koruma, riskli ya da başkasına ulaşan hiçbir sözü değiştirmez (ADR 0108).
+            text = self.corrections.apply(text)
         command = self._read(text) if self.active else read_command(text, False)
         settings = effective_settings_for_profile(self._loop.context.settings)
         if command is None or not settings.computer_use.enabled:
+            self.corrections.forget()
             return None
         kind, goal = command
         if self._interrupted and _fold(goal).strip(_EDGES) == "durdur":
@@ -510,9 +685,13 @@ class Steering:
             deadline=monotonic() + settings.max_seconds, history_external=history_external
         )
         started, audit = monotonic(), self._loop.context.audit
-        audit.emit("turn_start", turn_id=state.turn_id, input=text, channel="steering")
+        audit.emit("turn_start", turn_id=state.turn_id, input=heard, channel="steering")
         self.set_active(kind != "off")
         reason, record = "completed", None
+        direct = kind == "act" and goal == text.strip() and not self._answered and not self._rest
+        understood = self.corrections.used if direct else ()
+        if not direct:
+            self.corrections.forget()  # yalnız art arda iki ekran işi eşleştirilir
         if kind == "say":
             answer, goal = goal, ""
         elif kind == "screen":
@@ -523,9 +702,10 @@ class Steering:
             self.pause()
             self.running = True
             try:
-                reason, answer, record = await self._act(goal, state)
+                reason, answer, record = await self._act_all(goal, state, settings.max_seconds)
             except asyncio.CancelledError as error:
                 self._interrupted = True
+                self.corrections.forget()
                 pending = isinstance(error, _OuterTaskCancelled) and error.cleanup_pending
                 audit.emit("turn_cancelled", turn_id=state.turn_id, cleanup_pending=pending)
                 stopped = RunResult(
@@ -536,6 +716,14 @@ class Steering:
                 raise
             finally:
                 self.running = False
+            if direct:  # yanıt ya da birleşik istek başka komutla eşleştirilmez
+                last = record.steps[-1] if record is not None else None
+                self.corrections.finish(
+                    isinstance(last, ToolExchange) and last.result.success
+                )
+            if understood:  # yanlış öğrenildiyse kullanıcı hemen duysun
+                names = ", ".join(meant for _heard, meant in understood)
+                answer = f"{t('{name} anladım.').format(name=names)} {answer}"
         elif kind == "on":
             answer = t("Bilgisayar bende. Ne yapayım?")
         elif kind == "off":
@@ -597,8 +785,44 @@ class Steering:
             return t("Tamam, öndeki pencerede çalışıyorum."), True
         return t("Tamam, artık {n}. ekranda çalışıyorum.").format(n=index), True
 
-    async def _act(self, goal: str, state: TurnState) -> tuple[str, str, TurnRecord | None]:
-        """Önce söylenen uygulama açılır, kalan iş ekranda yapılır."""
+    async def _act_all(
+        self, goal: str, state: TurnState, seconds: float
+    ) -> tuple[str, str, TurnRecord | None]:
+        """İşleri sırayla yapar; biri doğrulanmazsa sıradaki başlamaz ve hangisi olduğu söylenir."""
+        parts = [*split_steps(goal), *self._rest]
+        self._rest = ()
+        records: list[TurnRecord] = []
+        reason, answer = "completed", ""
+        for index, part in enumerate(parts):
+            state.deadline = monotonic() + seconds
+            left = tuple(parts[index + 1:])
+            reason, answer, record = await self._act(part, state, more=bool(left))
+            if record is not None:
+                records.append(record)
+            if self._previous == part:
+                continue
+            if self._asked is not None:
+                self._asked = self._asked._replace(rest=left)
+            elif len(parts) > 1 and reason != "cancelled":
+                said = t('"{step}" adımında kaldım, sonrasını yapmadım: {answer}') if left else (
+                    t('"{step}" adımında kaldım: {answer}')
+                )
+                answer = said.format(step=part, answer=answer)
+            break
+        if not records:
+            return reason, answer, None
+        last = records[-1]
+        return reason, answer, last.model_copy(update={
+            "user_text": goal, "answer": answer, "created_at": records[0].created_at,
+            "steps": tuple(step for record in records for step in record.steps),
+            "tainted": state.tainted,
+            "answer_private": any(record.answer_private for record in records),
+        })
+
+    async def _act(
+        self, goal: str, state: TurnState, *, more: bool = False
+    ) -> tuple[str, str, TurnRecord | None]:
+        """Önce söylenen uygulama açılır, kalan iş ekranda yapılır. `more`: ardından adım var."""
         if self._loop.cleanup_pending:
             return "cleanup_pending", t("Önceki adım hâlâ duruyor; birazdan yeniden söyle."), None
         context = self._loop.context
@@ -607,7 +831,8 @@ class Steering:
             return await self._call("computer_use", {"goal": dictated(goal)[:500]}, goal, state)
         if opening.name is None:  # açıksa öne gelir, değilse bulunamadığı söylenir
             done = await self._call(
-                "computer_use", {"goal": f"{opening.said}'i öne getir"}, goal, state
+                "computer_use",
+                {"goal": t("{name}'i öne getir").format(name=opening.said)}, goal, state,
             )
         else:
             done = await self._call("open_application", {"name": opening.name}, goal, state)
@@ -616,9 +841,9 @@ class Steering:
         screen = self._screen()
         if opening.name and screen and await self._screens() >= max(screen, 2):
             # Yeni pencere çalışılan ekranda açılmayabilir.
-            place = f"{opening.name}'i {screen}. ekrana al"
+            place = t("{name}'i {screen}. ekrana al").format(name=opening.name, screen=screen)
             moved = await self._call("computer_use", {"goal": place}, goal, state)
-            if opening.rest and self._previous != goal:
+            if (opening.rest or more) and self._previous != goal:
                 return moved  # kalan iş o ekrandaki başka pencerede yapılırdı
         self._previous = goal
         if opening.rest:
@@ -657,7 +882,7 @@ class Steering:
         if result.success:
             self._previous = goal
             answer = t("Tamam.")
-        elif VIDEO_IDLE in result.message:
+        elif result.data.get("video_idle"):
             answer = t("Denedim ama video oynamıyor.")
         elif result.data.get("reason") == "done":
             answer = t("Denedim ama olduğunu ekranda doğrulayamadım.")

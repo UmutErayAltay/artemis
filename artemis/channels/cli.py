@@ -24,6 +24,33 @@ from artemis.i18n import current_language, set_language, t
 from artemis.safety.audit import AuditLog
 from artemis.tools.registry import discover_tools
 
+_CLI_EXIT_COMMANDS = frozenset({"/çık", "/cik", "/exit", "/quit"})
+_CLI_NEW_COMMANDS = frozenset({"/yeni", "/new"})
+_CLI_HELP_COMMANDS = frozenset({"/yardım", "/yardim", "/help"})
+_CLI_HISTORY_COMMANDS = frozenset({"/hafıza", "/hafiza", "/history", "/memory"})
+_CLI_HISTORY_ACTIONS: dict[str, str] = {
+    "durum": "status",
+    "status": "status",
+    "göster": "list",
+    "goster": "list",
+    "show": "list",
+    "list": "list",
+    "sil": "delete",
+    "delete": "delete",
+    "clear": "delete",
+    "sakla": "retention",
+    "keep": "retention",
+    "retention": "retention",
+}
+_CLI_BANNER = (
+    "Artemis hazır. Çıkmak için /çık, yeni sohbet için /yeni yazın. "
+    "Onaylarda varsayılan Hayır."
+)
+_CLI_HISTORY_USAGE = (
+    "/hafıza durum | göster | sil | sakla <gün>; "
+    "0 otomatik silmeyi kapatır."
+)
+
 
 def _apply_config_language(config_path: Path) -> None:
     """Config geçerliyse arayüz dilini yükler; okunamazsa mevcut dil korunur."""
@@ -104,52 +131,43 @@ async def chat(config_path: Path) -> None:
 
     signal.signal(signal.SIGINT, handle_sigint)
     try:
-        print(
-            t(
-                "Artemis hazır. Çıkmak için /çık, yeni sohbet için /yeni yazın. "
-                "Onaylarda varsayılan Hayır."
-            )
-        )
+        print(t(_CLI_BANNER))
         while True:
             try:
                 text = input(t("Siz: "))
             except EOFError:
                 break
-            if text.strip().casefold() in {"/çık", "/cik", "/exit"}:
+            stripped = text.strip().casefold()
+            parts = stripped.split()
+            cmd = parts[0] if parts else ""
+            if stripped in _CLI_EXIT_COMMANDS:
                 break
-            if text.strip().casefold() == "/yeni":
+            if stripped in _CLI_HELP_COMMANDS:
+                print(t(_CLI_BANNER))
+                print(t(_CLI_HISTORY_USAGE))
+                continue
+            if stripped in _CLI_NEW_COMMANDS:
                 # Komut tur çalıştırmaz ve modele gitmez; yalnız geçmişi unutturur.
                 if runner.reset_context():
                     print(t("Yeni sohbet başladı; kalıcı konuşma arşivi silinmedi."))
                 else:
                     print(t("Aktif işlem sürerken sohbet sıfırlanamaz."))
                 continue
-            if text.strip().casefold().startswith("/hafıza"):
+            if cmd in _CLI_HISTORY_COMMANDS:
                 from artemis.tools.plugins.history import HistoryArguments
 
-                parts = text.strip().casefold().split()
                 action = parts[1] if len(parts) > 1 else "durum"
-                actions = {
-                    "durum": "status",
-                    "göster": "list",
-                    "sil": "delete",
-                    "sakla": "retention",
-                }
-                if action not in actions or (
-                    action == "sakla"
+                mapped = _CLI_HISTORY_ACTIONS.get(action)
+                if mapped is None or (
+                    mapped == "retention"
                     and (len(parts) != 3 or not parts[2].isdigit() or int(parts[2]) > 36500)
                 ):
-                    print(
-                        t(
-                            "/hafıza durum | göster | sil | sakla <gün>; "
-                            "0 otomatik silmeyi kapatır."
-                        )
-                    )
+                    print(t(_CLI_HISTORY_USAGE))
                     continue
                 arguments = HistoryArguments.model_validate(
                     {
-                        "action": actions[action],
-                        "retention_days": int(parts[2]) if action == "sakla" else 0,
+                        "action": mapped,
+                        "retention_days": int(parts[2]) if mapped == "retention" else 0,
                     }
                 )
                 history_result = await runner.dispatch_tool("conversation_history", arguments)
@@ -198,9 +216,9 @@ def autostart(config_path: Path, action: str) -> int:
     """Kayıt yalnız bu komutla veya tepsi menüsüyle değişir; model araçla değiştiremez."""
     settings = load_settings(config_path)
     manager = Autostart(config_path, emit=AuditLog(settings.audit_path).emit)
-    if action == "ac":
+    if action in {"ac", "enable", "on"}:
         result = manager.enable()
-    elif action == "kapat":
+    elif action in {"kapat", "disable", "off"}:
         result = manager.disable()
     else:
         result = manager.status()
@@ -268,11 +286,14 @@ def main() -> None:
     )
     desktop_parser.add_argument(
         "--ses",
+        "--voice",
+        dest="ses",
         action="store_true",
         help="Panel açılınca sesi de aç (mikrofon yalnız bu bayrakla veya Ses düğmesiyle açılır)",
     )
     desktop_parser.add_argument(
         "--arka-plan",
+        "--background",
         dest="background",
         action="store_true",
         help="Paneli açmadan tepside başlat (Windows açılışı bunu kullanır, ADR 0030)",
@@ -280,7 +301,10 @@ def main() -> None:
     autostart_parser = commands.add_parser(
         "autostart", help="Windows açılışında tepside başlamayı aç/kapat (ADR 0030)"
     )
-    autostart_parser.add_argument("action", choices=["ac", "kapat", "durum"])
+    autostart_parser.add_argument(
+        "action",
+        choices=["ac", "kapat", "durum", "enable", "on", "disable", "off", "status"],
+    )
     autostart_parser.add_argument("--config", type=Path, default=None)
     telegram_parser = commands.add_parser(
         "telegram", help="Telegram kanalını başlat (yalnız yapılandırılmış özel sohbet, ADR 0016)"

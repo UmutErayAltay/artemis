@@ -60,6 +60,9 @@ from artemis.channels.voice.contracts import (
     PCMChunk as PCMChunk,
 )
 from artemis.channels.voice.contracts import (
+    SpeakerVerifierLike as SpeakerVerifierLike,
+)
+from artemis.channels.voice.contracts import (
     SpeechRecognizer as SpeechRecognizer,
 )
 from artemis.channels.voice.contracts import (
@@ -84,6 +87,7 @@ from artemis.channels.voice.live_steps import (
     LiveStepsMixin,
 )
 from artemis.channels.voice.multimodal import maybe_capture_voice_screen
+from artemis.channels.voice.speaker_steps import SpeakerStepsMixin
 from artemis.channels.voice.speculative import SpeculativeStt
 from artemis.channels.voice.streaming import SpeechStream
 from artemis.channels.voice.telemetry import (
@@ -116,7 +120,7 @@ def _heard_outcome(played: bool, generation: asyncio.Event) -> Outcome:
     return "interrupted" if generation.is_set() else "completed"
 
 
-class VoiceController(LiveStepsMixin):
+class VoiceController(LiveStepsMixin, SpeakerStepsMixin):
     """Wake word, CommandRunner ve TTS arasındaki tek voice-channel sınırı."""
 
     def __init__(
@@ -143,6 +147,7 @@ class VoiceController(LiveStepsMixin):
         on_live_text: Callable[[str], None] | None = None,
         turn_detector: TurnDetector | None = None,
         wake_spotter: WakeSpotterLike | None = None,
+        speaker_verifier: SpeakerVerifierLike | None = None,
         should_use_cloud: Callable[[], bool] | None = None,
         local_synthesizer: SpeechSynthesizer | None = None,
         audit: AuditLog | None = None,
@@ -158,6 +163,7 @@ class VoiceController(LiveStepsMixin):
         self._wake_buffer = bytearray()
         self._wake_task: asyncio.Task[bool] | None = None
         self._wake_heard_at = -math.inf
+        self._init_speaker(speaker_verifier)
         # ADR 0047: canlı metin YALNIZ on_live_text'e gider; komut/uyandırma/yankı/söz kesme
         # hiçbir yerde okumaz.
         self._live = live_transcriber
@@ -305,6 +311,8 @@ class VoiceController(LiveStepsMixin):
                 utterance = self.segmenter.push(frame.pcm, frame.timestamp, frame.raw_pcm)
                 if not was_active and self.segmenter.active:
                     self._capturing_id = self._new_utterance(frame.timestamp)
+                    if self._steered and self.runner.steering is not None:
+                        self.runner.steering.speech_started()
                 if self._capturing_id is not None and self.segmenter.discarding:
                     self._event(
                         self._capturing_id, "terminal", outcome="rejected", reason="max_utterance"
@@ -577,6 +585,7 @@ class VoiceController(LiveStepsMixin):
             self._event(uid, "terminal", outcome="rejected", reason="echo")
             return
         transcript = self._strip_spoken_prefix(transcript, segment.speech_start)
+        during_output = self._during_output(segment.speech_start)
         if (
             not is_ptt
             and self.config.require_wake_during_output
@@ -611,12 +620,13 @@ class VoiceController(LiveStepsMixin):
             return
         self.on_transcript(transcript)
         self.on_timing("stt_final", self.clock())
+        has_wake = find_wake_word(transcript, self.config.wake_word) is not None
         # Bilgisayar kipinde "Artemis" denmeden gelen söz.
         overheard = (
             self._steered and not is_ptt
             # Yalnız "Artemis" denince açılan pencere sayılır; yanıt sonrası açılan sayılmaz.
             and not (self._awaiting_followup and self.clock() <= self._followup_until)
-            and find_wake_word(transcript, self.config.wake_word) is None
+            and not has_wake
         )
         toggle = None if is_ptt else self._continuous_toggle(transcript)
         if is_ptt:
@@ -643,6 +653,9 @@ class VoiceController(LiveStepsMixin):
             and not self._is_private_profile()
             and self.cloud_recognizer is not None
             and (self._should_use_cloud is None or self._should_use_cloud())
+            # Bilgisayar kipinde her söz komuttur: Gemini'nin günlük sınırı dolar ve
+            # odadaki konuşma da giderdi. Orada yerel tanıma sürer (ADR 0109).
+            and not (self._steered and self.config.stt_cloud_protocol == "gemini")
         ):
             # Karar yerel metinle bir kez verildi (_wake_command takip durumunu değiştirir);
             # burada yalnız komut metni bulut sürümüyle değişir.
@@ -655,6 +668,8 @@ class VoiceController(LiveStepsMixin):
         # Geçersizleşen yakalama, ekrandaki yeni onayı/çıktıyı kesmemeli: epoch önce (K12 S1).
         if self._closed or self._stop.is_set() or epoch != self._capture_epoch:
             self._event(uid, "terminal", outcome="cancelled", reason="capture_invalidated")
+            return
+        if await self._rejects_speaker(uid, segment, epoch, overheard=overheard, command=command):
             return
         running = self._active
         busy = running is not None and not running.done() and toggle is None and self._steered
@@ -710,6 +725,7 @@ class VoiceController(LiveStepsMixin):
                 )
 
             self._active = asyncio.create_task(start())
+            self._learn_speaker(segment.pcm, eligible=has_wake and not is_ptt and not during_output)
 
     async def _cloud_command(self, uid: int, segment: AudioSegment, local_command: str) -> str:
         """Komut metnini bulut tanıyıcıdan alır."""
@@ -1238,6 +1254,7 @@ class VoiceController(LiveStepsMixin):
         if self._wake_spotter is not None:
             self._wake_spotter.close()
             self._wake_spotter = None
+        await self._close_speaker()
         closer = getattr(self.recognizer, "close", None)
         if callable(closer):
             closer()  # oyun modu izleyici iş parçacığı; düz tanıyıcıda yok

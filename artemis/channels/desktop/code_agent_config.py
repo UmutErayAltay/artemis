@@ -32,7 +32,7 @@ from artemis.config.settings import (
     OWN_REPO_ALIAS,
     AgentProfile,
 )
-from artemis.i18n import t
+from artemis.i18n import localize, t
 
 # Yalnız okunur: önbellek doluysa sonucu gösterir, PowerShell hiçbir koşulda çalıştırılmaz.
 from artemis.tools.code_agent_backends import _LOCATE_CACHE
@@ -286,7 +286,7 @@ class AgentDialog(FormDialog):
                 self.visible_args.toPlainText(),
             )
         except AgentFormError as error:
-            self.error.setText(str(error))
+            self.error.setText(localize(str(error)))
             self.error.show()
             return
         self.accept()

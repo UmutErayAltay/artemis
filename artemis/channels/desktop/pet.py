@@ -43,7 +43,7 @@ from artemis.channels.desktop import pet_sprite, themes
 from artemis.channels.desktop.pet_quick import QuickBox
 from artemis.channels.desktop.pet_sprite import SpritePet
 from artemis.channels.desktop.settings_io import screen_label
-from artemis.i18n import t
+from artemis.i18n import localize, t
 
 log = logging.getLogger(__name__)
 
@@ -522,7 +522,9 @@ class PetWidget(QWidget):
         except pet_sprite.PetError as error:
             log.warning("Pet yüklenemedi, küre kullanılıyor: %s", error)
             self._sprite, self._skin = None, pet_sprite.ORB
-            return t("Pet yüklenemedi, küre kullanılıyor: {error}").format(error=error)
+            return t("Pet yüklenemedi, küre kullanılıyor: {error}").format(
+                error=localize(str(error))
+            )
         self._sprite, self._skin = sprite, info.id
         self._frame_t = 0.0
         if persist:

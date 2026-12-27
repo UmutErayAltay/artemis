@@ -46,7 +46,7 @@ from artemis.channels.voice.core import MAX_DIRECT_AUDIO_BYTES, SpeechRecognizer
 from artemis.channels.voice.factory import build_dictation_recognizer
 from artemis.config.settings import Settings, load_settings
 from artemis.config.work_profile import effective_settings_for_profile, is_local_only_profile
-from artemis.i18n import t
+from artemis.i18n import current_language, t
 from artemis.perception.screen import ScreenOutcome, read_image
 from artemis.safety.audit import AuditLog
 from artemis.tools.base import Risk, ToolResult, normalize_risk
@@ -83,7 +83,9 @@ _HELP_TEXT = (
     "sorulur ve varsayılan cevap hayırdır. /yeni yeni sohbet başlatır; /dur veya /iptal "
     "çalışan bilgisayar kullanımı oturumunu durdurur."
 )
-_STOP_COMMANDS = frozenset({"/dur", "/iptal", "/ıptal", "/i\u0307ptal"})
+_HELP_COMMANDS = frozenset({"/start", "/yardim", "/yardım", "/help"})
+_NEW_COMMANDS = frozenset({"/yeni", "/new"})
+_STOP_COMMANDS = frozenset({"/dur", "/iptal", "/ıptal", "/i\u0307ptal", "/stop", "/cancel"})
 _SESSION_STARTED = "Bilgisayar kullanımı başladı. Durdurmak için /iptal yazabilirsiniz."
 _STOPPING = "Bilgisayar kullanımı oturumu durduruluyor."
 _NO_SESSION = "Çalışan bir bilgisayar kullanımı oturumu yok."
@@ -178,6 +180,29 @@ def _command(message: Mapping[str, Any]) -> str:
     raw = message.get("text")
     text = raw.strip() if isinstance(raw, str) else ""
     return text.split("@", 1)[0].casefold() if text.startswith("/") else ""
+
+
+def telegram_commands() -> list[dict[str, str]]:
+    """Etkin dile göre Telegram komut menüsü (`setMyCommands`) öğelerini döndürür."""
+    if current_language() == "en":
+        return [
+            {"command": "new", "description": t("Yeni sohbet başlat")},
+            {
+                "command": "stop",
+                "description": t("Çalışan bilgisayar kullanımı oturumunu durdur"),
+            },
+            {
+                "command": "cancel",
+                "description": t("Çalışan bilgisayar kullanımı oturumunu iptal et"),
+            },
+            {"command": "help", "description": t("Yardım ve komutlar")},
+        ]
+    return [
+        {"command": "yeni", "description": "Yeni sohbet başlat"},
+        {"command": "dur", "description": "Çalışan bilgisayar kullanımı oturumunu durdur"},
+        {"command": "iptal", "description": "Çalışan bilgisayar kullanımı oturumunu iptal et"},
+        {"command": "yardim", "description": "Yardım ve komutlar"},
+    ]
 
 
 def split_text(text: str, limit: int = TELEGRAM_TEXT_LIMIT) -> list[str]:
@@ -549,6 +574,11 @@ class TelegramChannel:
         for update in updates:
             self._advance(update)
 
+    def sync_commands(self) -> None:
+        """Bot komut menüsünü etkin dile göre günceller; başarısızlık kanalı durdurmaz."""
+        with contextlib.suppress(TelegramError, ValueError):
+            self.client.set_my_commands(telegram_commands())
+
     def _stop_session(self) -> None:
         host = self.computer_host
         uploading = self._frame_sender.uploading
@@ -633,7 +663,7 @@ class TelegramChannel:
         raw = message.get("text")
         text = raw.strip() if isinstance(raw, str) else ""
         command = _command(message)
-        if command in {"/start", "/yardim", "/yardım"}:
+        if command in _HELP_COMMANDS:
             self._notify(t(_HELP_TEXT))
             return
         if runtime is None:
@@ -641,7 +671,7 @@ class TelegramChannel:
         if self._is_private_profile(runtime):
             self.audit.emit("telegram_blocked_private")
             return
-        if command == "/yeni":
+        if command in _NEW_COMMANDS:
             if runtime.runner.reset_context():
                 self._notify(t("Yeni sohbet başladı."))
             else:
@@ -1213,6 +1243,7 @@ async def serve_telegram(
             should_send_notice = notice_key not in _NOTICE_SENT_KEYS
         try:
             channel.skip_backlog()
+            channel.sync_commands()
             if should_send_notice:
                 client.send_message(config.chat_id, t(_NOTICE_TEXT), kind="notice")
                 with _NOTICE_SENT_LOCK:

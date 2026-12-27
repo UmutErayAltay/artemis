@@ -86,7 +86,7 @@ class DemoProvider:
             joined = "\n".join(message.content for message in tool_messages)
             if '"status":"denied"' in joined or "onaylamadı" in joined:
                 text = t("DEMO · Onay verilmedi; geçici demo belleği değiştirilmedi.")
-            elif "demo_write_memory" in joined or "Demo belleği güncellendi" in joined:
+            elif "demo_write_memory" in joined or t("Demo belleği güncellendi.") in joined:
                 text = t("DEMO · Örnek veri işlendi ve yalnız geçici demo belleği güncellendi.")
             else:
                 text = t("DEMO · Örnek veri okundu; dışarıda hiçbir işlem yapılmadı.")

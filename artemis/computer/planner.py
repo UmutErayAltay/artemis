@@ -25,6 +25,7 @@ from artemis.computer.actions import (
     VERIFY_PROMPT,
     VERIFY_PROMPT_UIA,
     Action,
+    in_user_language,
     mask_screen_secrets,
     parse_keys,
 )
@@ -685,7 +686,7 @@ def build_strategist_messages(
         f"{memory_text}{elem_part}"
     )
     return [
-        Message(role="system", content=STRATEGIST_PROMPT),
+        Message(role="system", content=in_user_language(STRATEGIST_PROMPT)),
         Message(role="user", content=user_text),
         *_image_messages(screens),
     ]
@@ -705,7 +706,7 @@ def build_verify_messages(
     ctx_part = f"\n{context_block}" if context_block else ""
     if with_images:
         return [
-            Message(role="system", content=VERIFY_PROMPT),
+            Message(role="system", content=in_user_language(VERIFY_PROMPT)),
             Message(
                 role="user",
                 content=(
@@ -716,7 +717,7 @@ def build_verify_messages(
             *_image_messages(screens),
         ]
     return [
-        Message(role="system", content=VERIFY_PROMPT_UIA),
+        Message(role="system", content=in_user_language(VERIFY_PROMPT_UIA)),
         Message(
             role="user",
             content=(
@@ -768,6 +769,7 @@ class SessionMemory:
     steps: list[StepRecord] = field(default_factory=list)
     progress: str = ""
     strategy: str = ""
+    closed: bool = False  # istenen tek sekme/pencere kapandı
 
     def add(self, record: StepRecord) -> None:
         self.steps.append(record)

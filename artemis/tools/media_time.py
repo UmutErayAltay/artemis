@@ -21,6 +21,7 @@ _ONES = {
 _TENS = {
     "on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50,
     "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
 }
 _TEENS = {
     "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
@@ -122,6 +123,11 @@ def parse_time_range(text: str) -> tuple[int, int | None] | None:
     if between:
         clean = re.sub(r"(?<!\w)and(?!\w)", " | ", clean)
     clean = re.sub(r"['’]\w+", " ", clean)
+    # "an hour and a half" -> "1 buçuk hour"
+    clean = re.sub(
+        r"(?<!\w)(\w+) (hours?|minutes?) and a half(?!\w)",
+        lambda m: f"{'1' if m[1] in ('a', 'an') else m[1]} buçuk {m[2]}", clean,
+    )
     clean = re.sub(r"(?<!\w)and a half(?!\w)", " buçuk ", clean)
     clean = re.sub(r"(?<!\w)half an?(?!\w)", " yarım ", clean)
     clean = re.sub(r"(?<!\w)an?(?=\s+(?:half|hour|minute))", " 1 ", clean)

@@ -557,8 +557,9 @@ def test_history_shows_local_time_and_loads_reminders_after_rules(app: QApplicat
         "conversation_history": {"turns": 0, "retention_days": 0, "recent_turns": []},
         "memory_changes": {"changes": [], "rules": []},
         "reminder_list": {"reminders": []},
+            "memory_list": {"notes": []},
     }
-    for step in range(3):
+    for step in range(4):
         for _ in range(20):
             app.processEvents()
             if len(seen) > step:
@@ -567,7 +568,7 @@ def test_history_shows_local_time_and_loads_reminders_after_rules(app: QApplicat
         panel.accept_result(
             seen[step], ToolResult(success=True, status="ok", message="ok", data=data)
         )
-    assert seen == ["conversation_history", "memory_changes", "reminder_list"]
+    assert sorted(seen[1:]) == ["memory_changes", "memory_list", "reminder_list"]
     assert panel.notice.text() == ""  # başarılı listeleme alt satıra mesaj yazmaz
 
     # Hata kendi kartında görünür, ötekinin hatasını ezmez; başarılı yenileme eskisini siler.

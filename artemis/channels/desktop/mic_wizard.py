@@ -40,7 +40,7 @@ from artemis.channels.voice.adapters import (
 from artemis.channels.voice.audio_routing import frame_input_level
 from artemis.channels.voice.contracts import AudioSink, Microphone, PCMChunk, SpeechRecognizer
 from artemis.config.settings import VoiceConfig, load_settings
-from artemis.i18n import t
+from artemis.i18n import localize, t
 
 if TYPE_CHECKING:
     from artemis.channels.desktop.settings_panel import SettingsPanel
@@ -281,7 +281,7 @@ class MicMeterThread(QThread):
                 )
             )
         except (OSError, RuntimeError, ValueError, ImportError) as error:
-            self.failed.emit(str(error) or type(error).__name__)
+            self.failed.emit(localize(str(error)) or type(error).__name__)
 
 
 class MicRecordPlayThread(QThread):
@@ -325,7 +325,7 @@ class MicRecordPlayThread(QThread):
                 )
             )
         except (OSError, RuntimeError, ValueError, ImportError) as error:
-            self.failed.emit(str(error) or type(error).__name__)
+            self.failed.emit(localize(str(error)) or type(error).__name__)
         else:
             if not self.isInterruptionRequested():
                 self.finished_stats.emit(stats)
@@ -360,7 +360,7 @@ class MicPlaybackThread(QThread):
                 )
             )
         except (OSError, RuntimeError, ValueError, ImportError) as error:
-            self.failed.emit(str(error) or type(error).__name__)
+            self.failed.emit(localize(str(error)) or type(error).__name__)
         else:
             self.done.emit()
 
@@ -385,7 +385,7 @@ class MicSttTestThread(QThread):
         try:
             text = asyncio.run(run_step3_stt_check(self._pcm, self._recognizer_factory()))
         except (OSError, RuntimeError, ValueError, ImportError) as error:
-            self.failed.emit(str(error) or type(error).__name__)
+            self.failed.emit(localize(str(error)) or type(error).__name__)
         else:
             self.done.emit(text)
 

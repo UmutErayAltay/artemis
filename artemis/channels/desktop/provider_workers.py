@@ -17,7 +17,7 @@ from artemis.brain.errors import ProviderError
 from artemis.brain.models import Message
 from artemis.brain.providers import ClaudeCliProvider
 from artemis.config.settings import ModelConfig, load_settings
-from artemis.i18n import t
+from artemis.i18n import localize, t
 
 
 class ConnectionTest(QThread):
@@ -64,7 +64,7 @@ class CliTest(QThread):
             provider = ClaudeCliProvider(settings, model)
             completion = asyncio.run(provider.complete(prompt, [], timeout=60))
         except ProviderError as error:
-            self.done.emit(str(error))
+            self.done.emit(localize(str(error)))
             return
         except (OSError, ValueError):
             self.done.emit(t("Test çalıştırılamadı."))

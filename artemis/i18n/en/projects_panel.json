@@ -4,6 +4,7 @@
   "Ajan penceresi açık: iş bitince pencereyi kapatın, sonuç o zaman kaydedilir.": "Agent window is open: close the window when the job finishes so the result is recorded.",
   "Ajan ve başlangıç klasörü": "Agent and starting folder",
   "Arka planda": "In background",
+  "Hedef repo": "Target repo",
   "Arka planda: pencere açılmaz, Artemis ajana soru-cevap yapabilir (Claude). Görünür pencerede: ajan ayrı bir konsolda çalışır, pencereyi kapatırsan iş kesilir.": "In background: no window opens, Artemis can handle Q&A with the agent (Claude). In visible window: the agent runs in a separate console; closing the window interrupts the job.",
   "Arka planda: pencere açılmaz, durumu buradan izlersin. Görünür pencerede: ajan kendi penceresinde çalışır; pencereyi kapatırsan iş kesilir ve Artemis soru-cevap yapamaz.": "In background: no window opens, monitor status here. In visible window: the agent runs in its own window; closing it interrupts the job and Artemis cannot handle Q&A.",
   "Artemis meşgul; hazır olunca açılır.": "Artemis is busy; will enable when ready.",

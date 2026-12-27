@@ -193,6 +193,32 @@ def close_unrequested(goal: str, user_text: str | None = None) -> str | None:
     )
 
 
+_CLOSE_EN = re.compile(r"(?<!\w)close(?!\w)")
+_ONE_TAB = re.compile(
+    r"(?<!\w)(?:sekme|pencere)(?:yi|sini)(?!\w)|"
+    r"(?<!\w)close(?:\s+[\w’']+){0,4}?\s+(?:tab|window)(?!\w)"
+)
+_MORE_TABS = re.compile(
+    # "3 sekmeyi" sayıdır, "3. sekmeyi" sıradır, "Windows 11 sekmesini" addır.
+    r"(?<!\w)(?:iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|birkaç|\d+)(?:\s+tane)?\s+(?:sekme|pencere)yi|"
+    r"(?:sekme|pencere)ler|(?<!\w)close(?:\s+[\w’']+)*?\s+(?:tabs|windows)(?!\w|\s+\d)|"
+    r"(?<!\w)(?:hepsi(?:ni)?|tüm|bütün|her|ikisi(?:ni)?|kez|kere|kadar|all|both|every|times|twice)(?!\w)|"
+    r"(?<!\w)[\w’']+[’'][yn]?[ıiuü]?\w?\s*(?:,|(?:\s(?:ve|ile|de|da)(?!\w)))"
+)
+
+
+def closes_one(goal: str, user_text: str | None = None) -> bool:
+    """Açıkça tek sekme/pencere mi kapatılacak ("açık sekmeyi kapat"); emin değilse hayır.
+
+    O istekte model aynı adlı komşu sekmeyi görüp onu da kapattı (2026-12-26)."""
+    text = (goal if user_text is None else user_text).replace("İ", "i")
+    lowered = text.lower() if _CLOSE_EN.search(text.lower()) else text.replace("I", "ı").lower()
+    return (
+        len(_ONE_TAB.findall(lowered)) == 1 == len(_CLOSE_REQUEST.findall(lowered))
+        and _MORE_TABS.search(lowered) is None
+    )
+
+
 # "Tam ekrana al" isteğinde görsel model pencereyi simge durumuna küçülttü (2026-12-24).
 _FULLSCREEN_REQUEST = re.compile(
     r"(?<!\w)tam ekran(?:[ıi]|a|da)?(?: (?:moduna|modunda|olarak))?"
@@ -215,7 +241,9 @@ def wants_fullscreen(goal: str) -> bool:
 _PLAYBACK_REQUEST = re.compile(
     r"\A(?=.*(?<!\w)(?:anime|dizi|film|video|b[öo]l[üu]m|fragman|klip|movie|episode))"
     r"(?!.*(?<!\w)(?:durdur|duraklat|b[ıi]rak|kapat|dondur|pause|stop|close|google play))"
-    r".*(?<!\w)(?:(?:ba[şs]lat|oynat|izlet)(?!m[ae]|[ıi]l|[ıi]c[ıi])|play(?!\w| store))",
+    r"(?!.*(?<!\w)(?:dont|do not|never)(?: \w+){0,3}? (?:play|start)(?!\w))"
+    r".*(?<!\w)(?:(?:ba[şs]lat|oynat|izlet)(?!m[ae]|[ıi]l|[ıi]c[ıi])|play(?!\w| store)|"
+    r"start(?= (?:(?:the|this|that|my) )?(?:\w+ )?(?:anime|video|film|movie|episode)))",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -248,11 +276,18 @@ _CONTACT_RULES = (
         ),
         re.compile(
             rf"(?<!\w)(?:gönder{_NOT}|yolla{_NOT}|ilet(?!i(?:\W|$|[yls])){_NOT}|yanıtla{_NOT}|"
-            rf"cevap(?:la{_NOT}| ver{_NOT})|söyle{_NOT}|sor(?!u(?!p)){_NOT}|de$|"
+            rf"cevap(?:la{_NOT}| ver{_NOT})|söyle{_NOT}|sor(?!u(?!p)|t(?!\w)){_NOT}|de$|"
             rf"yaz(?!an|d|ıl|ı(?!p|n|ver)){_NOT}|"
             rf"(?:at|çek|bırak)(?:sana|ar m[ıi]s\w*|[ıi]ver)?(?!\w)|"
             rf"haber (?:ver|et|uçur){_NOT}|paylaş{_NOT}|bildir(?!im){_NOT}|"
-            r"send|write|reply|tell|text|message(?!s)|share)"
+            r"send|write|reply|tell|text|message(?!s)|share)|"
+            # "email Bob": yalnız cümle başındaki emir. Bağlaçtan sonrası sayılmaz: "check my
+            # calendar and email messages" gönderme isteği değildir; belirsizse sorulur.
+            r"(?:^|(?<=^please )|(?<=^can you )|(?<=^could you )|(?<=^artemis ))"
+            r"e ?mail "
+            r"(?!(?:settings?|app|client|address|inbox|account|notifications?|list|page|tab|"
+            r"button|signature|filters?|folder|program|from|is|was|and|or|the|a|an)(?!\w))"
+            r"(?=\w)"
         ),
         "mesaj gönderir",
     ),

@@ -263,12 +263,47 @@ def speech_cost_map(settings: Settings) -> dict[str, str]:
     }
 
 
+# Sunucu tür bildirmezse ad ipuçları; sıra önemlidir (ör. "transcribe-live" tanıma sayılmaz).
+_KIND_NAMES = tuple((kind, re.compile(pattern, re.IGNORECASE)) for kind, pattern in (
+    ("other", r"\b(?:live|realtime|duplex|native-audio)\b"),
+    ("stt", r"whisper|transcri|\b(?:stt|asr)\b"),
+    ("speech", r"\b(?:tts|orpheus|kokoro)\b"),
+    ("image", r"\bimagen?\b|nano-banana|dall-e|\bflux\b|stable-diffusion|\bsdxl\b|seedream"),
+    ("other", r"embed|rerank|moderation|decision|\b(?:guard|video|veo|sora|lyria|genie|aqa)\b"),
+))
+# OpenRouter'ın bildirdiği türler (kimlik -> tür); yoklama iş parçacığı listeden önce yazar.
+_declared_kinds: dict[str, str] = {}
+
+
+def _declared_kind(item: Mapping[str, object]) -> str | None:
+    architecture = item.get("architecture")
+    outputs = architecture.get("output_modalities") if isinstance(architecture, dict) else None
+    if not isinstance(outputs, list) or not outputs:
+        return None
+    for output, kind in (
+        ("transcription", "stt"), ("speech", "speech"), ("image", "image"), ("text", "chat")
+    ):
+        if output in outputs:
+            return kind
+    return "other"
+
+
+def model_kind(model: str) -> str:
+    """Modelin türü: chat, image, speech (seslendirme), stt (tanıma) ya da other."""
+    if model in _declared_kinds:
+        return _declared_kinds[model]
+    return next((kind for kind, name in _KIND_NAMES if name.search(model)), "chat")
+
+
 def probe_models(base_url: str, key: str | None) -> tuple[str, list[str]]:
     """GET {base_url}/models; yanıt gövdesi, başlık ve anahtar mesaja asla girmez."""
     headers = {"Authorization": f"Bearer {key}"} if key else {}
+    # OpenRouter resim, ses ve tanıma modellerini ancak açıkça istenirse listeler.
+    declares = urlsplit(base_url).hostname == "openrouter.ai"
+    query = "?output_modalities=all" if declares else ""
     try:
         response = httpx.get(
-            f"{base_url}/models", headers=headers, timeout=5, follow_redirects=False
+            f"{base_url}/models{query}", headers=headers, timeout=5, follow_redirects=False
         )
     except httpx.InvalidURL:
         return t("Sunucu adresi geçersiz."), []
@@ -294,6 +329,12 @@ def probe_models(base_url: str, key: str | None) -> tuple[str, list[str]]:
                 if isinstance(item, dict) and isinstance(item.get("id"), str)
             }
         )
+        if declares:
+            _declared_kinds.update({
+                item["id"]: kind for item in data
+                if isinstance(item, dict) and item.get("id") in models
+                and (kind := _declared_kind(item)) is not None
+            })
     except (ValueError, KeyError, TypeError):
         return t("Bağlantı var ama model listesi okunamadı; model adını elle yazabilirsiniz."), []
     return t("Bağlantı tamam, {count} model bulundu.").format(count=len(models)), models

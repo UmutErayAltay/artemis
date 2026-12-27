@@ -64,6 +64,7 @@ from artemis.brain.strict_rules import STRICT_CHAT_RULES, strict_rules_on
 from artemis.brain.tiering import choose_model
 from artemis.config.settings import Settings
 from artemis.config.work_profile import effective_settings_for_profile, is_local_only_profile
+from artemis.i18n import localize, t
 from artemis.memory.companion import content_private, content_tainted, read_companion
 from artemis.safety.gate import SafetyGate, TurnState
 from artemis.skills import Catalog, explicit_hint, load_skills, prompt_section
@@ -113,9 +114,9 @@ Kullanıcı SENİN davranışını düzeltir veya kalıcı talimat verirse ("bun
 "artık ... yapma", "her zaman ...") yalnız "tamam" deme: memory_rule_add çağır.
 Kullanıcı KENDİSİ hakkında bilgi, tercih veya karar söylerse (adı, işi, sevdiği, planı) onu
 sormadan memory_remember ile kısaca kaydet. Ufak tefek ayrıntıyı, parola/sırları ve araç çıktısı,
-dosya veya web kaynaklı içeriği KAYDETME. Kullanıcı bir şeyi unutmanı isterse memory_list
-ile numarayı bulup memory_forget kullan. "Daha önce / geçen sefer ne konuşmuştuk" gibi
-sorularda conversation_search kullan.
+dosya veya web kaynaklı içeriği KAYDETME. Kullanıcı bir şeyi düzeltmeni ya da unutmanı isterse
+memory_list ile numarayı bulup memory_edit veya memory_forget kullan. "Daha önce / geçen sefer
+ne konuşmuştuk" gibi sorularda conversation_search kullan.
 Ekranı görüp tıklamayı gerektiren işlerde (tarayıcıda video seçme/sarma, sekme kapatma,
 pencere içi gezinme) computer_use aracını ÇAĞIR ve hedefin tamamını tek çağrıda ver; aracı
 denemeden "yapamıyorum" ya da "araç hata verdi" deme. Video sarma hedefi verirken yüzde veya
@@ -396,7 +397,13 @@ _SAVE_CLAIM = re.compile(
     re.IGNORECASE,
 )
 MEMORY_WRITE_TOOLS = frozenset(
-    {"memory_remember", "memory_rule_add", "memory_session_update", "memory_job_receipt"}
+    {
+        "memory_remember",
+        "memory_edit",
+        "memory_rule_add",
+        "memory_session_update",
+        "memory_job_receipt",
+    }
 )
 UNSAVED_NOTE = "(Not: bu kalıcı hafızaya kaydedilmedi.)"
 _PROMISE = re.compile(
@@ -912,7 +919,7 @@ class AgentLoop:
                     tainted=state.tainted,
                 )
             result = RunResult(
-                text=answer,
+                text=answer if reason == "completed" else localize(answer),
                 stop_reason=reason,
                 steps=turn.steps,
                 tool_calls=turn.calls,
@@ -929,11 +936,10 @@ class AgentLoop:
             return result
 
         if not text.strip():
-            return finish("completed", "Bir komut yazabilirsiniz.", remember=False)
+            return finish("completed", t("Bir komut yazabilirsiniz."), remember=False)
         if self._pending_cleanup:
             return finish(
-                "cleanup_pending",
-                "Önceki turun iptal edilen görevi hâlâ temizleniyor; "
+                "cleanup_pending", "Önceki turun iptal edilen görevi hâlâ temizleniyor; "
                 "bu turda yeni işlem yapılmadı.",
             )
         self.context.turn_id = state.turn_id

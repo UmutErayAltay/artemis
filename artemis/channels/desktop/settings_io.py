@@ -201,6 +201,7 @@ PANEL_BINDINGS: tuple[PanelBinding, ...] = (
     ),
     _precision_binding(),
     _checkbox(("voice", "continuous_mode"), "continuous_mode", quiet=True),
+    _checkbox(("voice", "speaker_print"), "speaker_print"),
     PanelBinding(
         ("voice", "stt_mode"), "hybrid_stt",
         lambda box: "hybrid" if box.isChecked() else "local",
@@ -391,6 +392,8 @@ def save_choices(
     applications: dict[str, str] | None = None,
     code_agent: dict[str, Any] | None = None,
     stt_model: Path | None = None,
+    piper_model: Path | None = None,
+    piper_config: Path | None = None,
     mcp_servers: list[dict[str, Any]] | None = None,
 ) -> bool:
     """Diğer alanları (model seçimi dahil) korur; doğrulayıp aynı dizinde atomik değiştirir.
@@ -418,6 +421,10 @@ def save_choices(
         section[setting_path[-1]] = list(value) if isinstance(value, tuple) else value
     if stt_model is not None:
         raw["voice"]["stt_model"] = str(stt_model)
+    if piper_model is not None:
+        raw["voice"]["piper_model"] = str(piper_model)
+    if piper_config is not None:
+        raw["voice"]["piper_config"] = str(piper_config)
     if applications is not None:
         raw["applications"] = applications
         raw["close_without_confirmation"] = [

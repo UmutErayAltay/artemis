@@ -96,6 +96,7 @@ def handle_event(window: DesktopWindow, event: BridgeEvent) -> None:
             )
             window.pet.answer(event.result.text)
             window.overlay.status.setText(t("Yanıt hazır"))
+            window.data_panel.notes_may_have_changed()
         return
     if isinstance(event, Failed):
         if not event.request_id:
@@ -113,6 +114,7 @@ def handle_event(window: DesktopWindow, event: BridgeEvent) -> None:
                 step_block_for(window, event.request_id),
             )
             window.pet.flash_error()
+            window.data_panel.mark_notes_stale()
         return
     if isinstance(event, Proactive):
         # Kendiliğinden mesaj ayrı konuşmacıyla görünür; modelin geçmişine eklenmez.
@@ -172,6 +174,27 @@ def _direct_audio_notice(message: str) -> str:
     return t(
         "Doğrudan sesli komut için Small tanıma modeli bulunamadı; seçili model yüklü "
         "kalıyor. Ayarlar > Ses'ten Small'u indirebilirsin."
+    )
+
+
+def _speaker_notice(message: str) -> str:
+    kind, _, reason = message.partition(":")
+    if kind == "corrupt":
+        return t(
+            "Ses izi dosyası okunamadı, ses tanıma kapalı. Ayarlar > Ses bölümünde "
+            "Sıfırla'ya bas, sonra sesi kapatıp aç."
+        )
+    if kind == "check":
+        return t("Sesini şu an ayırt edemiyorum; bu sırada başka sesler de komut verebilir.")
+    if kind == "learn":
+        return t("Sesini öğrenirken hata oluştu; yeni örnekler kaydedilmiyor.")
+    fix = (
+        t('Paketleri pip install -e ".[stream]" ile kurun.')
+        if kind == "deps"
+        else t("İnternet bağlantını ve Ayarlar > Ses ayarlarını kontrol et.")
+    )
+    return t("Ses izi açılamadı: {reason}. {fix} Ses onsuz sürüyor.").format(
+        reason=reason, fix=fix
     )
 
 
@@ -284,6 +307,8 @@ def handle_state(window: DesktopWindow, event: State) -> None:
                     reason=reason, fix=fix
                 ),
             )
+    elif event.state == "voice_speaker_unavailable":
+        window._append_chat("Artemis", _speaker_notice(event.message))
     elif event.state == "voice_denoise":
         if event.message.startswith("unavailable:"):
             kind, _, reason = event.message.removeprefix("unavailable:").partition(":")

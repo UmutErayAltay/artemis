@@ -161,6 +161,29 @@ def _has_forbidden_target_tokens(folded_words: Sequence[str]) -> bool:
     return False
 
 
+_EN_TOGGLE = re.compile(
+    r"^(?:please )?(?:(?:(?:turn|switch) (?P<a>on|off)|(?P<verb>enable|disable)) (?P<t1>.+?)|"
+    r"(?:turn|switch) (?P<t2>.+?) (?P<b>on|off))(?: please)?[.!]?$"
+)
+_EN_NOT_TARGET = frozenset(
+    {"it", "this", "that", "them", "these", "those", "and", "or", "then", "not", "all",
+     "everything", "up", "down", "computer", "pc"}
+)
+
+
+def _english_toggle(goal: str) -> tuple[ToggleIntent, ...]:
+    found = _EN_TOGGLE.match(" ".join(goal.lower().split()))
+    if found is None:
+        return ()
+    target = re.sub(r"^(?:the|my) | (?:setting|toggle|switch|checkbox)$", "",
+                    found["t1"] or found["t2"])
+    words = target.split()
+    if not 1 <= len(words) <= 4 or _EN_NOT_TARGET.intersection(words) or "," in target:
+        return ()
+    state = found["a"] or found["b"] or found["verb"]
+    return (ToggleIntent(target=target, polarity="on" if state in ("on", "enable") else "off"),)
+
+
 def parse_toggle_intents(goal: str) -> tuple[ToggleIntent, ...]:
     """Yalnızca yalın `<hedef> <fiil>` kalıbına uyan tekil onay kutusu niyetini çıkarır.
 
@@ -169,6 +192,8 @@ def parse_toggle_intents(goal: str) -> tuple[ToggleIntent, ...]:
     """
     if not goal or "\n" in goal or "\r" in goal:
         return ()
+    if english := _english_toggle(goal):
+        return english
     text = " ".join(_tr_lower(goal).split())
     if not text:
         return ()

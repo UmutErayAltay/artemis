@@ -43,6 +43,7 @@ _TOOLS: dict[str, tuple[str, str]] = {
     "media_control": ("Medyayı denetle", "Medya tuşlarıyla çalan müziği denetler ya da Spotify'da arama açar."),
     "memory_change_undo": ("Hafıza değişikliğini geri al", "Bir hafıza yazımını geri alır."),
     "memory_changes": ("Hafıza değişiklikleri", "Son hafıza yazımlarını listeler."),
+    "memory_edit": ("Notu düzelt", "Kayıtlı bir hafıza notunun metnini günceller."),
     "memory_forget": ("Notu unut", "Kayıtlı bir hafıza notunu siler."),
     "memory_job_receipt": ("İş makbuzu yaz", "Biten bir iş için hafızaya makbuz ekler."),
     "memory_list": ("Hafıza notlarını listele", "Kayıtlı notları gösterir."),

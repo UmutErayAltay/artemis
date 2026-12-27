@@ -109,5 +109,9 @@
   "{model} testi sürüyor; bitmesini bekleyin.": "{model} test is running; wait for it to finish.",
   "{role} kaldırılamaz; önce Rol'den {button} kapat.": "{role} cannot be removed; turn off {button} under Role first.",
   "Bağlantıyı kaydet": "Save connection",
-  "Bağlantıyı sil": "Delete connection"
+  "Bağlantıyı sil": "Delete connection",
+  "{count} sohbet modeli listelendi.": "{count} chat models listed.",
+  "{count} resim modeli listelendi.": "{count} image models listed.",
+  "{count} ses modeli listelendi.": "{count} speech models listed.",
+  "Bu bağlantıda bu türde model bulunamadı; adını elle yazabilirsin.": "No model of this type was found on this connection; you can type its name."
 }

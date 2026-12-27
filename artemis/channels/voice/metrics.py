@@ -58,6 +58,7 @@ REASONS = {
     "output_requires_wake",
     "no_wake",
     "no_wake_kws",
+    "other_speaker",
     "stt_error",
     "stt_cancelled",
     "waiting_previous",

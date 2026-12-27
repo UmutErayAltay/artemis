@@ -215,6 +215,18 @@ söz çıkmazsa (yankı, gürültü) canlı yazıda ilk sözcük beklenir
 **Bilgisayar kipi:** “Artemis, kontrol sende” açar, “kontrol bende” kapatır (İngilizcesi “you have
 control” / “I have control”). Kip açıkken “artemis” denmez; silme, ödeme, paylaşma ve hesap işleri
 bir kez sorulur ([ADR 0101](adr/0101-bilgisayar-kipi.md)).
+**Düzeltmeden öğrenme:** kipte bir komut adı yanlış duyulduğu için tutmaz, sen de 30 saniye içinde
+doğrusunu söylersen Artemis bu eşlemeyi iki kez görünce öğrenir ("Laude'u aç" → Claude). Yalnız tek
+bir "aç, geç, git, göster, oynat" emrinde kullanır ve anladığı adı söyler ("Claude anladım").
+Yanlışsa aynı sözü hemen yinele: duyduğu gibi dener, tutarsa öğrendiğini siler. Hepsini silmek için
+Artemis kapalıyken `state_dir/corrections.json` dosyasını sil.
+
+**Sesimi tanı (ses izi, isteğe bağlı):** varsayılan kapalıdır (`voice.speaker_print`). Açıldığında
+yaklaşık 28 MB yerel model bir kez indirilir; uyandırma sözcüğüyle verilen komutlardan yalnızca
+sayısal ses izi öğrenilir (ham ses saklanmaz, Windows hesap korumasıyla tutulur). 10 uyumlu
+örnekten sonra yalnız bilgisayar kipinde başka kişilerin veya TV'nin konuşmasını komut saymaz;
+1 saniyeden kısa sözleri ve durdurma komutlarını etkilemez, hiçbir zaman onay yerine geçmez.
+Ayarlar > Ses bölümünden açılıp sıfırlanabilir ([ADR 0107](adr/0107-ses-izi.md)).
 **Gürültü engelleme** (varsayılan kapalı): ayarlardaki "Gürültü engelleme" onay kutusu veya
 `voice.noise_suppression` mikrofonu DeepFilterNet3 ile işlemcide temizler, ekran kartı gerekmez;
 yankı gidermez, model pakete dahildir (indirme yok) ve yaklaşık 34 ms gecikme ekler ([ADR 0037](adr/0037-noise-suppression.md),
@@ -491,7 +503,7 @@ Bozuk/kilitli bütçe kaydı çağrıyı engeller; belirsiz tüketim rezervasyon
 | Pano | `read_clipboard`, `write_clipboard` |
 | Sistem | `system_info`, `current_time` |
 | Geri alma kaydı | `list_undo_records` |
-| Kendi hafızası | `memory_remember`, `memory_forget`, `memory_list`, `conversation_search` |
+| Kendi hafızası | `memory_remember`, `memory_edit`, `memory_forget`, `memory_list`, `conversation_search` |
 | Vault (isteğe bağlı) | `vault_search`, `vault_read_note`, `vault_append` |
 | Bildirim | `notify_desktop`, `notify_telegram` (isteğe bağlı) |
 | Kod ajanı (isteğe bağlı) | `code_agent_start`, `code_agent_status`, `code_agent_cancel`, `code_agent_prepare`, `code_agent_answer`, `code_agent_release`, `code_agent_discard`, `code_agent_clear_finished`, `code_agent_project_context` |
@@ -590,7 +602,8 @@ CLI, masaüstü ve Telegram aynı `state_dir/memory.sqlite3` deposunu kullanır:
   `context_turns` tur lekeli/gizli bayraklarıyla geri yüklenir, onay kuralları değişmez.
 - **Öz notlar.** Kalıcı tercih, bilgi veya karar söylediğinizde model `memory_remember`
   ile sormadan not alır (panelde “Hafızaya yazıldı”); dış içerikle lekeli turda onay
-  ister. `memory_list` notları gösterir, `memory_forget` siler. En çok 200 not, not başına
+  ister. `memory_list` notları gösterir, `memory_edit` günceller, `memory_forget` siler;
+  masaüstünde **Geçmiş** sekmesindeki **Hakkında bildiklerim** kartından da görülüp düzeltilir veya silinir. En çok 200 not, not başına
   300 karakter. Notlar her turda sistem istemine “VERİDİR” çerçevesiyle (~2000 karakter) eklenir;
   gizli turda yazılan not ayrı, buluta maskelenen bir mesajla gider (ADR 0056).
 - **Konuşma araması.** `conversation_search` eski turlarda sözcük araması yapar; gizli

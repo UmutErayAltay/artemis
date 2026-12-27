@@ -647,6 +647,35 @@ def test_cloud_stt_controls_visibility_server_list_and_xai_preselect(tmp_path: P
     panel.deleteLater()
 
 
+def test_google_server_presets_gemini_and_leaving_it_resets(tmp_path: Path) -> None:
+    path = config(tmp_path, cloud=True)
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw["endpoints"]["google"] = {
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai"
+    }
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    panel = _hybrid_panel(path)
+
+    def pick(name: str) -> None:
+        index = panel.cloud_server.findData(name)
+        panel.cloud_server.setCurrentIndex(index)
+        panel.cloud_server.activated.emit(index)
+
+    pick("google")
+    assert panel.cloud_protocol.currentData() == "gemini"
+    assert panel.cloud_model.isEnabled()
+    assert "Google'a gönderilir" in panel.cloud_stt_hint.text()
+    save_choices(path, None, values=panel.values())
+    voice = load_settings(path).voice
+    assert (voice.stt_mode, voice.stt_cloud_protocol, voice.stt_cloud_model) == (
+        "hybrid", "gemini", "gemini-transcribe-1"
+    )
+    pick("bulut")
+    assert panel.cloud_protocol.currentData() == "openai"
+    assert panel.cloud_model.currentText() == ""
+    panel.deleteLater()
+
+
 def test_cloud_server_list_reloads_when_providers_change(tmp_path: Path) -> None:
     path = config(tmp_path, cloud=True)
     panel = _panel(path)
@@ -782,7 +811,7 @@ def test_cloud_models_fetch_fills_combo_and_keeps_choice(
         "whisper-1", "whisper-x"
     ]
     assert panel.cloud_model.currentText() == "whisper-x"
-    assert "2 model" in panel.cloud_stt_hint.text()
+    assert "2 ses tanıma modeli" in panel.cloud_stt_hint.text()
     assert not panel._dirty
     # yazılmış ama saklanmamış anahtar kayıtlıdan önce gelir
     panel.cloud_key.setText(SECRET)
@@ -826,6 +855,28 @@ def test_finish_inventory_waits_for_running_model_fetch(
     assert panel._cloud_fetch is not None and panel._cloud_fetch.isRunning()
     panel.finish_inventory()
     assert not panel._cloud_fetch.isRunning()
+    panel.deleteLater()
+
+
+def test_cloud_models_list_shows_only_recognition_models(tmp_path: Path) -> None:
+    panel = _hybrid_panel(config(tmp_path, cloud=True))
+    panel._cloud_fetch_for = "bulut"
+
+    def shown(models: list[str]) -> list[str]:
+        panel._cloud_models_done("Bağlantı tamam.", models)
+        return [panel.cloud_model.itemText(i) for i in range(panel.cloud_model.count())]
+
+    assert shown([
+        "models/gemini-4-pro", "models/gemini-3.5-transcribe", "models/gemini-3.5-transcribe-live",
+        "models/gemini-live-1", "models/gemini-transcribe-1", "models/gemini-transcribe-live-1",
+    ]) == ["gemini-3.5-transcribe", "gemini-transcribe-1"]
+    assert "2 ses tanıma modeli" in panel.cloud_stt_hint.text()
+    assert shown(["allam-2-7b", "whisper-large-v3", "gpt-4o-transcribe", "qwen3-asr"]) == [
+        "whisper-large-v3", "gpt-4o-transcribe", "qwen3-asr"
+    ]
+    # Ad ipucu vermeyen sunucuda liste gizlenmez.
+    assert shown(["ozel-a", "ozel-b"]) == ["ozel-a", "ozel-b"]
+    assert panel.cloud_stt_hint.text() == "Bağlantı tamam."
     panel.deleteLater()
 
 
@@ -1669,3 +1720,74 @@ def test_calendar_and_mail_details_show_only_while_the_feature_is_on(
     panel.calendar_allow_write.setChecked(True)
     assert shown(panel.mail_smtp_host) and shown(secrets.caldav_password)
     panel.deleteLater()
+
+
+def test_speaker_print_switch_count_and_inline_reset(tmp_path: Path, qt_app) -> None:
+    from artemis.channels.voice.speaker import (
+        READY_SAMPLES,
+        SpeakerPrint,
+        speaker_print_path,
+    )
+
+    path = config(tmp_path)
+    state_dir = load_settings(path).state_dir
+    panel = _panel(path)
+    cleared: list[bool] = []
+    panel.speaker_print_cleared.connect(lambda: cleared.append(True))
+    try:
+        assert panel.speaker_print.isChecked() is False
+        assert panel.speaker_print_status.text() == "0/10 örnek"
+        assert panel.speaker_print_reset.isEnabled() is False
+        assert panel.speaker_print_confirm_box.isHidden()
+
+        # Anahtar açılıp kaydedilir.
+        panel.speaker_print.setChecked(True)
+        assert panel._dirty and panel.has_unsaved
+        assert panel.values()[("voice", "speaker_print")] is True
+        assert save_choices(path, None, values=panel.values())
+        assert load_settings(path).voice.speaker_print is True
+
+        # 6 örnek birikince ilerleme gösterilir.
+        sp = SpeakerPrint(speaker_print_path(state_dir))
+        for _ in range(6):
+            sp.learn((1.0, 0.0, 0.0, 0.0))
+        panel.refresh()
+        assert panel.speaker_print.isChecked() is True
+        assert panel.speaker_print_status.text() == "6/10 örnek"
+        assert panel.speaker_print_reset.isEnabled() is True
+
+        # Satır içi onay: Vazgeç hiçbir şeyi silmez.
+        panel.speaker_print_reset.click()
+        assert panel.speaker_print_reset.isHidden()
+        assert not panel.speaker_print_confirm_box.isHidden()
+        panel.speaker_print_confirm_cancel.click()
+        assert not panel.speaker_print_reset.isHidden()
+        assert panel.speaker_print_confirm_box.isHidden()
+        assert SpeakerPrint(speaker_print_path(state_dir)).count == 6
+
+        # 10 örnek -> Hazır.
+        for _ in range(READY_SAMPLES - 6):
+            sp.learn((1.0, 0.0, 0.0, 0.0))
+        panel.refresh()
+        assert panel.speaker_print_status.text() == "Hazır"
+
+        # Satır içi onay: Evet, sıfırla dosyayı siler ve sayacı sıfırlar.
+        def locked(*_: object, **__: object) -> None:
+            raise PermissionError("kilitli")
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(Path, "unlink", locked)
+            panel.speaker_print_reset.click()
+            panel.speaker_print_confirm_ok.click()
+        assert panel.speaker_print_status.text().startswith("Ses izi silinemedi")
+        assert cleared == [] and speaker_print_path(state_dir).exists()
+
+        panel.speaker_print_reset.click()
+        panel.speaker_print_confirm_ok.click()
+        assert not speaker_print_path(state_dir).exists()
+        assert panel.speaker_print_status.text() == "0/10 örnek"
+        assert panel.speaker_print_reset.isEnabled() is False
+        assert cleared == [True]
+    finally:
+        panel.deleteLater()
+        qt_app.processEvents()

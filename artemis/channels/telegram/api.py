@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -303,6 +303,16 @@ class TelegramClient:
     def answer_callback_query(self, callback_query_id: str, text: str, *, kind: str) -> None:
         payload: dict[str, Any] = {"callback_query_id": callback_query_id, "text": text}
         self._outbound("answerCallbackQuery", payload, kind=kind, chat_id=None, text=text)
+
+    def set_my_commands(self, commands: Sequence[Mapping[str, str]]) -> None:
+        """Bot komut menüsünü (Telegram `setMyCommands`) günceller; kullanıcı verisi taşımaz."""
+        payload = {
+            "commands": [
+                {"command": str(item["command"]), "description": str(item["description"])}
+                for item in commands
+            ]
+        }
+        self._call("setMyCommands", payload, self._timeout)
 
 
 def stored_telegram_token() -> str | None:

@@ -13,12 +13,18 @@ from PySide6.QtWidgets import QWidget
 
 from artemis.brain.providers import stored_endpoint_key
 from artemis.channels.desktop import provider_section, voice_preview
+from artemis.channels.desktop.provider_helpers import model_kind
 from artemis.channels.desktop.provider_section import store_endpoint_key
 from artemis.channels.desktop.provider_workers import ConnectionTest
 from artemis.channels.desktop.settings_io import query_device_snapshot, refresh_device_combo
 from artemis.channels.desktop.thread_shutdown import is_thread_running, start_unparented
 from artemis.channels.voice import stt_catalog
 from artemis.channels.voice.adapters import is_ema_available
+from artemis.channels.voice.speaker import (
+    READY_SAMPLES,
+    SpeakerPrint,
+    speaker_print_path,
+)
 from artemis.config.settings import EndpointConfig, Settings, load_settings
 from artemis.i18n import t
 
@@ -179,6 +185,15 @@ def selected_stt_name(panel: SettingsPanel, path: Path | None) -> str | None:
     return stt_catalog.choice_for_path(path, panel._stt_installed.get)
 
 
+# Google sunucusu seçilince önerilen model; kullanıcı listeden değiştirebilir (ADR 0109).
+GEMINI_STT_MODEL = "gemini-transcribe-1"
+
+
+def recognition_models(models: list[str]) -> list[str]:
+    """Sunucu listesinden konuşma tanıma modelleri; akış modelleri tek istekte yazamaz, elenir."""
+    return [name.removeprefix("models/") for name in models if model_kind(name) == "stt"]
+
+
 def _installed(panel: SettingsPanel, name: str) -> Path | None:
     """Kurulu model yolu; yalnız arka plan taramasının sonucuna bakılır (GUI'de dosya/HF yok)."""
     return panel._stt_installed.get(name)
@@ -197,6 +212,7 @@ def update_cloud_hint(panel: SettingsPanel) -> None:
     hybrid = panel.hybrid_stt.isChecked()
     on = hybrid or game_cloud
     xai = panel.cloud_protocol.currentData() == "xai"
+    gemini = panel.cloud_protocol.currentData() == "gemini"
     panel.cloud_box.setVisible(on)
     live = on and not panel._demo
     panel.cloud_model.setEnabled(live and not xai)
@@ -204,7 +220,8 @@ def update_cloud_hint(panel: SettingsPanel) -> None:
     edit = panel.cloud_model.lineEdit()
     if edit is not None:
         edit.setPlaceholderText(
-            t("xAI için model gerekmez") if xai else t("Örneğin: whisper-1")
+            t("xAI için model gerekmez") if xai
+            else GEMINI_STT_MODEL if gemini else t("Örneğin: whisper-1")
         )
     name, endpoint = cloud_endpoint(panel)
     needs_key = endpoint is not None and endpoint.api_key
@@ -217,7 +234,11 @@ def update_cloud_hint(panel: SettingsPanel) -> None:
     if not on:
         panel.cloud_stt_hint.setText("")
         return
-    if hybrid:
+    if hybrid and gemini:
+        text = t(
+            "Komut ve dikte sesi Google'a gönderilir; kesintisiz kipte her söz gider."
+        )
+    elif hybrid:
         text = t(
             "Komut sesi seçtiğin bulut sunucusuna gönderilir; kesintisiz kipte her söz gider. "
             "Sunucu eklemek için Ayarlar > Model > Bağlantılar bölümünü kullan."
@@ -230,6 +251,12 @@ def update_cloud_hint(panel: SettingsPanel) -> None:
     if xai:
         text += t(
             " Grok tanıma Türkçeyi resmi olarak doğrulamıyor; hata olursa yerel metne düşer."
+        )
+    if gemini:
+        text += t(
+            " Google ücretsiz kullanımda sesi ürünlerini geliştirmek için kullanabilir ve "
+            "günlük istek sınırı koyar. Sınır dolunca ya da internet kesilince komutları yerel "
+            "tanıma yazar. Bilgisayar kipinde komut sesi gönderilmez."
         )
     if needs_key and not stored_endpoint_key(name) and not panel.cloud_key.text().strip():
         text += t(
@@ -299,6 +326,11 @@ def cloud_models_done(panel: SettingsPanel, message: str, models: list[str]) -> 
     panel.cloud_stt_hint.setText(message)
     if not models:
         return
+    if found := recognition_models(models):  # hiçbiri tanınmazsa bütün liste kalır
+        models = found
+        panel.cloud_stt_hint.setText(
+            t("{count} ses tanıma modeli bulundu.").format(count=len(found))
+        )
     current = panel.cloud_model.currentText()
     panel.cloud_model.blockSignals(True)  # liste yenilemesi kirli sayılmasın
     panel.cloud_model.clear()
@@ -327,7 +359,7 @@ def load_cloud_servers(panel: SettingsPanel) -> None:
 
 
 def cloud_server_picked(panel: SettingsPanel) -> None:
-    """xAI sunucusu seçilince protokol xAI'ye önayarlanır (kullanıcı değiştirebilir)."""
+    """Sunucuya uyan protokolü (Google'da modeli de) önayarlar; kullanıcı değiştirebilir."""
     name = str(panel.cloud_server.currentData() or "")
     try:
         endpoint = load_settings(panel.config_path).endpoints.get(name)
@@ -336,6 +368,14 @@ def cloud_server_picked(panel: SettingsPanel) -> None:
     host = urlparse(endpoint.base_url).hostname or "" if endpoint else ""
     if name == "xai" or host == "x.ai" or host.endswith(".x.ai"):
         panel.cloud_protocol.setCurrentIndex(panel.cloud_protocol.findData("xai"))
+    elif host == "generativelanguage.googleapis.com":
+        panel.cloud_protocol.setCurrentIndex(panel.cloud_protocol.findData("gemini"))
+        if "transcribe" not in panel.cloud_model.currentText():
+            panel.cloud_model.setEditText(GEMINI_STT_MODEL)
+    elif panel.cloud_protocol.currentData() == "gemini":
+        # Google'dan başka sunucuya geçildi: Google'ın ucu ve modeli orada yoktur.
+        panel.cloud_protocol.setCurrentIndex(panel.cloud_protocol.findData("openai"))
+        panel.cloud_model.setEditText("")
 
 
 def _toggle_disclosure(toggle: object, box: QWidget, checked: bool) -> None:
@@ -348,6 +388,79 @@ def _toggle_disclosure(toggle: object, box: QWidget, checked: bool) -> None:
 def toggle_mic_advanced(panel: SettingsPanel, checked: bool) -> None:
     """Gelişmiş mikrofon ayarlarını açar ve ok yönünü duruma göre değiştirir."""
     _toggle_disclosure(panel.mic_advanced_toggle, panel.mic_advanced_box, checked)
+
+
+def refresh_speaker_print(panel: SettingsPanel, settings: Settings | None = None) -> None:
+    """Ses izi ilerleme satırını ve sıfırlama düğmesini diskteki duruma göre günceller."""
+    panel.speaker_print_confirm_box.setVisible(False)
+    panel.speaker_print_reset.setVisible(True)
+    if panel._demo:
+        panel.speaker_print_status.setText(
+            t("{count}/{needed} örnek").format(count=0, needed=READY_SAMPLES)
+        )
+        panel.speaker_print_reset.setEnabled(False)
+        return
+    if settings is None:
+        try:
+            settings = load_settings(panel.config_path)
+        except (OSError, ValueError):
+            panel.speaker_print_status.setText(t("Ses izi durumu okunamadı."))
+            panel.speaker_print_reset.setEnabled(False)
+            return
+    speaker_print = SpeakerPrint(
+        speaker_print_path(settings.state_dir),
+        threshold=settings.voice.speaker_threshold,
+    )
+    if speaker_print.corrupt:
+        panel.speaker_print_status.setText(t("Ses izi okunamadı; kullanmak için sıfırla."))
+        panel.speaker_print_reset.setEnabled(True)
+    elif speaker_print.ready:
+        panel.speaker_print_status.setText(t("Hazır"))
+        panel.speaker_print_reset.setEnabled(True)
+    else:
+        panel.speaker_print_status.setText(
+            t("{count}/{needed} örnek").format(
+                count=speaker_print.count, needed=READY_SAMPLES
+            )
+        )
+        panel.speaker_print_reset.setEnabled(speaker_print.count > 0)
+
+
+def ask_reset_speaker_print(panel: SettingsPanel) -> None:
+    """Satır içi sıfırlama onayını açar; güvenli varsayılan olarak Vazgeç odaklanır."""
+    if panel._demo:
+        return
+    panel.speaker_print_reset.setVisible(False)
+    panel.speaker_print_confirm_box.setVisible(True)
+    panel.speaker_print_confirm_cancel.setFocus()
+
+
+def cancel_reset_speaker_print(panel: SettingsPanel) -> None:
+    """Satır içi sıfırlama onayını ses izine dokunmadan kapatır."""
+    panel.speaker_print_confirm_box.setVisible(False)
+    panel.speaker_print_reset.setVisible(True)
+
+
+def confirm_reset_speaker_print(panel: SettingsPanel) -> None:
+    """Onaylanan ses izi sıfırlamasını uygular ve durumu günceller."""
+    if panel._demo:
+        return
+    try:
+        settings = load_settings(panel.config_path)
+    except (OSError, ValueError):
+        refresh_speaker_print(panel)
+        return
+    try:
+        speaker_print_path(settings.state_dir).unlink(missing_ok=True)
+    except OSError as error:
+        logger.warning("Ses izi silinemedi (%s).", type(error).__name__)
+        refresh_speaker_print(panel, settings)
+        panel.speaker_print_status.setText(
+            t("Ses izi silinemedi; eski kayıt duruyor. Biraz sonra yeniden dene.")
+        )
+        return
+    refresh_speaker_print(panel, settings)
+    panel.speaker_print_cleared.emit()
 
 
 def toggle_advanced(panel: SettingsPanel, checked: bool) -> None:

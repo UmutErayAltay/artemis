@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from artemis.i18n import localize, t
+
 AUTHORITY_BOUNDARY = (
     "Yalnız güvenilen yerel depo; dosya düzenleme ve yerel commit. Claude Code Bash, "
     "alt ajanlar, kullanıcı hooks/MCP ayarları Artemis SafetyGate dışında çalışabilir. "
@@ -33,18 +35,18 @@ def approval_text(values: dict[str, Any]) -> str:
     folder = values.get("workdir_path") or repo
     visible = values.get("mode", "background") == "visible"
     lines = [
-        f"Ajan: {agent}",
-        f"Başlangıç klasörü: {workdir} -> {folder}",
-        f"Hedef repo: {repo}",
-        "Çalışma kipi: " + ("Görünür pencerede" if visible else "Arka planda"),
+        f"{t('Ajan')}: {agent}",
+        f"{t('Başlangıç klasörü')}: {workdir} -> {folder}",
+        f"{t('Hedef repo')}: {repo}",
+        f"{t('Çalışma kipi')}: {t('Görünür pencerede') if visible else t('Arka planda')}",
     ]
     if visible:
-        lines.append(VISIBLE_NOTICE)
+        lines.append(localize(VISIBLE_NOTICE))
     if workdir != "proje":
-        lines.append(
+        lines.append(localize(
             "Ajan bu klasörde başlar ve oradaki kuralları yükler; "
             f"hedef repo: {repo}. Bu klasördeki dosyaları değiştirebilir."
-        )
+        ))
     return "\n".join(lines)
 
 

@@ -29,7 +29,7 @@ from artemis.channels.desktop.macro_dialog import MacroDialog
 from artemis.channels.desktop.routine_dialog import RoutineDialog, RoutineFileDialog
 from artemis.channels.desktop.settings_lists import ListWithEmpty
 from artemis.config.settings import load_settings
-from artemis.i18n import t
+from artemis.i18n import localize, t
 from artemis.proactive.routines import (
     MAX_ROUTINES,
     Routine,
@@ -166,7 +166,7 @@ class RoutinesSection(QWidget):
             except RoutinesError as error:
                 # Bozuk dosya sessizce sıfırlanmaz; kullanıcı "Dosyayı düzelt" ile düzeltir.
                 self._corrupt = True
-                self.notice.setText(str(error))
+                self.notice.setText(localize(str(error)))
                 self.routine_area.show_empty(t("Rutinler okunamadı"))
             else:
                 if not settings.proactive.enabled:
@@ -189,7 +189,7 @@ class RoutinesSection(QWidget):
         try:
             return self._store.load()
         except RoutinesError as error:
-            self.notice.setText(str(error))
+            self.notice.setText(localize(str(error)))
             return []
 
     def _current_key(self) -> str | None:
@@ -240,7 +240,7 @@ class RoutinesSection(QWidget):
         try:
             return self._store.load()
         except RoutinesError as error:
-            self.notice.setText(str(error))
+            self.notice.setText(localize(str(error)))
             return None
 
     def _commit(self, routines: list[Routine], note: str, select: int = -1) -> None:
@@ -249,7 +249,7 @@ class RoutinesSection(QWidget):
         try:
             self._store.save(routines)
         except RoutinesError as error:
-            self.notice.setText(str(error))
+            self.notice.setText(localize(str(error)))
             return
         self.refresh()
         if select >= 0:
@@ -376,7 +376,7 @@ class RoutinesSection(QWidget):
             ]
             self._store.save(updated)
         except RoutinesError as error:
-            self.notice.setText(str(error))
+            self.notice.setText(localize(str(error)))
             return
         row = self.routine_list.currentRow()
         self.refresh()

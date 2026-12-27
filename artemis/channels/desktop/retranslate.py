@@ -221,10 +221,10 @@ def _retranslate_tab_bar(
     ctx = get_i18n_context(bar) or fallback_context
     for index in range(bar.count()):
         updated_text = _resolve_object_slot(
-            bar, f"tabText:{index}", bar.tabText(index), language, ctx
+            bar, f"tabText:{index}", bar.tabText(index).replace("&&", "&"), language, ctx
         )
         if updated_text is not None:
-            bar.setTabText(index, updated_text)
+            bar.setTabText(index, updated_text.replace("&", "&&"))
         updated_tip = _resolve_object_slot(
             bar, f"tabToolTip:{index}", bar.tabToolTip(index), language, ctx
         )

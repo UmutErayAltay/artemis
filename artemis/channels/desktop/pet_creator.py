@@ -12,7 +12,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from artemis.channels.desktop.pet_sprite import ID_RE
-from artemis.i18n import t
+from artemis.i18n import localize, t
 
 MAX_SVG_BYTES = 64 * 1024
 MAX_ELEMENTS = 2000
@@ -118,7 +118,9 @@ def sanitize_svg(svg: str) -> str:
     try:
         root = ET.fromstring(body.strip())
     except ET.ParseError as error:
-        raise SvgError(t("SVG ayrıştırılamadı: {error}").format(error=error)) from error
+        raise SvgError(t("SVG ayrıştırılamadı: {error}").format(
+            error=localize(str(error))
+        )) from error
     if root.tag.rsplit("}", 1)[-1] != "svg":
         raise SvgError(t("Kök öğe <svg> olmalı."))
     clean = _clean(root, 0, [MAX_ELEMENTS])

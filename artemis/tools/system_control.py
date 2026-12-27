@@ -24,6 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
+from artemis.i18n import t
 from artemis.tools.media_time import format_position
 from artemis.tools.platform import child_environment
 
@@ -1088,7 +1089,7 @@ class SystemControl:
             if payload.get("accepted") is not True:
                 return SystemOutcome("error", f"{app} sarma komutunu kabul etmedi.")
             if payload.get("changed") is True:
-                return SystemOutcome("ok", f"{app} {position} konumuna sarıldı.")
+                return SystemOutcome("ok", f"{app}: {position} konumuna sarıldı.")
             return SystemOutcome(
                 "sent", f"{app}: {position} için sarma komutu gönderildi; konum doğrulanamadı."
             )
@@ -1148,7 +1149,7 @@ class SystemControl:
             "/t",
             str(delay_seconds),
             "/c",
-            template.format(delay=delay_seconds),
+            t(template).format(delay=delay_seconds),
         ]
         completed = self._run(command, {}, "Kapatma komutu")
         if isinstance(completed, SystemOutcome):

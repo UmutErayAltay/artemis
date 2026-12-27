@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import gc
 import importlib
 import io
@@ -25,6 +26,7 @@ import httpx
 
 from artemis.brain.emotion import strip_emotion_tags
 from artemis.brain.providers import stored_endpoint_key
+from artemis.channels.voice.cloud_tts import gemini_native_target
 from artemis.channels.voice.contracts import VoiceConfigError
 from artemis.channels.voice.core import (
     AudioFrame,
@@ -414,6 +416,22 @@ class FasterWhisperRecognizer:
 
 
 CLOUD_STT_TIMEOUT_SECONDS = 8.0
+_GEMINI_LANGUAGES = {"tr": ["tr-TR"], "en": ["en-US"]}
+
+
+def _gemini_text(body: Any) -> str | None:
+    """Interactions yanıtının metni; sessiz sesde metin yoktur ("" döner), biçim bozuksa None."""
+    if not isinstance(body, dict) or body.get("status") != "completed":
+        return None
+    steps = body.get("steps") or []
+    try:
+        parts = [
+            part["text"] for step in steps if step.get("type") == "model_output"
+            for part in step.get("content") or [] if part.get("type") == "text"
+        ]
+        return " ".join(parts)
+    except (AttributeError, KeyError, TypeError):
+        return None
 
 
 class OpenAICompatibleTranscriber:
@@ -421,7 +439,8 @@ class OpenAICompatibleTranscriber:
 
     Sınıf adı geçmişten kaldı. `stt_cloud_protocol: openai` OpenAI uyumlu
     `/audio/transcriptions` ucunu kullanır; `xai` xAI'nin uyumsuz `/stt` ucunu kullanır
-    (model alanı yok, `file` son alan; ADR 0050). Hayalet/tekrar süzgeci ortaktır.
+    (model alanı yok, `file` son alan; ADR 0050); `gemini` Google'ın `/interactions` ucunu
+    kullanır (JSON, uygulama adları sözcük ipucu olarak gider; ADR 0109). Süzgeç ortaktır.
 
     Yalnız VoiceController'ın "komut olacak" dediği sözde çağrılır. Hata metnine URL, yanıt
     gövdesi veya anahtar konmaz; istisna zinciri de taşınmaz (sır sızdırmasın). Yönlendirme
@@ -449,35 +468,58 @@ class OpenAICompatibleTranscriber:
             wav.writeframes(pcm)
         return buffer.getvalue()
 
-    async def transcribe(self, pcm: bytes) -> str:
-        headers: dict[str, str] = {}
-        if self.endpoint.api_key:
-            key = stored_endpoint_key(self.endpoint_id)
-            if not key:
-                raise RuntimeError("Bulut tanıma için API anahtarı kayıtlı değil.")
-            headers["Authorization"] = f"Bearer {key}"
+    def _gemini_request(self, wav: bytes) -> tuple[str, dict[str, Any]]:
+        base, model = gemini_native_target(self.endpoint.base_url, self.config.stt_cloud_model)
+        options: dict[str, Any] = {}
+        if self.config.stt_language in _GEMINI_LANGUAGES:
+            options["language_codes"] = _GEMINI_LANGUAGES[self.config.stt_language]
+        if self.config.stt_hotwords:
+            options["custom_vocabulary"] = list(self.config.stt_hotwords)
+        audio = {
+            "type": "audio", "data": base64.b64encode(wav).decode("ascii"),
+            "mime_type": "audio/wav",
+        }
+        # Bu uç etkileşimi varsayılan olarak sunucuda saklar; ses için istenmez.
+        body: dict[str, Any] = {"model": model, "input": [audio], "store": False}
+        if options:
+            body["generation_config"] = {"transcription_config": options}
+        return f"{base}/interactions", {"json": body}
+
+    def _form_request(self, wav: bytes) -> tuple[str, dict[str, Any]]:
         xai = self.config.stt_cloud_protocol == "xai"
         data = {} if xai else {"model": self.config.stt_cloud_model, "response_format": "json"}
         if self.config.stt_language in ("tr", "en"):
             data["language"] = self.config.stt_language
         path = "/stt" if xai else "/audio/transcriptions"
         # prompt yok: Whisper gürültüde prompt metnini yankılıyor (ADR 0079 eki).
+        files = {"file": ("command.wav", wav, "audio/wav")}
+        return f"{self.endpoint.base_url}{path}", {"data": data, "files": files}
+
+    async def transcribe(self, pcm: bytes) -> str:
+        gemini = self.config.stt_cloud_protocol == "gemini"
+        headers: dict[str, str] = {}
+        if self.endpoint.api_key:
+            key = stored_endpoint_key(self.endpoint_id)
+            if not key:
+                raise RuntimeError("Bulut tanıma için API anahtarı kayıtlı değil.")
+            if gemini:
+                headers["x-goog-api-key"] = key
+            else:
+                headers["Authorization"] = f"Bearer {key}"
+        wav = self._wav(pcm, self.config.sample_rate)
+        url, request = self._gemini_request(wav) if gemini else self._form_request(wav)
         # Gizlilik denetimi sesi göndermeden önce yazılır; ses ve metin kaydedilmez.
         self.audit.emit(
             "cloud_stt_transfer", service=self.endpoint_id, content_kind=self.content_kind,
             allowed=True,
         )
-        files = {"file": ("command.wav", self._wav(pcm, self.config.sample_rate), "audio/wav")}
         failed = False
         response: httpx.Response | None = None
         try:
             async with httpx.AsyncClient(
                 follow_redirects=False, timeout=CLOUD_STT_TIMEOUT_SECONDS
             ) as client:
-                response = await client.post(
-                    f"{self.endpoint.base_url}{path}",
-                    data=data, files=files, headers=headers,
-                )
+                response = await client.post(url, headers=headers, **request)
         except httpx.HTTPError:
             failed = True
         if failed or response is None:
@@ -485,7 +527,8 @@ class OpenAICompatibleTranscriber:
         if response.status_code != 200:
             raise RuntimeError(f"Bulut tanıma başarısız (HTTP {response.status_code}).")
         try:
-            text = response.json().get("text")
+            body = response.json()
+            text = _gemini_text(body) if gemini else body.get("text")
         except (ValueError, AttributeError):
             text = None
         if not isinstance(text, str):

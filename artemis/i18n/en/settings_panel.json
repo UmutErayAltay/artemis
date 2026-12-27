@@ -49,5 +49,8 @@
   "İndiriliyor… ({size})": "Downloading… ({size})",
   "{cloned} klonlandı, {fetched} güncellendi, {skipped} atlandı, {failed} başarısız.": "{cloned} cloned, {fetched} updated, {skipped} skipped, {failed} failed.",
   "{name} için anahtar kaydedildi.": "Key saved for {name}.",
-  "{owner} repoları eşitleniyor…": "Syncing {owner} repositories…"
+  "{owner} repoları eşitleniyor…": "Syncing {owner} repositories…",
+  "Komut ve dikte sesi Google'a gönderilir; kesintisiz kipte her söz gider.": "Command and dictation audio is sent to Google; in continuous mode every utterance is sent.",
+  " Google ücretsiz kullanımda sesi ürünlerini geliştirmek için kullanabilir ve günlük istek sınırı koyar. Sınır dolunca ya da internet kesilince komutları yerel tanıma yazar. Bilgisayar kipinde komut sesi gönderilmez.": " On the free tier Google may use the audio to improve its products and applies a daily request limit. When the limit is reached or the internet drops, local recognition transcribes commands. Command audio is not sent in computer mode.",
+  "{count} ses tanıma modeli bulundu.": "{count} speech recognition models found."
 }
