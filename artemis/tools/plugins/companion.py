@@ -91,14 +91,26 @@ class MemoryOpenWork(BaseTool):
 # --- Faz B: yazma yolu. Her yazma günlüğe girer ve geri alınabilir (ADR 0054). ---
 
 _RULES_HEADING = "## Kurallar"
+_RULES_HEADINGS: tuple[str, ...] = (_RULES_HEADING, "## Rules")
 _JOBS_HEADING = "## Tamamlanan kod işleri"
+_JOBS_HEADINGS: tuple[str, ...] = (_JOBS_HEADING, "## Completed code jobs")
 _KEEP_JOBS = 20
 
 
-def _add_to_section(text: str, heading: str, line: str, keep: int | None = None) -> str:
-    """`line`ı başlığın bölümünün sonuna ekler (başlık yoksa açar); `keep`: son N madde kalır."""
+def _add_to_section(
+    text: str,
+    headings: str | tuple[str, ...],
+    line: str,
+    keep: int | None = None,
+    *,
+    default_heading: str | None = None,
+) -> str:
+    """`line`ı eşleşen mevcut başlığa ekler; yoksa `default_heading` açar. Başlığı değiştirmez."""
+    candidates = (headings,) if isinstance(headings, str) else headings
     lines = text.rstrip("\n").split("\n") if text.strip() else []
-    if heading not in lines:
+    heading = next((candidate for candidate in candidates if candidate in lines), None)
+    if heading is None:
+        heading = default_heading or candidates[0]
         lines += ["", heading]
     start = lines.index(heading) + 1
     end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
@@ -110,18 +122,21 @@ def _add_to_section(text: str, heading: str, line: str, keep: int | None = None)
     return "\n".join([*lines[:start], *body, *tail]).rstrip("\n") + "\n"
 
 
-def _section(text: str, heading: str) -> str:
-    """Başlıkla birlikte bölüm metni; yoksa boş."""
+def _section(text: str, headings: str | tuple[str, ...]) -> str:
+    """Eşleşen ilk başlıkla birlikte bölüm metni; yoksa boş."""
+    candidates = (headings,) if isinstance(headings, str) else headings
     lines = text.split("\n")
-    if heading not in lines:
+    heading = next((candidate for candidate in candidates if candidate in lines), None)
+    if heading is None:
         return ""
     start = lines.index(heading)
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
     return "\n".join(lines[start:end]).strip("\n")
 
 
-def _without_section(text: str, heading: str) -> str:
-    """Başlıkla başlayan her bölümü çıkarır; diğer satırlara dokunmaz."""
+def _without_section(text: str, headings: str | tuple[str, ...]) -> str:
+    """Eşleşen başlıklarla başlayan her bölümü çıkarır; diğer satırlara dokunmaz."""
+    candidates = frozenset((headings,) if isinstance(headings, str) else headings)
     kept: list[str] = []
     skipping = False
     for line in text.split("\n"):
@@ -130,7 +145,7 @@ def _without_section(text: str, heading: str) -> str:
                 skipping = False
             else:
                 continue
-        if line == heading:
+        if line in candidates:
             skipping = True
             continue
         kept.append(line)
@@ -200,9 +215,9 @@ class MemorySessionUpdate(BaseTool):
             text = text.rstrip("\n") + "\n"
             if key == "isler":
                 # Modelin yazdığı makbuz bölümü atılır; yalnız gerçek makbuz bölümü korunur.
-                text = _without_section(text, _JOBS_HEADING).rstrip("\n") + "\n"
+                text = _without_section(text, _JOBS_HEADINGS).rstrip("\n") + "\n"
                 old = _section(
-                    read_companion(context.settings.state_dir, "isler", 10**6), _JOBS_HEADING
+                    read_companion(context.settings.state_dir, "isler", 10**6), _JOBS_HEADINGS
                 )
                 if old:
                     text += "\n" + old + "\n"
@@ -253,7 +268,12 @@ class MemoryRuleAdd(BaseTool):
         # işaretlenmez (yoksa yapışkan leke sonraki her turu dış içerikli yapardı).
         # Gizlilik ise düşürülmez (ADR 0056): onay yerel yazmanın onayıdır, bulut izni değildir.
         outcome = _write(
-            context, "kimlik", _add_to_section(current, _RULES_HEADING, f"- {rule}"), "rule_add",
+            context,
+            "kimlik",
+            _add_to_section(
+                current, _RULES_HEADINGS, f"- {rule}", default_heading=t(_RULES_HEADING)
+            ),
+            "rule_add",
             tainted=False,
         )
         if isinstance(outcome, ToolResult):
@@ -325,8 +345,11 @@ class MemoryChanges(BaseTool):
 
 
 def _rules(kimlik: str) -> list[str]:
-    body = _section(kimlik, _RULES_HEADING).split("\n")[1:]
-    return [line[2:] for line in body if line.startswith("- ")]
+    found: list[str] = []
+    for heading in _RULES_HEADINGS:
+        body = _section(kimlik, heading).split("\n")[1:]
+        found.extend(line[2:] for line in body if line.startswith("- "))
+    return found
 
 
 class RuleRemoveArguments(BaseModel):
@@ -348,9 +371,14 @@ class MemoryRuleRemove(BaseTool):
     async def execute(self, arguments: BaseModel, context: ToolContext) -> ToolResult:
         args = RuleRemoveArguments.model_validate(arguments)
         current = read_companion(context.settings.state_dir, "kimlik", 10**6)
-        section = _section(current, _RULES_HEADING)
         target = f"- {args.text}"
-        if target not in section.split("\n")[1:]:
+        section = ""
+        for heading in _RULES_HEADINGS:
+            candidate = _section(current, heading)
+            if candidate and target in candidate.split("\n")[1:]:
+                section = candidate
+                break
+        if not section:
             return _fail(t("Bu kural Kimlik'te yok; liste yenilenip tekrar denenmeli."))
         lines = section.split("\n")
         lines.remove(target)  # aynı metin iki kez varsa yalnız ilki
@@ -448,8 +476,13 @@ class MemoryJobReceipt(BaseTool):
         # açar ve dışarı giden her aracı kalıcı onaya bağlardı. Makbuz her zaman onaylı yazılır,
         # metni iş kaydından gelir ve istemde "VERİDİR" çerçevesiyle gider (bilinen sınır).
         outcome = _write(
-            context, "isler", _add_to_section(current, _JOBS_HEADING, line, _KEEP_JOBS),
-            "job_receipt", tainted=False,
+            context,
+            "isler",
+            _add_to_section(
+                current, _JOBS_HEADINGS, line, _KEEP_JOBS, default_heading=t(_JOBS_HEADING)
+            ),
+            "job_receipt",
+            tainted=False,
         )
         if isinstance(outcome, ToolResult):
             return outcome

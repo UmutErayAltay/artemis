@@ -17,6 +17,7 @@ from artemis.channels.telegram.api import TelegramClient, TelegramError
 from artemis.channels.telegram.channel import split_text
 from artemis.config.settings import Settings
 from artemis.config.work_profile import is_local_only_profile, should_suppress_toast
+from artemis.i18n import t
 from artemis.safety.audit import AuditLog
 from artemis.tools.toast import ToastOutcome, show_toast
 
@@ -130,7 +131,7 @@ class Deliverer:
             return "error"
         try:
             if private:
-                client.send_message(chat_id, PRIVATE_WITHHELD, kind="proactive")
+                client.send_message(chat_id, t(PRIVATE_WITHHELD), kind="proactive")
                 return "withheld"
             for chunk in split_text(f"{title}\n\n{body}"):
                 client.send_message(chat_id, chunk, kind="proactive")

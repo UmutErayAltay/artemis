@@ -6,7 +6,7 @@ Config değişince çalışma zamanını kurmanın tek girişi `request_restart`
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,10 +20,17 @@ from artemis.channels.desktop.budget_bar import refresh_budget
 from artemis.channels.desktop.hotkey_manager import validate_hotkeys
 from artemis.channels.desktop.profile_bar import refresh_profile_button
 from artemis.channels.desktop.retranslate import retranslate_widgets
-from artemis.channels.desktop.settings_io import save_choices
+from artemis.channels.desktop.settings_io import SettingPath, save_choices
 from artemis.channels.desktop.thread_shutdown import drain_threads
 from artemis.channels.desktop.window_events import _restore_after_computer
-from artemis.config.settings import load_settings
+from artemis.channels.voice.piper_voices import (
+    ENGLISH_PIPER_VOICE_MISSING_NOTICE,
+    find_installed_english_piper_voice,
+    is_shipped_turkish_piper_default,
+    piper_voice_search_dirs,
+    resolve_english_stt_language,
+)
+from artemis.config.settings import Settings, load_settings
 from artemis.delta_update_client import PreparedLaunch
 from artemis.i18n import current_language, set_language, t
 from artemis.update_check import current_version
@@ -186,6 +193,51 @@ def leave_settings(window: DesktopWindow) -> bool:
     return False
 
 
+def adapt_voice_for_language_switch(
+    config_path: Path,
+    loaded: Settings,
+    values: Mapping[SettingPath, Any],
+    new_language: str,
+) -> tuple[dict[SettingPath, Any], Path | None, Path | None, str | None]:
+    """Dil Türkçeden İngilizceye geçerken varsayılan Piper sesi ve STT dilini uyarlar.
+
+    Kullanıcının açıkça seçtiği ses/dil asla ezilmez; İngilizce Piper sesi diskte yoksa mevcut
+    ses korunur ve tek satırlık uyarı anahtarı döndürülür (otomatik indirme yapılmaz).
+    """
+    adjusted = dict(values)
+    if new_language != "en" or loaded.language == "en":
+        return adjusted, None, None, None
+    piper_model_update: Path | None = None
+    piper_config_update: Path | None = None
+    notice: str | None = None
+    submitted_voice = str(adjusted.get(("voice", "piper_voice"), loaded.voice.piper_voice)).strip()
+    loaded_voice = loaded.voice.piper_voice.strip()
+    if submitted_voice == loaded_voice and is_shipped_turkish_piper_default(
+        loaded.voice.piper_voice, loaded.voice.piper_model
+    ):
+        dirs = piper_voice_search_dirs(
+            loaded.voice.piper_model,
+            config_path=config_path,
+            state_dir=loaded.state_dir,
+        )
+        installed = find_installed_english_piper_voice(dirs)
+        if installed is not None:
+            voice_id, onnx_path, json_path = installed
+            adjusted[("voice", "piper_voice")] = voice_id
+            piper_model_update = onnx_path
+            piper_config_update = json_path
+        else:
+            notice = ENGLISH_PIPER_VOICE_MISSING_NOTICE
+    submitted_stt = str(adjusted.get(("voice", "stt_language"), loaded.voice.stt_language))
+    loaded_stt = loaded.voice.stt_language
+    if submitted_stt == loaded_stt:
+        stt_explicit = "stt_language" in loaded.voice.model_fields_set
+        resolved_stt = resolve_english_stt_language(loaded_stt, explicitly_set=stt_explicit)
+        if resolved_stt != loaded_stt:
+            adjusted[("voice", "stt_language")] = resolved_stt
+    return adjusted, piper_model_update, piper_config_update, notice
+
+
 def apply_settings(window: DesktopWindow, device: int | str | None) -> None:
     """Ayar kaydı: doğrular ve yazar, yeniden kurmaz (Kaydet ya da sekmeden çıkınca kurulur)."""
     panel = window.settings_panel
@@ -194,6 +246,7 @@ def apply_settings(window: DesktopWindow, device: int | str | None) -> None:
         return
     values = panel.values()
     old_language = current_language()
+    loaded: Settings | None = None
     hotkey_error: str | None = None
     try:
         loaded = load_settings(window._config_path)
@@ -215,6 +268,14 @@ def apply_settings(window: DesktopWindow, device: int | str | None) -> None:
     if hotkey_error:
         panel.save_failed(hotkey_error)
         return
+    new = str(values.get(("language",), old_language))
+    piper_model_update: Path | None = None
+    piper_config_update: Path | None = None
+    voice_notice: str | None = None
+    if loaded is not None:
+        values, piper_model_update, piper_config_update, voice_notice = (
+            adapt_voice_for_language_switch(window._config_path, loaded, values, new)
+        )
     try:
         mcp_getter = getattr(panel, "mcp_values", None)
         written = save_choices(
@@ -224,6 +285,8 @@ def apply_settings(window: DesktopWindow, device: int | str | None) -> None:
             applications=panel.applications,
             code_agent=panel.code_agent_values(),
             stt_model=panel.stt_model_path(),
+            piper_model=piper_model_update,
+            piper_config=piper_config_update,
             mcp_servers=mcp_getter() if callable(mcp_getter) else None,
         )
     except (OSError, ValueError, KeyError, TypeError):
@@ -245,13 +308,20 @@ def apply_settings(window: DesktopWindow, device: int | str | None) -> None:
     reload_hotkeys = getattr(window, "_reload_hotkeys", None)
     if written and not window._demo and callable(reload_hotkeys):
         reload_hotkeys()
-    new = str(values.get(("language",), old_language))
     if new != current_language():
         set_language(new)
         roots: list[Any] = list(QApplication.topLevelWidgets())
         if window._tray is not None and window._tray.contextMenu() is not None:
             roots.append(window._tray.contextMenu())
         retranslate_widgets(roots, new)
+    if piper_model_update is not None or (
+        loaded is not None and values.get(("voice", "stt_language")) != loaded.voice.stt_language
+    ):
+        refresh = getattr(panel, "refresh", None)
+        if callable(refresh):
+            refresh()
+    if voice_notice is not None:
+        panel.notice.setText(t(voice_notice))
     refresh_budget(window)
 
 

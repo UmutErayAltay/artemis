@@ -24,6 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
+from artemis.i18n import t
 from artemis.tools.media_time import format_position
 from artemis.tools.platform import child_environment
 
@@ -1148,7 +1149,7 @@ class SystemControl:
             "/t",
             str(delay_seconds),
             "/c",
-            template.format(delay=delay_seconds),
+            t(template).format(delay=delay_seconds),
         ]
         completed = self._run(command, {}, "Kapatma komutu")
         if isinstance(completed, SystemOutcome):

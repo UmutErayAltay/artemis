@@ -203,7 +203,12 @@ def create_runtime(
             log.emit("undo_reconcile_error", error_type=type(error).__name__)
         try:
             # Artemis'in kendi hafıza iskeleti (ADR 0054); hata açılışı bozmaz.
-            ensure_skeleton(loaded.state_dir)
+            skeleton_lang = (
+                loaded.language
+                if "language" in loaded.model_fields_set or loaded.language == "en"
+                else None
+            )
+            ensure_skeleton(loaded.state_dir, language=skeleton_lang)
         except OSError as error:
             log.emit("companion_error", error=str(error))
         try:

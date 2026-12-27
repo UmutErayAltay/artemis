@@ -1061,6 +1061,9 @@ class DesktopBridge:
         if state.startswith("direct:"):
             self._events.put(State("voice_direct", state.removeprefix("direct:")))
             return
+        if state.startswith("tts:"):
+            self._events.put(State("voice_tts_notice", state.removeprefix("tts:")))
+            return
         if state.startswith("heard:"):
             self._events.put(State("voice_heard", state.removeprefix("heard:")))
             return

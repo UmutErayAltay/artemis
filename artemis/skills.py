@@ -28,6 +28,7 @@ from pathlib import Path
 import yaml
 
 from artemis.config.settings import Settings
+from artemis.i18n import current_language
 from artemis.safety.paths import safe_join
 
 NAME_PATTERN = re.compile(r"^[a-z0-9-]{1,40}$")
@@ -40,11 +41,17 @@ PROMPT_CHARS = 2000
 # Bundan büyük dosya okunmadan reddedilir (gövde sınırının rahat üstü, UTF-8 çok baytlı olabilir).
 _MAX_FILE_BYTES = MAX_BODY * 4 + 2000
 
-def templates() -> list[tuple[str, str]]:
+def templates(language: str | None = None) -> list[tuple[str, str]]:
     """Pakete gömülü hazır beceri şablonları: (ad, metin), ada göre sıralı."""
-    folder = resources.files("artemis") / "skill_templates"
-    found = [(f.name.removesuffix(".md"), f.read_text(encoding="utf-8"))
-             for f in folder.iterdir() if f.name.endswith(".md")]
+    lang = current_language() if language is None else language
+    root = resources.files("artemis") / "skill_templates"
+    en_dir = root / "en"
+    folder = en_dir if lang == "en" and en_dir.is_dir() else root
+    found = [
+        (f.name.removesuffix(".md"), f.read_text(encoding="utf-8"))
+        for f in folder.iterdir()
+        if f.is_file() and f.name.endswith(".md")
+    ]
     return sorted(found)
 
 
@@ -123,10 +130,15 @@ def ensure_example(settings: Settings) -> None:
     folder = skills_dir(settings)
     if not settings.skills.enabled or location_problem(settings) or folder.exists():
         return
+    lang = (
+        settings.language
+        if "language" in settings.model_fields_set or settings.language == "en"
+        else current_language()
+    )
     folder.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     try:
-        for name, text in templates():
+        for name, text in templates(lang):
             target = folder / f"{name}.md"
             try:
                 with target.open("x", encoding="utf-8", newline="") as stream:

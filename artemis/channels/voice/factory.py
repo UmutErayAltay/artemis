@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import AsyncExitStack, contextmanager, suppress
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from artemis.brain.agent_loop import RunResult
 from artemis.brain.emotion import emotion_tags_active
@@ -59,6 +59,14 @@ from artemis.channels.voice.multimodal import (
     capture_active_screen_png,
     is_voice_screen_context_allowed,
 )
+from artemis.channels.voice.piper_voices import (
+    ENGLISH_PIPER_VOICE_MISSING_NOTICE,
+    SHIPPED_DEFAULT_PIPER_VOICE,
+    find_installed_english_piper_voice,
+    is_shipped_turkish_piper_default,
+    piper_voice_search_dirs,
+    resolve_english_stt_language,
+)
 from artemis.channels.voice.silero import SileroVAD
 from artemis.channels.voice.smart_turn import SmartTurnDetector
 from artemis.channels.voice.speaker import (
@@ -76,6 +84,7 @@ from artemis.config.work_profile import (
     is_local_only_profile,
     should_mute_tts,
 )
+from artemis.i18n import current_language, t
 from artemis.tools.app_resolver import AliasStoreError, alias_store
 
 logger = logging.getLogger(__name__)
@@ -128,7 +137,60 @@ def _voice_stage(stage: str) -> Iterator[None]:
         raise
 
 
-def alias_hotword_config(settings: Settings) -> VoiceConfig:
+def _effective_language(settings: Any) -> str:
+    fields_set = getattr(settings, "model_fields_set", ())
+    configured = getattr(settings, "language", None)
+    if isinstance(configured, str) and ("language" in fields_set or configured == "en"):
+        return configured
+    return current_language()
+
+
+def resolve_voice_for_language(
+    settings: Any,
+    *,
+    config_path: Path | None = None,
+    piper_search_dirs: Sequence[Path] = (),
+) -> tuple[VoiceConfig, str | None]:
+    """İngilizce kipte varsayılan Türkçe Piper/STT ayarını kurulu İngilizceye uyarlar.
+
+    Kullanıcının açık ses/dil seçimi asla ezilmez; İngilizce Piper sesi diskte yoksa mevcut
+    ses korunur ve tek satırlık bildirim döndürülür (otomatik indirme yapılmaz).
+    """
+    voice: VoiceConfig = settings.voice
+    if _effective_language(settings) != "en":
+        return voice, None
+    updates: dict[str, Any] = {}
+    stt_explicit = "stt_language" in getattr(voice, "model_fields_set", ())
+    resolved_stt = resolve_english_stt_language(voice.stt_language, explicitly_set=stt_explicit)
+    if resolved_stt != voice.stt_language:
+        updates["stt_language"] = resolved_stt
+    notice: str | None = None
+    piper_relevant = (
+        voice.tts_backend == "piper"
+        or voice.piper_model is not None
+        or voice.piper_voice.strip() == SHIPPED_DEFAULT_PIPER_VOICE
+    )
+    if piper_relevant and is_shipped_turkish_piper_default(voice.piper_voice, voice.piper_model):
+        state_dir = getattr(settings, "state_dir", None)
+        dirs = piper_voice_search_dirs(
+            voice.piper_model,
+            config_path=config_path,
+            state_dir=state_dir if isinstance(state_dir, Path) else None,
+            extra_dirs=piper_search_dirs,
+        )
+        installed = find_installed_english_piper_voice(dirs)
+        if installed is not None:
+            voice_id, onnx_path, json_path = installed
+            updates["piper_voice"] = voice_id
+            updates["piper_model"] = onnx_path
+            updates["piper_config"] = json_path
+        else:
+            notice = t(ENGLISH_PIPER_VOICE_MISSING_NOTICE)
+    resolved = voice.model_copy(update=updates) if updates else voice
+    return resolved, notice
+
+
+def alias_hotword_config(settings: Settings, *, voice: VoiceConfig | None = None) -> VoiceConfig:
     """``stt_alias_hotwords`` açıksa öğretilmiş takma adların hedef adlarını ipucuna ekler.
 
     Yalnız kullanıcının düzelterek öğrettiği uygulamalar eklenir, katalog değil: geniş
@@ -136,22 +198,22 @@ def alias_hotword_config(settings: Settings) -> VoiceConfig:
     (100 sözcük, 2048 karakter) aşmaz; sığmayan ad atlanır. Takma ad dosyası okunamazsa ses
     yine açılır, ipucu eklenmez.
     """
-    voice = settings.voice
-    if not voice.stt_alias_hotwords or not settings.persist_memory:
-        return voice
+    active_voice = settings.voice if voice is None else voice
+    if not active_voice.stt_alias_hotwords or not settings.persist_memory:
+        return active_voice
     try:
         aliases = alias_store(settings.state_dir).load()
     except AliasStoreError as error:
         logger.warning("Takma ad ipuçları eklenemedi: %s", error)
-        return voice
-    words = list(voice.stt_hotwords)
+        return active_voice
+    words = list(active_voice.stt_hotwords)
     for name in sorted(set(aliases.values())):
         if name not in settings.applications or name in words:
             continue
         if len(words) >= 100 or sum(map(len, words)) + len(name) > 2048:
             break
         words.append(name)
-    return VoiceConfig.model_validate({**voice.model_dump(), "stt_hotwords": tuple(words)})
+    return VoiceConfig.model_validate({**active_voice.model_dump(), "stt_hotwords": tuple(words)})
 
 
 def _denoise_reason(error: Exception) -> str:
@@ -451,31 +513,35 @@ def _wrap_audio_io(
 
 
 async def _build_synthesizer(
-    runtime: Runtime, cleanup: AsyncExitStack
+    runtime: Runtime,
+    cleanup: AsyncExitStack,
+    *,
+    voice: VoiceConfig | None = None,
 ) -> tuple[SpeechSynthesizer, PiperSynthesizer | None]:
     settings = runtime.settings
+    active_voice = settings.voice if voice is None else voice
     synthesizer: SpeechSynthesizer
     local_tts: PiperSynthesizer | None = None
-    if settings.voice.tts_backend == "edge":
+    if active_voice.tts_backend == "edge":
         with _voice_stage("tts_edge"):
-            edge_tts = EdgeTTSynthesizer(settings.voice, runtime.audit)
+            edge_tts = EdgeTTSynthesizer(active_voice, runtime.audit)
         cleanup.push_async_callback(_close_optional, edge_tts)
         # Gizli yanıtların buluta gitmemesi için piper_model varken yerel sentez hazırlanır.
-        if settings.voice.piper_model:
+        if active_voice.piper_model:
             with _voice_stage("tts_piper"):
-                local_tts = PiperSynthesizer(settings.voice)
+                local_tts = PiperSynthesizer(active_voice)
                 await _prepare(local_tts)
             cleanup.push_async_callback(_close_optional, local_tts)
         # Yedek yalnız Piper modeli varken kurulur: `tts_local_fallback` varsayılan açıktır ve
         # model yokken Piper kurucusu çalışabilecek Edge sesini de kapatırdı.
-        if settings.voice.tts_local_fallback and local_tts is not None:
+        if active_voice.tts_local_fallback and local_tts is not None:
             synthesizer = FallbackSynthesizer(edge_tts, local_tts)
         else:
             synthesizer = edge_tts
-    elif settings.voice.tts_backend == "ema":
+    elif active_voice.tts_backend == "ema":
         with _voice_stage("tts_ema"):
-            primary_tts = EmaSynthesizer(settings.voice)
-        has_piper_fallback = bool(settings.voice.tts_local_fallback and settings.voice.piper_model)
+            primary_tts = EmaSynthesizer(active_voice)
+        has_piper_fallback = bool(active_voice.tts_local_fallback and active_voice.piper_model)
         try:
             with _voice_stage("tts_ema"):
                 await _prepare(primary_tts)
@@ -485,7 +551,7 @@ async def _build_synthesizer(
                 raise
             logger.warning("EMA ses motoru hazırlanamadı, Piper'a geçiliyor: %s", error)
             with _voice_stage("tts_piper"):
-                local_tts = PiperSynthesizer(settings.voice)
+                local_tts = PiperSynthesizer(active_voice)
                 await _prepare(local_tts)
             cleanup.push_async_callback(_close_optional, local_tts)
             return local_tts, local_tts
@@ -493,18 +559,18 @@ async def _build_synthesizer(
         primary_tts.keep_warm()
         if has_piper_fallback:
             with _voice_stage("tts_piper"):
-                local_tts = PiperSynthesizer(settings.voice)
+                local_tts = PiperSynthesizer(active_voice)
                 await _prepare(local_tts)
             cleanup.push_async_callback(_close_optional, local_tts)
             synthesizer = FallbackSynthesizer(primary_tts, local_tts)
         else:
             synthesizer = primary_tts
-    elif settings.voice.tts_backend == "cloud":
+    elif active_voice.tts_backend == "cloud":
         with _voice_stage("tts_cloud"):
-            endpoint_id = settings.voice.tts_cloud_endpoint
+            endpoint_id = active_voice.tts_cloud_endpoint
             saved = cloud_tts_model(settings)
             cloud_tts = CloudSpeechSynthesizer(
-                settings.voice,
+                active_voice,
                 endpoint_id,
                 settings.endpoints[endpoint_id],
                 runtime.audit,
@@ -514,21 +580,21 @@ async def _build_synthesizer(
             )
         cleanup.push_async_callback(_close_optional, cloud_tts)
         # Gizli yanıtların buluta gitmemesi için piper_model varken yerel sentez hazırlanır.
-        if settings.voice.piper_model:
+        if active_voice.piper_model:
             with _voice_stage("tts_piper"):
-                local_tts = PiperSynthesizer(settings.voice)
+                local_tts = PiperSynthesizer(active_voice)
                 await _prepare(local_tts)
             cleanup.push_async_callback(_close_optional, local_tts)
         # Ücretsiz model süresi dolduğunda veya kota sınırında yerel Piper'a düşülür.
-        if settings.voice.tts_local_fallback and local_tts is not None:
+        if active_voice.tts_local_fallback and local_tts is not None:
             synthesizer = FallbackSynthesizer(
-                cloud_tts, local_tts, strip_tags=emotion_tags_active(settings.voice)
+                cloud_tts, local_tts, strip_tags=emotion_tags_active(active_voice)
             )
         else:
             synthesizer = cloud_tts
     else:
         with _voice_stage("tts_piper"):
-            local_tts = PiperSynthesizer(settings.voice)
+            local_tts = PiperSynthesizer(active_voice)
             await _prepare(local_tts)
         cleanup.push_async_callback(_close_optional, local_tts)
         synthesizer = local_tts
@@ -573,26 +639,29 @@ async def build_voice_controller(
     burada bağlanmaz; onay yalnız ``create_runtime``'a verilen ekran onayıdır.
     """
     settings = runtime.settings
+    effective_voice, voice_notice = resolve_voice_for_language(settings)
+    if voice_notice is not None:
+        on_state("tts:en_voice_missing")
     with _voice_stage("denoiser"):
-        denoiser = await _build_denoiser(settings.voice, on_state)
+        denoiser = await _build_denoiser(effective_voice, on_state)
     # Gürültü engelleme açıksa mikrofon yerel 48 kHz yakalanır (modelin doğal hızı, >8 kHz bilgi
     # korunur); açılamazsa adaptör uyarıyla 16 kHz'e döner. Aşağı akış hep 16 kHz görür.
     async with AsyncExitStack() as cleanup:
         microphone, sink = _wrap_audio_io(
-            settings.voice, denoiser, microphone, sink, on_state, cleanup
+            effective_voice, denoiser, microphone, sink, on_state, cleanup
         )
         cloud_recognizer: OpenAICompatibleTranscriber | None = None
-        if settings.voice.stt_mode == "hybrid":
+        if effective_voice.stt_mode == "hybrid":
             with _voice_stage("stt_cloud"):
-                endpoint_id = settings.voice.stt_cloud_endpoint
+                endpoint_id = effective_voice.stt_cloud_endpoint
                 cloud_recognizer = OpenAICompatibleTranscriber(
-                    alias_hotword_config(settings), endpoint_id,
+                    alias_hotword_config(settings, voice=effective_voice), endpoint_id,
                     settings.endpoints[endpoint_id], runtime.audit,
                 )
         with _voice_stage("stt_whisper"):
-            local_voice = alias_hotword_config(settings)
+            local_voice = alias_hotword_config(settings, voice=effective_voice)
             # Gemini'de bilgisayar kipi ve yedek yerel metinle çalışır; adlar kalmalı (ADR 0109).
-            gemini = settings.voice.stt_cloud_protocol == "gemini"
+            gemini = effective_voice.stt_cloud_protocol == "gemini"
             if cloud_recognizer is not None and not gemini:
                 # Hybrid'de yerel tanıyıcı yalnız uyandırmaya karar verir; tam hotword listesi
                 # "Artemis tarayıcı" gibi kuyruk halüsinasyonu üretiyordu (ADR 0079 eki).
@@ -605,25 +674,27 @@ async def build_voice_controller(
         recognizer, cloud_recognizer, should_use_cloud = _setup_game_mode(
             runtime, whisper, local_voice, cloud_recognizer, on_state, cleanup,
         )
-        synthesizer, local_tts = await _build_synthesizer(runtime, cleanup)
+        synthesizer, local_tts = await _build_synthesizer(
+            runtime, cleanup, voice=effective_voice
+        )
         with _voice_stage("live_transcript"):
-            live = await _build_live_transcriber(settings.voice, on_state)
+            live = await _build_live_transcriber(effective_voice, on_state)
         with _voice_stage("wake"):
-            wake_spotter = await build_wake_spotter(settings.voice, on_state)
+            wake_spotter = await build_wake_spotter(effective_voice, on_state)
         if wake_spotter is not None:
             cleanup.callback(wake_spotter.close)
         speaker_verifier: SpeakerVerifier | None = None
-        if settings.voice.speaker_print:
+        if effective_voice.speaker_print:
             with _voice_stage("speaker"):
                 speaker_verifier = await build_speaker_verifier(
-                    settings.voice, settings.state_dir, on_state
+                    effective_voice, settings.state_dir, on_state
                 )
         if speaker_verifier is not None:
             cleanup.callback(speaker_verifier.close)
         with _voice_stage("vad"):
-            vad = build_vad(settings.voice, on_state)
+            vad = build_vad(effective_voice, on_state)
         with _voice_stage("turn_detector"):
-            turn_detector = build_turn_detector(settings.voice, on_state)
+            turn_detector = build_turn_detector(effective_voice, on_state)
         def capture_screen() -> bytes | None:
             live_settings = _live_settings(runtime)
             if not is_voice_screen_context_allowed(live_settings):
@@ -635,14 +706,14 @@ async def build_voice_controller(
 
         controller = VoiceController(
             runtime.runner,
-            settings.voice,
+            effective_voice,
             microphone,
             vad,
             recognizer,
             synthesizer,
             sink,
             run_command=run_command,
-            stream_responses=settings.voice.streaming,
+            stream_responses=effective_voice.streaming,
             on_state=on_state,
             on_timing=on_timing,
             on_event=on_event,
@@ -675,12 +746,13 @@ async def build_dictation_recognizer(
     sesi `telegram_audio`, ADR 0064). Hazırlık engelleyicidir, `to_thread` ile yapılır."""
     settings = runtime.settings
     profile = _live_profile(runtime)
+    effective_voice, _ = resolve_voice_for_language(settings)
     # Dikte (dictation_audio) komut yolu değildir: uygulama/komut hotword listesi sessizlikte
     # sahte uygulama adları uydurabildiği için yalnız yerel diktede temizlenir.
     voice = (
-        settings.voice.model_copy(update={"stt_hotwords": ()})
+        effective_voice.model_copy(update={"stt_hotwords": ()})
         if content_kind == "dictation_audio"
-        else alias_hotword_config(settings)
+        else alias_hotword_config(settings, voice=effective_voice)
     )
     if settings.voice.stt_mode == "hybrid" and not is_local_only_profile(profile):
         endpoint_id = settings.voice.stt_cloud_endpoint
