@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from artemis.i18n import current_language, translate_source
 from artemis.memory.sqlite_schema import ensure_schema
 
 COMPANION_FILES = {
@@ -34,11 +35,12 @@ def companion_dir(state_dir: Path) -> Path:
     return state_dir / "hafiza"
 
 
-def ensure_skeleton(state_dir: Path) -> list[str]:
+def ensure_skeleton(state_dir: Path, *, language: str | None = None) -> list[str]:
     """Eksik dosyaları "x" kipiyle açar: var olan kullanıcı/Artemis içeriği ASLA ezilmez.
 
     Symlink reddedilir; yoksa hafıza klasörü bağlantı üzerinden state_dir dışına yazardı.
     """
+    lang = current_language() if language is None else language
     state_dir.mkdir(parents=True, exist_ok=True)
     folder = companion_dir(state_dir)
     # mkdir'den ÖNCE: bağlantı hedefinde klasör oluşturmak state_dir dışına yazmaktır.
@@ -52,7 +54,7 @@ def ensure_skeleton(state_dir: Path) -> list[str]:
             raise OSError(f"{name} sembolik bağlantı olamaz.")
         try:
             with target.open("x", encoding="utf-8", newline="") as stream:
-                stream.write(_TEMPLATES[key])
+                stream.write(translate_source(_TEMPLATES[key], lang))
         except FileExistsError:
             continue
         created.append(name)

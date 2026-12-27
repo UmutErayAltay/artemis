@@ -246,7 +246,7 @@ class FakeTelegram:
                 return 200, {"ok": True, "result": self._poll(body.get("offset"))}
             if method in {"sendMessage", "sendPhoto"}:
                 return 200, {"ok": True, "result": self._send(body)}
-            if method in {"editMessageText", "answerCallbackQuery"}:
+            if method in {"editMessageText", "answerCallbackQuery", "setMyCommands"}:
                 return 200, {"ok": True, "result": True}
             return 404, {"ok": False, "description": "Not Found"}
 

@@ -27,6 +27,7 @@ from artemis.brain.conversation import ConversationContext
 from artemis.channels.runner import CommandRunner
 from artemis.channels.runtime import Runtime
 from artemis.config.settings import BriefingConfig, TriggerConfig
+from artemis.i18n import t
 from artemis.proactive.daily_summary import build_summary, summary_path, write_summary
 from artemis.proactive.delivery import Deliverer, DeliveryOutcome
 from artemis.proactive.event_triggers import (
@@ -269,8 +270,8 @@ class ProactiveScheduler:
                 event_id=event_id,
                 scheduled_for=scheduled,
                 kind="routine",
-                title="Rutin zamanı",
-                body=f"{name} rutininin zamanı. Çalıştırılsın mı?",
+                title=t("Rutin zamanı"),
+                body=t("{name} rutininin zamanı. Çalıştırılsın mı?").format(name=name),
                 private=False,
                 routine=name,
             )
@@ -353,8 +354,10 @@ class ProactiveScheduler:
             event_id=event_id,
             scheduled_for=scheduled,
             kind="daily_summary",
-            title="Günün özeti hazır",
-            body=f"{day.isoformat()} özeti state_dir/gunluk klasörüne yazıldı.",
+            title=t("Günün özeti hazır"),
+            body=t("{day} özeti state_dir/gunluk klasörüne yazıldı.").format(
+                day=day.isoformat()
+            ),
             private=True,
             summary_day=day.isoformat(),
             local_only=True,  # kullanıcının etkinliği: Telegram'a hiç gitmez
@@ -613,14 +616,16 @@ class ProactiveScheduler:
     async def _deliver_reminder(self, reminder: Reminder, *, late: bool) -> DeliveryOutcome:
         body = reminder.text
         if late:
-            body += f"\n(Gecikmeli: {format_local(reminder.due_at, self.tz)} için kurulmuştu.)"
+            body += "\n" + t("(Gecikmeli: {due} için kurulmuştu.)").format(
+                due=format_local(reminder.due_at, self.tz)
+            )
         if reminder.created_tainted:
-            body += "\n(Bu hatırlatma dış bir içerik okunduktan sonra kuruldu.)"
+            body += "\n" + t("(Bu hatırlatma dış bir içerik okunduktan sonra kuruldu.)")
         return await self.deliverer.deliver(
             event_id=reminder_event_id(reminder.id),
             scheduled_for=reminder.due_at,
             kind="reminder",
-            title="Hatırlatma",
+            title=t("Hatırlatma"),
             body=body,
             private=reminder.created_private,
         )
@@ -635,13 +640,17 @@ class ProactiveScheduler:
             for item in missed[:MISSED_LIST_LIMIT]
         ]
         if len(missed) > MISSED_LIST_LIMIT:
-            lines.append(f"... ve {len(missed) - MISSED_LIST_LIMIT} hatırlatma daha.")
+            lines.append(
+                t("... ve {count} hatırlatma daha.").format(
+                    count=len(missed) - MISSED_LIST_LIMIT
+                )
+            )
         outcome = await self.deliverer.deliver(
             event_id=event_id,
             scheduled_for=now,
             kind="missed_summary",
-            title=f"Kaçırılan {len(missed)} hatırlatma",
-            body="Artemis kapalıyken zamanı geçti:\n" + "\n".join(lines),
+            title=t("Kaçırılan {count} hatırlatma").format(count=len(missed)),
+            body=t("Artemis kapalıyken zamanı geçti:") + "\n" + "\n".join(lines),
             private=any(item.created_private for item in missed),
         )
         self._finish(event_id, now, outcome, "completed")
@@ -665,20 +674,24 @@ class ProactiveScheduler:
             agent, ConversationContext(0, live_settings.context_token_budget)
         )
         local = format_local(scheduled, self.tz)
-        text = BRIEFING_PREFIX + f"Brifing «{briefing.name}» ({local}): {briefing.prompt}"
+        text = t(BRIEFING_PREFIX) + t("Brifing «{name}» ({local}): {prompt}").format(
+            name=briefing.name, local=local, prompt=briefing.prompt
+        )
         result = await runner.run(text, unattended=True)
         record = result.record
         if record is None:
-            body = f"Brifing tamamlanmadı ({result.stop_reason})."
+            body = t("Brifing tamamlanmadı ({stop_reason}).").format(
+                stop_reason=result.stop_reason
+            )
             private = False
         else:
-            body = result.text or "(boş yanıt)"
+            body = result.text or t("(boş yanıt)")
             private = record.answer_private
         outcome = await self.deliverer.deliver(
             event_id=f"briefing:{briefing.name}",
             scheduled_for=scheduled,
             kind="briefing",
-            title=f"Brifing · {briefing.name}",
+            title=t("Brifing · {name}").format(name=briefing.name),
             body=body,
             private=private,
         )

@@ -34,6 +34,7 @@ from artemis.channels.desktop.projects_panel import status_label
 from artemis.channels.desktop.steps import step_line
 from artemis.channels.desktop.text_viewer import open_text_file
 from artemis.channels.desktop.window_status import choose_screen
+from artemis.channels.voice.piper_voices import ENGLISH_PIPER_VOICE_MISSING_NOTICE
 from artemis.config.settings import load_settings
 from artemis.config.work_profile import should_suppress_toast
 from artemis.i18n import t
@@ -377,6 +378,9 @@ def handle_state(window: DesktopWindow, event: State) -> None:
             window._append_chat("Artemis", msg)
     elif event.state == "voice_direct":
         window._append_chat("Artemis", _direct_audio_notice(event.message))
+    elif event.state == "voice_tts_notice":
+        if event.message == "en_voice_missing":
+            window._append_chat("Artemis", t(ENGLISH_PIPER_VOICE_MISSING_NOTICE))
     elif event.state == "voice_error":
         window._append_chat("Artemis", event.message)
         window.pet.flash_error()

@@ -19,6 +19,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from artemis.i18n import t
 from artemis.proactive.triggers import sanitize_name
 
 # Bir günlük özet için en çok bu kadar bayt ve satır taranır (denetim dosyası 20 MB'a kadar
@@ -220,7 +221,7 @@ def build_summary(
                     paths = [args.get(n) for n in ("source", "destination", "path", "new_name")]
                     shown = " → ".join(_text(p, 160) for p in paths if isinstance(p, str))
                     if len(files) < MAX_LISTED_FILES:
-                        files.append(f"{shown} ({verb})")
+                        files.append(f"{shown} ({t(verb)})")
             elif result.get("status") != "denied":
                 tools_failed[label] += 1
         elif name == "approval" and event.get("approved") is False:
@@ -228,18 +229,24 @@ def build_summary(
         elif name == "code_agent_done":
             if len(jobs) < MAX_LISTED_JOBS:
                 jobs.append(
-                    f"Kod işi {_text(event.get('project'), 60) or '?'}: "
-                    f"{_text(event.get('status'), 30) or '?'}"
+                    t("Kod işi {project}: {status}").format(
+                        project=_text(event.get("project"), 60) or "?",
+                        status=_text(event.get("status"), 30) or "?",
+                    )
                 )
             else:
                 other["kod işi (listelenmeyen)"] += 1
         elif name == "research_end":
             if len(jobs) < MAX_LISTED_JOBS:
-                jobs.append(f"Araştırma: {_text(event.get('status'), 30) or '?'}")
+                jobs.append(
+                    t("Araştırma: {status}").format(
+                        status=_text(event.get("status"), 30) or "?"
+                    )
+                )
             else:
                 other["araştırma (listelenmeyen)"] += 1
         elif name == "routine_run_end":
-            state = "tamamlandı" if event.get("completed") is True else "yarıda kaldı"
+            state = t("tamamlandı") if event.get("completed") is True else t("yarıda kaldı")
             if len(routines) < MAX_LISTED_JOBS:
                 routines.append(f"{_text(event.get('name'), 60) or '?'}: {state}")
         elif name in _OTHER_LABELS:
@@ -248,40 +255,65 @@ def build_summary(
     if not (turns or tools_ok or tools_failed or files_total or jobs or routines or denied
             or other or reminders):
         return None
-    lines = [f"# Gün özeti · {day.isoformat()}"]
+    lines = [t("# Gün özeti · {day}").format(day=day.isoformat())]
     if late_at:
-        lines.append(f"_gecikmeli: bu özet {_text(late_at, 40)} civarı üretildi_")
+        lines.append(
+            t("_gecikmeli: bu özet {late_at} civarı üretildi_").format(
+                late_at=_text(late_at, 40)
+            )
+        )
     if truncated:
-        lines.append("_Denetim kaydı tarama sınırını aştı; bu özet eksik olabilir._")
+        lines.append(t("_Denetim kaydı tarama sınırını aştı; bu özet eksik olabilir._"))
     if turns:
-        lines += ["", "## Konuşma", ", ".join(f"{k} {v}" for k, v in turns.items())]
+        lines += [
+            "",
+            t("## Konuşma"),
+            ", ".join(f"{t(k, context='daily_summary')} {v}" for k, v in turns.items()),
+        ]
     used = tools_ok + tools_failed
     if used:
-        lines += ["", "## Araçlar"]
+        lines += ["", t("## Araçlar")]
         for tool, count in used.most_common(MAX_LISTED_TOOLS):
             failed = tools_failed[tool]
-            lines.append(f"- {tool}: {count}" + (f" ({failed} başarısız)" if failed else ""))
+            suffix = (
+                " (" + t("{failed} başarısız").format(failed=failed) + ")"
+                if failed
+                else ""
+            )
+            lines.append(f"- {tool}: {count}{suffix}")
         if len(used) > MAX_LISTED_TOOLS:
-            lines.append(f"- ... ve {len(used) - MAX_LISTED_TOOLS} araç daha")
+            lines.append(
+                t("- ... ve {count} araç daha").format(count=len(used) - MAX_LISTED_TOOLS)
+            )
     if files:
-        lines += ["", "## Dosyalar"] + [f"- {item}" for item in files]
+        lines += ["", t("## Dosyalar")] + [f"- {item}" for item in files]
         if files_total > len(files):
-            lines.append(f"- ... ve {files_total - len(files)} işlem daha")
+            lines.append(
+                t("- ... ve {count} işlem daha").format(count=files_total - len(files))
+            )
     if jobs:
-        lines += ["", "## Arka plan işleri"] + [f"- {item}" for item in jobs]
+        lines += ["", t("## Arka plan işleri")] + [f"- {item}" for item in jobs]
     if routines:
-        lines += ["", "## Rutinler"] + [f"- {item}" for item in routines]
+        lines += ["", t("## Rutinler")] + [f"- {item}" for item in routines]
     if reminders:
         names = {"delivered": "iletildi", "missed": "kaçırıldı", "failed": "iletilemedi"}
-        lines += ["", "## Hatırlatmalar", ", ".join(
-            f"{names.get(k, k)} {v}" for k, v in sorted(reminders.items())
+        lines += ["", t("## Hatırlatmalar"), ", ".join(
+            f"{t(names[k]) if k in names else k} {v}" for k, v in sorted(reminders.items())
         )]
     if denied:
-        lines += ["", "## Reddedilen onaylar", ", ".join(f"{k} {v}" for k, v in denied.items())]
+        lines += [
+            "",
+            t("## Reddedilen onaylar"),
+            ", ".join(f"{k} {v}" for k, v in denied.items()),
+        ]
     if other:
-        lines += ["", "## Diğer", ", ".join(f"{k} {v}" for k, v in other.items())]
+        lines += [
+            "",
+            t("## Diğer"),
+            ", ".join(f"{t(k, context='daily_summary')} {v}" for k, v in other.items()),
+        ]
     if cost > 0:
-        lines += ["", f"Model harcaması: ${cost:.4f}"]
+        lines += ["", t("Model harcaması: ${cost}").format(cost=f"{cost:.4f}")]
     return "\n".join(lines) + "\n"
 
 
