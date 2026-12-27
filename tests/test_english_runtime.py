@@ -121,7 +121,10 @@ def test_risky_command_is_understood_and_asked(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     ["unsubscribe from this channel", "order pizza", "order two pizzas", "post comment",
-     "deactivate my account", "cancel my subscription", "send money to Ali"],
+     "deactivate my account", "cancel my subscription", "send money to Ali",
+     "order toys", "order ink", "order office chairs", "cancel my Netflix premium subscription",
+     "send Ali fifty dollars", "wire $50 to Ali", "look at the report and email Bob the numbers",
+     "then email Bob the file"],
 )
 def test_more_risky_commands_need_yes(text: str) -> None:
     assert needs_yes(text)

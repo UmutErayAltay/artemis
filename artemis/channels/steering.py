@@ -184,7 +184,9 @@ _NEGATED = re.compile(
 )
 # Güvenlik kuralları izni kullanıcının sözünden okur; hoparlördeki ses bu izni veremez.
 # `grants_…` o kuralların kendisidir, bu liste onların bakmadığı ödeme/onay düğmelerini ekler.
-_CONTACT = re.compile(r"(?<!\w)(?:gonder|yoll[au]|mesaj|yorum|submit|send)")
+_CONTACT = re.compile(r"(?<!\w)(?:gonder|yoll[au]|mesaj|yorum|submit|send|"
+    # İzin kuralı dar kalır (yalnız cümle başı); burada fazladan sormak güvenli yöndür.
+    r"(?:and|then|please|you|to) e[ -]?mail (?=\w))")
 _GRAVE = re.compile(
     r"(?<!\w)(?:paylas|yayinla|satin al|siparis|ode(?!v)|oduyor|havale|transfer|"
     r"sil(?!eg)|kaldir|confirm|accept|delete|buy|"
@@ -194,8 +196,10 @@ _GRAVE = re.compile(
     r"donate|uninstall|erase|wipe|unfriend|"
     r"post (?:it|this|that|the|a|an|my|on|to|comment)(?!\w)|"
     r"(?:place|submit|complete|confirm) (?:\w+ )?order|"
-    r"order (?:me|it|this|that|the|a|an|some)(?!\w)|(?<!in )order (?!by|of|in|to)\w|"
-    r"cancel (?:\w+ )?(?:subscription|order|account|membership)|send (?:\w+ ){0,2}?money|"
+    r"order (?:me|it|this|that|the|a|an|some)(?!\w)|(?<!in )order (?!(?:by|of|in|to)(?!\w))\w|"
+    r"cancel (?:\w+ ){0,4}?(?:subscription|order|account|membership|plan)|"
+    r"(?:send|wire) (?:\w+ ){0,4}?(?:money|dollars?|bucks|euros?|pounds?|liras?)|"
+    r"(?:send|wire) [^,;!?]*[$€£₺]|"
     r"(?:clear|reset|format) (?:\w+ ){0,3}?(?:history|cookies|cache|data|disk|drive|settings|all|"
     r"everything|password|account)|empty (?:\w+ )?(?:trash|recycle)|sign (?:me )?up)"
 )
