@@ -38,3 +38,6 @@ def test_spec_collects_the_piper_module_the_app_imports():
     adapter = (ROOT / "artemis/channels/voice/adapters.py").read_text(encoding="utf-8")
     assert 'import_module("piper_tts")' in adapter
     assert '    "piper_tts",\n' in spec and '["piper_tts.espeakbridge"]' in spec
+    # Yayın iş akışı da aynı adı denetler; eski adla 0.3.0 kurucusu boşuna durdu.
+    release = (ROOT / ".github/workflows/release-windows.yml").read_text(encoding="utf-8")
+    assert "_internal/piper_tts/espeakbridge.pyd" in release
