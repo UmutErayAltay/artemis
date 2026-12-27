@@ -44,6 +44,19 @@ _CONTINUOUS_OFF_VERBS = ("kapat", "cik", "bitir", "durdur")
 _VERB_SUFFIXES = {"", "in", "un", "yin", "elim", "alim", "yelim", "sene", "sana", "er", "ar"}
 _CONTINUOUS_OFF = {("normal", "moda", "gec"), ("normal", "moda", "don")}
 
+_CONTINUOUS_EN = {
+    tuple(_fold(word) for word in phrase.split()): on
+    for on, phrases in (
+        (True, ("continuous listening on", "turn on continuous listening",
+                "turn continuous listening on", "start continuous listening",
+                "enable continuous listening", "keep listening")),
+        (False, ("continuous listening off", "turn off continuous listening",
+                 "turn continuous listening off", "stop continuous listening",
+                 "disable continuous listening", "stop listening continuously")),
+    )
+    for phrase in phrases
+}
+
 PRIVATE_REMOTE_TTS_NOTICE = "Bu yanıt gizli içerik taşıdığı için bulut sesine gönderilmedi."
 MAX_DIRECT_AUDIO_BYTES = 2_000_000
 
@@ -151,12 +164,15 @@ def continuous_toggle(
     words = [_fold(word) for word in speech_words(transcript)]
     if tuple(words) in _CONTINUOUS_OFF:
         return False
-    if len(words) > _CONTINUOUS_MAX_WORDS or not any(
+    english = _CONTINUOUS_EN.get(tuple(word for word in words if word != _fold("please")))
+    if english is False:
+        return False
+    if english is None and (len(words) > _CONTINUOUS_MAX_WORDS or not any(
         # z/s her konumda eşit: "gezintisiz" ile "kesintisiz" yalnız g/k farkıyla eşleşir.
         _edit_distance(word.replace("z", "s"), key, 1) <= 1
         for word in words
         for key in _CONTINUOUS_KEYS
-    ):
+    )):
         return None
 
     def has_verb(stems: tuple[str, ...]) -> bool:
@@ -166,8 +182,8 @@ def continuous_toggle(
             for stem in stems
         )
 
-    on = has_verb(_CONTINUOUS_ON_VERBS)
-    off = has_verb(_CONTINUOUS_OFF_VERBS)
+    on = english or has_verb(_CONTINUOUS_ON_VERBS)
+    off = not english and has_verb(_CONTINUOUS_OFF_VERBS)
     if on == off:
         return None
     # TV/arka plan konuşmasının sürekli dinlemeyi açmaması için kipi açma
