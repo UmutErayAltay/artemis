@@ -24,7 +24,7 @@ from artemis.channels.desktop.bridge import Approval
 from artemis.channels.desktop.tool_titles import tool_display
 from artemis.channels.notice import split_approval_notice
 from artemis.computer.actions import mask_screen_secrets
-from artemis.i18n import localize, t
+from artemis.i18n import t
 
 
 def _argument_text(value: Any) -> str:
@@ -208,7 +208,7 @@ class ApprovalDialog(QDialog):
         spec = item.arguments.get("spec")
         if item.tool_name != "code_agent_start" or not isinstance(spec, dict):
             return
-        lines = localize(str(spec.get("approval_text", ""))).split("\n")
+        lines = str(spec.get("approval_text", "")).split("\n")
         head, warn = lines[:4], lines[4:]
         if head and any(head):
             self.approval_text_label = QLabel("\n".join(head))

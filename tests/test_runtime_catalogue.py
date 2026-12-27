@@ -10,6 +10,7 @@ from collections import Counter
 from functools import cache
 from pathlib import Path
 
+from artemis import i18n
 from artemis.i18n import catalog, translate_source
 
 ROOT = Path(__file__).parents[1] / "artemis"
@@ -101,3 +102,22 @@ def test_runtime_templates_do_not_shadow_each_other() -> None:
 def test_exact_keys_translate_to_their_own_value() -> None:
     wrong = [k for k, v in _runtime().items() if not _fields(k) and translate_source(k, "en") != v]
     assert wrong == []
+
+
+def test_every_runtime_template_survives_localize() -> None:
+    """Çıkış sınırı gerçek katalogla her iletiyi kendi karşılığına çevirir (gölgeleme yok)."""
+    catalogue = json.loads(
+        (Path(i18n.__file__).parent / "en" / "runtime.json").read_text(encoding="utf-8")
+    )
+    i18n.set_language("en")
+    try:
+        wrong = []
+        for source, english in catalogue.items():
+            names = set(re.findall(r"\{(\w+)\}", source))
+            values = {name: f"x{index}" for index, name in enumerate(sorted(names))}
+            fixed = sum(map(str.isalpha, re.sub(r"\{[^}]*\}", "", source)))
+            if fixed >= 8 and i18n.localize(source.format(**values)) != english.format(**values):
+                wrong.append(source)
+        assert not wrong
+    finally:
+        i18n.set_language("tr")

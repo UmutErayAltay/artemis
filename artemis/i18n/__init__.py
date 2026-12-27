@@ -233,9 +233,10 @@ def _known_message(text: str) -> str | None:
         return exact
     best: tuple[int, str, dict[str, str]] | None = None
     for ctx, tr_re, _en_re, raw_key, _tr_clean, en_clean in _template_patterns():
-        fixed = sum(map(str.isalpha, re.sub(r"\{[^}]*\}", "", raw_key)))
+        literal = re.sub(r"\{[^}]*\}", "", raw_key)
+        fixed = len(literal)
         # Neredeyse yalnız yer tutucu olan kalıp ("{ad}: {değer}") her metne uyardı.
-        if ctx is not None or fixed < 8 or (best is not None and fixed <= best[0]):
+        if ctx is not None or sum(map(str.isalpha, literal)) < 8 or (best is not None and fixed <= best[0]):
             continue
         if (match := tr_re.fullmatch(text)) is not None:
             best = (fixed, en_clean, match.groupdict())
