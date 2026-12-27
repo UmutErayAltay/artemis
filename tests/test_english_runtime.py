@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import pytest
 
 from artemis import i18n
+from artemis.brain.strict_rules import grants_contact
 from artemis.channels import steering
 from artemis.channels.steering import needs_yes
 from artemis.computer.actions import (
@@ -18,6 +19,7 @@ from artemis.computer.actions import (
     VERIFY_PROMPT_UIA,
     in_user_language,
 )
+from artemis.computer.draw_request import drawing_request
 from artemis.computer.planner import STRATEGIST_PROMPT
 
 PROMPTS = (
@@ -114,3 +116,37 @@ def test_settings_tab_shows_ampersand() -> None:
 def test_risky_command_is_understood_and_asked(text: str) -> None:
     """Riskli söz komut sayılmazsa soru yerine "anlamadım" denirdi."""
     assert steering._COMMAND_EN.search(text) and needs_yes(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["unsubscribe from this channel", "order pizza", "order two pizzas", "post comment",
+     "deactivate my account", "cancel my subscription", "send money to Ali"],
+)
+def test_more_risky_commands_need_yes(text: str) -> None:
+    assert needs_yes(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["open sharepoint", "open the shared folder", "sort in ascending order", "sort in order",
+     "order by date"],
+)
+def test_lookalikes_do_not_need_yes(text: str) -> None:
+    assert not needs_yes(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["check my calendar and email messages", "compare my phone and email history",
+     "show my phone and email addresses", "don't open outlook and email Bob"],
+)
+def test_email_noun_does_not_grant_sending(text: str) -> None:
+    assert not grants_contact(text)
+
+
+@pytest.mark.parametrize(
+    "text", ["sketch me an outline of my essay", "paint a picture of the market situation"]
+)
+def test_figurative_sketch_is_not_a_drawing(text: str) -> None:
+    assert drawing_request(text) is None

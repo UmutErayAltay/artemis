@@ -24,7 +24,6 @@ from artemis.channels import cli
 from artemis.channels.desktop.window_restart import adapt_voice_for_language_switch
 from artemis.channels.runtime import create_runtime
 from artemis.channels.telegram.channel import telegram_commands
-from artemis.channels.voice import factory as voice_factory
 from artemis.config.settings import (
     BriefingConfig,
     ProactiveConfig,
@@ -350,116 +349,49 @@ def _write_fake_piper(models_dir: Path, voice_id: str) -> tuple[Path, Path]:
     return onnx, cfg
 
 
-def test_item3_english_voice_switch_picks_installed_or_notifies_and_respects_explicit(
-    tmp_path: Path,
-) -> None:
-    i18n.set_language("en")
-    models_dir = tmp_path / "models"
-    tr_onnx, tr_json = _write_fake_piper(models_dir, "tr_TR-dfki-medium")
-    cfg_path = tmp_path / "config.yaml"
-
-    # 1) İngilizce Piper kurulu değilken mevcut ses korunur, indirme yok, tek satır uyarı verilir.
-    settings_default = Settings(
-        language="en",
-        state_dir=tmp_path / "state",
-        voice=VoiceConfig(
-            tts_backend="piper",
-            piper_voice="tr_TR-dfki-medium",
-            piper_model=tr_onnx,
-            piper_config=tr_json,
-            stt_language="tr_en",
-        ),
-    )
-    resolved_missing, notice = voice_factory.resolve_voice_for_language(
-        settings_default, config_path=cfg_path
-    )
-    assert resolved_missing.piper_voice == "tr_TR-dfki-medium"
-    assert resolved_missing.piper_model == tr_onnx
-    assert resolved_missing.stt_language == "en"
-    assert notice is not None and "Settings > Voice" in notice
-
-    # 2) Katalogdaki İngilizce Piper diskte kuruluysa otomatik seçilir ve uyarı gerekmez.
-    en_onnx, en_json = _write_fake_piper(models_dir, "en_US-lessac-medium")
-    resolved_installed, notice_installed = voice_factory.resolve_voice_for_language(
-        settings_default, config_path=cfg_path
-    )
-    assert resolved_installed.piper_voice == "en_US-lessac-medium"
-    assert resolved_installed.piper_model == en_onnx
-    assert resolved_installed.piper_config == en_json
-    assert resolved_installed.stt_language == "en"
-    assert notice_installed is None
-
-    # 3) Kullanıcının açık ses/STT seçimi asla ezilmez.
-    custom_onnx, custom_json = _write_fake_piper(models_dir, "tr_TR-fahrettin-medium")
-    settings_explicit = Settings(
-        language="en",
-        state_dir=tmp_path / "state",
-        voice=VoiceConfig(
-            tts_backend="piper",
-            piper_voice="tr_TR-fahrettin-medium",
-            piper_model=custom_onnx,
-            piper_config=custom_json,
-            stt_language="tr",
-        ),
-    )
-    resolved_explicit, notice_explicit = voice_factory.resolve_voice_for_language(
-        settings_explicit, config_path=cfg_path
-    )
-    assert resolved_explicit.piper_voice == "tr_TR-fahrettin-medium"
-    assert resolved_explicit.piper_model == custom_onnx
-    assert resolved_explicit.stt_language == "tr"
-    assert notice_explicit is None
-
-    # 4) Ayarlar dil geçişi yardımcısı (`window_restart`) da aynı kuralı uygular.
-    loaded_tr = Settings(
-        language="tr",
-        state_dir=tmp_path / "state",
-        voice=VoiceConfig(
-            tts_backend="piper",
-            piper_voice="tr_TR-dfki-medium",
-            piper_model=tr_onnx,
-            piper_config=tr_json,
-            stt_language="tr_en",
-        ),
-    )
-    adjusted, model_upd, cfg_upd, sw_notice = adapt_voice_for_language_switch(
-        cfg_path,
-        loaded_tr,
-        {
-            ("language",): "en",
-            ("voice", "piper_voice"): "tr_TR-dfki-medium",
-            ("voice", "stt_language"): "tr_en",
-        },
-        "en",
-    )
-    assert adjusted[("voice", "piper_voice")] == "en_US-lessac-medium"
-    assert adjusted[("voice", "stt_language")] == "en"
-    assert model_upd == en_onnx and cfg_upd == en_json and sw_notice is None
+def _switch(cfg: Path, loaded: Settings, to: str, **changed: str) -> Any:
+    values: dict[Any, Any] = {
+        ("language",): to,
+        ("voice", "piper_voice"): changed.get("piper", loaded.voice.piper_voice),
+        ("voice", "stt_language"): changed.get("stt", loaded.voice.stt_language),
+    }
+    adjusted, model, _, notice = adapt_voice_for_language_switch(cfg, loaded, values, to)
+    voice = ("voice", "piper_voice"), ("voice", "stt_language")
+    return adjusted[voice[0]], adjusted[voice[1]], model, notice
 
 
-def test_item3_turkish_mode_keeps_turkish_voice_and_stt_unchanged(tmp_path: Path) -> None:
-    i18n.set_language("tr")
-    models_dir = tmp_path / "models"
-    tr_onnx, tr_json = _write_fake_piper(models_dir, "tr_TR-dfki-medium")
-    _write_fake_piper(models_dir, "en_US-lessac-medium")
-    settings_tr = Settings(
-        language="tr",
-        state_dir=tmp_path / "state",
-        voice=VoiceConfig(
-            tts_backend="piper",
-            piper_voice="tr_TR-dfki-medium",
-            piper_model=tr_onnx,
-            piper_config=tr_json,
-            stt_language="tr_en",
-        ),
-    )
-    resolved, notice = voice_factory.resolve_voice_for_language(
-        settings_tr, config_path=tmp_path / "config.yaml"
-    )
-    assert resolved.piper_voice == "tr_TR-dfki-medium"
-    assert resolved.piper_model == tr_onnx
-    assert resolved.stt_language == "tr_en"
-    assert notice is None
+def test_item3_language_switch_adapts_default_voice_both_ways(tmp_path: Path) -> None:
+    models, cfg = tmp_path / "models", tmp_path / "config.yaml"
+    tr_onnx, tr_json = _write_fake_piper(models, "tr_TR-dfki-medium")
+
+    def loaded(language: str, voice: str, onnx: Path | None, stt: str, **more: Any) -> Settings:
+        return Settings(
+            language=language, state_dir=tmp_path / "state",
+            voice=VoiceConfig(
+                **{"tts_backend": "piper", **more}, piper_voice=voice, piper_model=onnx,
+                piper_config=tr_json if onnx else None, stt_language=stt,
+            ),
+        )
+
+    turkish = loaded("tr", "tr_TR-dfki-medium", tr_onnx, "tr_en")
+    # İngilizce ses kurulu değil: ses kalır, uyarı verilir; Piper kullanmayan uyarı görmez.
+    voice, stt, model, notice = _switch(cfg, turkish, "en")
+    assert (voice, stt, model) == ("tr_TR-dfki-medium", "en", None) and notice
+    assert _switch(cfg, loaded("tr", "tr_TR-dfki-medium", None, "tr_en", tts_backend="edge"),
+                   "en")[3] is None
+    en_onnx, _ = _write_fake_piper(models, "en_US-lessac-medium")
+    assert _switch(cfg, turkish, "en") == ("en_US-lessac-medium", "en", en_onnx, None)
+    # Türkçeye dönünce tanıma ve ses de döner; yoksa Türkçe söz İngilizce sanılırdı.
+    english = loaded("en", "en_US-lessac-medium", en_onnx, "en")
+    assert _switch(cfg, english, "tr") == ("tr_TR-dfki-medium", "tr_en", tr_onnx, None)
+    # Dil değişmiyorsa, seçim özelse ya da aynı kayıtta değiştiyse dokunulmaz.
+    assert _switch(cfg, loaded("en", "tr_TR-dfki-medium", tr_onnx, "tr_en"), "en") == (
+        "tr_TR-dfki-medium", "tr_en", None, None)
+    custom, _ = _write_fake_piper(models, "tr_TR-fahrettin-medium")
+    assert _switch(cfg, loaded("tr", "tr_TR-fahrettin-medium", custom, "tr"), "en") == (
+        "tr_TR-fahrettin-medium", "tr", None, None)
+    assert _switch(cfg, english, "tr", stt="tr", piper="tr_TR-fahrettin-medium") == (
+        "tr_TR-fahrettin-medium", "tr", None, None)
 
 
 # ------------------------------------------------------------------ 4. Companion + şablonlar

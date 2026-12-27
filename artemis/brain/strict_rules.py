@@ -276,14 +276,15 @@ _CONTACT_RULES = (
         ),
         re.compile(
             rf"(?<!\w)(?:gönder{_NOT}|yolla{_NOT}|ilet(?!i(?:\W|$|[yls])){_NOT}|yanıtla{_NOT}|"
-            rf"cevap(?:la{_NOT}| ver{_NOT})|söyle{_NOT}|sor(?!u(?!p)){_NOT}|de$|"
+            rf"cevap(?:la{_NOT}| ver{_NOT})|söyle{_NOT}|sor(?!u(?!p)|t(?!\w)){_NOT}|de$|"
             rf"yaz(?!an|d|ıl|ı(?!p|n|ver)){_NOT}|"
             rf"(?:at|çek|bırak)(?:sana|ar m[ıi]s\w*|[ıi]ver)?(?!\w)|"
             rf"haber (?:ver|et|uçur){_NOT}|paylaş{_NOT}|bildir(?!im){_NOT}|"
             r"send|write|reply|tell|text|message(?!s)|share)|"
-            # "email Bob": yalnız cümle başındaki emir; "email settings", "open my email" değil.
-            r"(?:^|(?<=^please )|(?<=^can you )|(?<=^could you )|(?<=^artemis )|"
-            r"(?<= and )|(?<= then ))e ?mail "
+            # "email Bob": yalnız cümle başındaki emir. Bağlaçtan sonrası sayılmaz: "check my
+            # calendar and email messages" gönderme isteği değildir; belirsizse sorulur.
+            r"(?:^|(?<=^please )|(?<=^can you )|(?<=^could you )|(?<=^artemis ))"
+            r"e ?mail "
             r"(?!(?:settings?|app|client|address|inbox|account|notifications?|list|page|tab|"
             r"button|signature|filters?|folder|program|from|is|was|and|or|the|a|an)(?!\w))"
             r"(?=\w)"

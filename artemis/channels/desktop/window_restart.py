@@ -25,10 +25,9 @@ from artemis.channels.desktop.thread_shutdown import drain_threads
 from artemis.channels.desktop.window_events import _restore_after_computer
 from artemis.channels.voice.piper_voices import (
     ENGLISH_PIPER_VOICE_MISSING_NOTICE,
-    find_installed_english_piper_voice,
+    find_installed_piper_voice,
     is_shipped_turkish_piper_default,
     piper_voice_search_dirs,
-    resolve_english_stt_language,
 )
 from artemis.config.settings import Settings, load_settings
 from artemis.delta_update_client import PreparedLaunch
@@ -199,43 +198,39 @@ def adapt_voice_for_language_switch(
     values: Mapping[SettingPath, Any],
     new_language: str,
 ) -> tuple[dict[SettingPath, Any], Path | None, Path | None, str | None]:
-    """Dil Türkçeden İngilizceye geçerken varsayılan Piper sesi ve STT dilini uyarlar.
+    """Arayüz dili değişirken varsayılan Piper sesini ve tanıma dilini yeni dile uyarlar.
 
-    Kullanıcının açıkça seçtiği ses/dil asla ezilmez; İngilizce Piper sesi diskte yoksa mevcut
-    ses korunur ve tek satırlık uyarı anahtarı döndürülür (otomatik indirme yapılmaz).
+    Yalnız geçiş anında ve iki yönde çalışır; sonradan yapılan seçim korunur. Aynı kayıtta
+    değiştirilen ya da varsayılan olmayan ses/dil ezilmez. Ses diskte yoksa indirilmez,
+    İngilizcede tek satırlık uyarı anahtarı döner.
     """
     adjusted = dict(values)
-    if new_language != "en" or loaded.language == "en":
+    if new_language == loaded.language or new_language not in ("tr", "en"):
         return adjusted, None, None, None
-    piper_model_update: Path | None = None
-    piper_config_update: Path | None = None
-    notice: str | None = None
-    submitted_voice = str(adjusted.get(("voice", "piper_voice"), loaded.voice.piper_voice)).strip()
-    loaded_voice = loaded.voice.piper_voice.strip()
-    if submitted_voice == loaded_voice and is_shipped_turkish_piper_default(
-        loaded.voice.piper_voice, loaded.voice.piper_model
-    ):
-        dirs = piper_voice_search_dirs(
-            loaded.voice.piper_model,
-            config_path=config_path,
-            state_dir=loaded.state_dir,
-        )
-        installed = find_installed_english_piper_voice(dirs)
-        if installed is not None:
-            voice_id, onnx_path, json_path = installed
-            adjusted[("voice", "piper_voice")] = voice_id
-            piper_model_update = onnx_path
-            piper_config_update = json_path
-        else:
-            notice = ENGLISH_PIPER_VOICE_MISSING_NOTICE
-    submitted_stt = str(adjusted.get(("voice", "stt_language"), loaded.voice.stt_language))
-    loaded_stt = loaded.voice.stt_language
-    if submitted_stt == loaded_stt:
-        stt_explicit = "stt_language" in loaded.voice.model_fields_set
-        resolved_stt = resolve_english_stt_language(loaded_stt, explicitly_set=stt_explicit)
-        if resolved_stt != loaded_stt:
-            adjusted[("voice", "stt_language")] = resolved_stt
-    return adjusted, piper_model_update, piper_config_update, notice
+    voice = loaded.voice
+    old_stt, new_stt = ("tr_en", "en") if new_language == "en" else ("en", "tr_en")
+    if voice.stt_language == adjusted.get(("voice", "stt_language"), old_stt) == old_stt:
+        adjusted[("voice", "stt_language")] = new_stt
+    current = voice.piper_voice.strip()
+    if str(adjusted.get(("voice", "piper_voice"), current)).strip() != current:
+        return adjusted, None, None, None
+    if new_language == "en":
+        automatic = is_shipped_turkish_piper_default(current, voice.piper_model)
+    else:
+        automatic = current.startswith("en_")
+    if not automatic:
+        return adjusted, None, None, None
+    dirs = piper_voice_search_dirs(
+        voice.piper_model, config_path=config_path, state_dir=loaded.state_dir
+    )
+    installed = find_installed_piper_voice(dirs, new_language)
+    if installed is None:
+        used = voice.tts_backend == "piper" or voice.piper_model is not None
+        notice = ENGLISH_PIPER_VOICE_MISSING_NOTICE if new_language == "en" and used else None
+        return adjusted, None, None, notice
+    voice_id, onnx_path, json_path = installed
+    adjusted[("voice", "piper_voice")] = voice_id
+    return adjusted, onnx_path, json_path, None
 
 
 def apply_settings(window: DesktopWindow, device: int | str | None) -> None:

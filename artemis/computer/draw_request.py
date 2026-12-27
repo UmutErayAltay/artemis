@@ -49,6 +49,7 @@ _NOT_A_DRAWING = re.compile(
     r"(?<!\w)(?:şema|grafi[kğ]|tablo|diyagram|çizgi(?!\s+(?:film|roman))|rota|akış|"
     r"photoshop|krita|gimp|figma|canva|word|excel|powerpoint|blender|autocad)\w*|"
     r"(?<!\w)(?:neden|niye|nasıl|kim|what|why|how|chart|diagram|graph|line|plan[ıi]?|"
+    r"outline|proposal|ideas?|strategy|situation|summary|essay|report|wall|fence|"
     r"kapat|git|yaz|tıkla|kaydet|sil|gönder|boya|başlat|oynat|dur|yapma|sakın)(?!\w)|"
     r"\w['’][dt][ea](?!\w)|\d{3,}"
 )

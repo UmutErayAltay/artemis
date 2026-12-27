@@ -184,30 +184,19 @@ def piper_voice_search_dirs(
     return unique
 
 
-def find_installed_english_piper_voice(
-    search_dirs: Sequence[Path],
+def find_installed_piper_voice(
+    search_dirs: Sequence[Path], language: str
 ) -> tuple[str, Path, Path] | None:
-    """Katalogdaki İngilizce Piper seslerinden diskte kurulu ilk çifti döndürür; asla indirmez."""
-    for voice_id in CURATED_PIPER_VOICES:
-        if not voice_id.startswith("en_"):
-            continue
+    """Katalogda bu dildeki ("en", "tr") seslerden diskte kurulu ilk çift; asla indirmez."""
+    ids = [voice for voice in CURATED_PIPER_VOICES if voice.startswith(f"{language}_")]
+    ids.sort(key=lambda voice: voice != SHIPPED_DEFAULT_PIPER_VOICE)
+    for voice_id in ids:
         for directory in search_dirs:
-            if not directory.is_dir():
-                continue
             onnx_path = directory / f"{voice_id}.onnx"
             json_path = Path(f"{onnx_path}.json")
             if onnx_path.is_file() and json_path.is_file():
                 return voice_id, onnx_path, json_path
     return None
-
-
-def resolve_english_stt_language(stt_language: str, *, explicitly_set: bool) -> str:
-    """İngilizce kipte Türkçe-öncelikli varsayılan STT dilini 'en' yapar; açık seçimi korur."""
-    if stt_language == "tr_en":
-        return "en"
-    if stt_language == "tr" and not explicitly_set:
-        return "en"
-    return stt_language
 
 
 def _atomic_write_piper_pair(
