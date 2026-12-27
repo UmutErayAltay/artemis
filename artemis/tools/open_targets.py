@@ -35,6 +35,13 @@ _ASKS_SITE = re.compile(
     rf"(?<!\w)({'|'.join(SITES)})(?:\W?y?[aeiu])?(?: (?:ana ?)?(?:sayfa|site)s?i?n?[iae]?)? "
     r"(?:ac|git|gir)(?:sana|sene|ip|[ie]r misin|ar misin|iver|in|arak|erek)?(?!\w)"
 )
+# İngilizcede emir başta durur; "open google chrome", "don't open youtube" site değildir.
+_ASKS_SITE_EN = re.compile(
+    r"^\W*(?:(?:artemis|ok|okay|hey|now|please|can you|could you|will you)\W+)*"
+    rf"(?:open(?: up)?|launch|go to|visit) (?:the )?({'|'.join(SITES)})(?:\.com)?"
+    r"(?: (?:website|site|home ?page))?"
+    r"(?=\W*$| (?:for me|please|now|and|then)(?!\w)| ?[,.;!?])"
+)
 _NEW_WINDOW = re.compile(r"(?<!\w)(?:yeni (?:bir )?pencere|bir (?:tane )?daha|new window|another)")
 _PAGE_WORDS = re.compile(
     r"(?<!\w)(?:anime|dizi|film|video|bolum|sekme|site|(?:ana ?)?sayfa|tarayici|browser|"
@@ -49,7 +56,7 @@ def _folded(text: str) -> str:
 
 def site_asked(text: str) -> tuple[str, str] | None:
     """Kullanıcı bilinen bir siteyi açmayı istediyse (ad, adres)."""
-    found = _ASKS_SITE.search(_folded(text))
+    found = _ASKS_SITE.search(_folded(text)) or _ASKS_SITE_EN.search(_folded(text))
     return (found[1], SITES[found[1]]) if found else None
 
 

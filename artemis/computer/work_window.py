@@ -56,7 +56,8 @@ def _folded(pattern: str) -> re.Pattern[str]:
 _NTH = (
     r"(?:(?P<other>diğer|öbür|öteki|other)|(?P<right>sağ(?:daki)?|right)|"
     r"(?P<left>sol(?:daki)?|left)|"
-    r"(?:(?P<n1>1|ilk|birinci|first)|(?P<n2>2|ikinci|second)|(?P<n3>3|üçüncü|third))"
+    r"(?:(?P<n1>1|ilk|birinci|first|1st)|(?P<n2>2|ikinci|second|2nd)|"
+    r"(?P<n3>3|üçüncü|third|3rd))"
     r"(?:\.|\s+numaralı)?)"
 )
 _END = (  # "taşı", "alsana", "çeker misin", "getir misin" (hece düşmüş), "taşıyıp"
@@ -147,7 +148,7 @@ def _stem(exe: str) -> str:
 _EN_PLACE = re.compile(
     r"^\W*(?:(?:artemis|ok|okay|now|please|can you|could you)\W+)*"
     r"(?:move|put|send|bring|drag|pull)\s+(?:the\s+)?(?P<name>\w.{0,60}?)(?:\s+(?:window|app))?\s+(?:"
-    r"(?:on|to|onto)\s+(?:the\s+)?(?:(?P<nth>first|second|third|left|right|other)\s+"
+    r"(?:on|to|onto)\s+(?:the\s+)?(?:(?P<nth>first|second|third|1st|2nd|3rd|left|right|other)\s+"
     r"(?:screen|monitor)|(?:screen|monitor)\s+(?P<n>[123]|one|two|three))|(?P<front>to\s+(?:the\s+)?front))"
     r"(?:(?:\s*,|\s+and)(?:\s+then)?\s+(?P<rest>\w.*))?\W*$",
     re.IGNORECASE,
@@ -161,8 +162,12 @@ def in_turkish(goal: str) -> str:
     if found is None:
         return goal
     name = re.sub(r"['’]s$", "", found["name"])
+    if name.lower() in ("it", "this", "this window", "that window", "the window"):
+        name = "bunu"  # adı olmayan pencere: öndeki
+    else:
+        name += "'i"
     which = found["nth"] or _EN_NUMBERS.get((found["n"] or "").lower(), found["n"])
-    said = f"{name}'i " + ("öne getir" if found["front"] else f"{which} ekrana al")
+    said = f"{name} " + ("öne getir" if found["front"] else f"{which} ekrana al")
     return f"{said}, {found['rest']}" if found["rest"] else said
 
 

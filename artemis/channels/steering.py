@@ -58,7 +58,8 @@ _ON = re.compile(
     rf"(?:you have (?:the )?control|{_CTL}(?:u|unu)?\s+(?:artik\s+)?sen\s?der?(?:\s+{_CTL})?|"
     rf"{_CTL}(?:u|unu)?\s+sana\s+ver(?:iyorum|dim)|"
     r"(?:you )?take (?:over|control)(?: of (?:the|my) (?:computer|screen))?|"
-    r"control (?:the|my) (?:computer|screen)|(?:turn on|start|open) (?:the )?computer mode)"
+    r"control (?:the|my) (?:computer|screen)|computer mode on|turn (?:the )?computer mode on|"
+    r"(?:turn on|switch on|start|open|enable|enter|activate) (?:the )?computer mode)"
     # "Kontrol sende değil", "take control of the situation" kipi açmaz.
     r"(?=\W*$|\s*[,.;:!]|\s+(?:ve|sonra|ardindan|and|then)(?!\w))|"
     rf"(?:bilgisayar|ekran)(?:i|in)?\s+{_CTL}(?:u|unu)?\s+(?:et|ed|al|ele al|devral){_ASK}|"
@@ -71,7 +72,8 @@ _OFF = re.compile(
     r"(?:(?:artemis|tamam|hadi|simdi|artik|ok|okay|now)\W+)*(?:"
     r"i have (?:the )?control|(?:i.?m|we.?re|i am|we are) done|"
     r"(?:give me|release|let go of|give back) (?:the )?(?:control|computer)|"
-    r"(?:turn off|stop|close|exit|leave) (?:the )?computer mode|"
+    r"(?:turn off|switch off|stop|close|exit|leave|disable|deactivate) (?:the )?computer mode|"
+    r"(?:turn |switch )?(?:the )?computer mode off|"
     rf"(?:bilgisayar(?:i|in)?\s+|ekran(?:i|in)?\s+)?(?:{_CTL}(?:u|unu)?\s+)?birak{_ASK}|bitti|"
     rf"(?:{_CTL}(?:u|unu)?\s+(?:bana|buna)\s+ver{_ASK}\W+)?"
     rf"{_CTL}(?:u|unu)?\s+(?:artik\s+)?ben\s?de(?:\W+{_CTL})?|"
@@ -87,7 +89,8 @@ _STOP = re.compile(
     r"(?:\W+(?:dur|durdur|iptal|et|vazgec|lutfen|artik|biraz|simdi|hemen|artemis))*"
 )
 _STOP_EN = re.compile(
-    r"(?:(?:artemis|no|ok|okay|please)\W+)*(?:stop|cancel|never ?mind|wait|hold on)"
+    r"(?:(?:artemis|no|ok|okay|please)\W+)*"
+    r"(?:stop|cancel|abort|forget (?:it|that|about it)|never ?mind|wait|hold on)"
     r"(?:\W+(?:it|that|now|please|stop|artemis|a (?:second|moment|minute)))*"
 )
 # İş istemeyen söz ve Whisper'ın sessizlikte uydurdukları (2026-12-26 ölçümü). Sözcük sözcük
@@ -98,16 +101,18 @@ _EMPTY = frozenset({
     "watching", "bye", "altyazi", "m", "k", "mk", "izlediginiz", "icin",
     "evet", "hayir", "simdi", "peki", "yani", "iste", "hadi", "olur", "aynen",
     "yes", "yeah", "yep", "no", "ok", "okay", "sure", "right", "so", "well", "now",
+    "um", "uh", "uhm",
 })
 # Sorulan soruya yanıt.
 _YES = re.compile(
     r"(?:(?:evet|aynen|olur|tamam|tabii?|elbette|he|artemis|lutfen|yap(?:sana|abilirsin)?|onayliyorum|"
-    r"istiyorum|yes|yeah|yep|sure|ok|okay|please|do it|go ahead|correct)(?:\W+|$))+"
+    r"istiyorum|yes|yeah|yep|sure|ok|okay|please|do it|go ahead|of course|correct)(?:\W+|$))+"
 )
 _YES_THEN = re.compile(r"(?:evet|aynen|olur|yes|yeah|yep|sure)(?!\w)")
 _NO = re.compile(
     r"(?:(?:hayir|yok|olmaz|istemiyorum|istemem|gerek yok|bosver|kalsin|artemis|tesekkurler|"
-    r"no|nope|don.?t(?: do it)?|thanks|thank you)(?:\W+|$))+"
+    r"no|nope|don.?t(?: do it)?|not now|not yet|forget (?:it|that|about it)|"
+    r"thanks|thank you)(?:\W+|$))+"
 )
 _HUM = re.compile(r"h*m+|h+i*|e+h*|a+h*")
 _ADDRESS = re.compile(r"(?:https?://)?www\.\S+")
@@ -123,8 +128,10 @@ _STAY = re.compile(
     rf"(?:[dt][ae]\s+(?:calismaya\s+(?:basla|gec|devam et|devam ed)|calis|devam et|devam ed|kal|"
     rf"is yap|islerini yap|islerini hallet)|[ae]\s+gec|i\s+al){_ASK}(?!\w)|"
     rf"{_LEADS}(?:work|stay|continue|start working|switch|go|use)\s+(?:(?:on|to)\s+)?(?:the\s+)?"
-    r"(?:(?:first|second|third|left|right|other)\s+(?:screen|monitor)|"
-    r"(?:screen|monitor)\s+(?:[123]|one|two|three))(?!\w)"
+    r"(?:(?:first|second|third|1st|2nd|3rd|left|right|other)\s+(?:screen|monitor)|"
+    r"(?:screen|monitor)\s+(?:[123]|one|two|three))(?!\w)|"
+    # Fiilsiz İngilizce ekran sözü yalnız tek başınaysa seçimdir.
+    rf"{_LEADS}(?:the\s+)?(?:second|third|2nd|3rd|other)\s+(?:screen|monitor)(?=\W*$)"
 )
 _EN_NUMBER = re.compile(r"(?:screen|monitor)\s+([123]|one|two|three)(?!\w)")
 _EN_ORDER = {"1": "first", "one": "first", "2": "second", "two": "second"}
@@ -216,6 +223,7 @@ def is_noise(text: str) -> bool:
     words = re.findall(r"\w+", bare)
     return (
         not re.search(r"[a-z0-9]", bare) or _ADDRESS.fullmatch(bare) is not None
+        or bare == "got it"
         or all(word in _EMPTY or _HUM.fullmatch(word) for word in words)
     )
 
@@ -432,7 +440,8 @@ class Opening(NamedTuple):
 _OPEN_EN = re.compile(
     r"^\W*(?:(?:artemis|ok|okay|now|please|can you|could you)\W+)*(?:open|launch|start)(?: up)? "
     r"(?:the )?(?P<name>\w[\w+.-]*(?: [\w+.-]+){0,3}?)(?P<kind> (?:app|application|program))?"
-    r"(?P<case>(?!))?(?: (?:please|now))*(?:(?:,? (?:and|then)(?: then)?|,) (?P<rest>\w.*))?\W*$",
+    r"(?P<case>(?!))?(?: (?:for me|please|now))*"
+    r"(?:(?:,? (?:and|then)(?: then)?|,) (?P<rest>\w.*))?\W*$",
     re.IGNORECASE,
 )
 _OPEN = re.compile(

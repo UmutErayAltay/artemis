@@ -241,7 +241,9 @@ def wants_fullscreen(goal: str) -> bool:
 _PLAYBACK_REQUEST = re.compile(
     r"\A(?=.*(?<!\w)(?:anime|dizi|film|video|b[öo]l[üu]m|fragman|klip|movie|episode))"
     r"(?!.*(?<!\w)(?:durdur|duraklat|b[ıi]rak|kapat|dondur|pause|stop|close|google play))"
-    r".*(?<!\w)(?:(?:ba[şs]lat|oynat|izlet)(?!m[ae]|[ıi]l|[ıi]c[ıi])|play(?!\w| store))",
+    r"(?!.*(?<!\w)(?:dont|do not|never)(?: \w+){0,3}? (?:play|start)(?!\w))"
+    r".*(?<!\w)(?:(?:ba[şs]lat|oynat|izlet)(?!m[ae]|[ıi]l|[ıi]c[ıi])|play(?!\w| store)|"
+    r"start(?= (?:(?:the|this|that|my) )?(?:\w+ )?(?:anime|video|film|movie|episode)))",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -278,7 +280,13 @@ _CONTACT_RULES = (
             rf"yaz(?!an|d|ıl|ı(?!p|n|ver)){_NOT}|"
             rf"(?:at|çek|bırak)(?:sana|ar m[ıi]s\w*|[ıi]ver)?(?!\w)|"
             rf"haber (?:ver|et|uçur){_NOT}|paylaş{_NOT}|bildir(?!im){_NOT}|"
-            r"send|write|reply|tell|text|message(?!s)|share)"
+            r"send|write|reply|tell|text|message(?!s)|share)|"
+            # "email Bob": yalnız cümle başındaki emir; "email settings", "open my email" değil.
+            r"(?:^|(?<=^please )|(?<=^can you )|(?<=^could you )|(?<=^artemis )|"
+            r"(?<= and )|(?<= then ))e ?mail "
+            r"(?!(?:settings?|app|client|address|inbox|account|notifications?|list|page|tab|"
+            r"button|signature|filters?|folder|program|from|is|was|and|or|the|a|an)(?!\w))"
+            r"(?=\w)"
         ),
         "mesaj gönderir",
     ),
