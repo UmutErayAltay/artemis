@@ -20,7 +20,7 @@ import sys
 import time
 from collections.abc import Callable, Sequence
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -934,7 +934,8 @@ class UiElement:
 # Ön plan penceresinin erişilebilirlik ağacını tek geçişte (CacheRequest + genişlik öncelikli)
 # okur. Pencere kimliği ve sınır argv'ye değil ortama gider; ValuePattern değeri ASLA okunmaz,
 # parola alanının adı `<parola>` olarak döner (ADR 0073).
-# ponytail: breadth-first 200 cap may cut web page content; upgrade = interactive-first ordering.
+# ponytail: 2000 öğeden sonrası hiç okunmaz; seçim (önce etkileşimliler) `_first_needed`dadır.
+_UIA_SCAN_MAX = 2000
 _UIA_SCRIPT = "\n".join(
     [
         "$ErrorActionPreference = 'Stop'",
@@ -1017,6 +1018,19 @@ _UIA_SCRIPT = "\n".join(
 _TOGGLE_STATES = {"On": "işaretli", "Off": "işaretsiz"}
 
 
+def _first_needed(elements: list[UiElement], limit: int) -> list[UiElement]:
+    """Sınırı aşan listede önce tıklanabilir ve odaktaki öğeleri tutar; ekran sırası korunur.
+
+    Ağaç genişlik öncelikli okunur: uzun sohbetin en altındaki düğme 200 metnin ardında kalıp
+    modele hiç gitmiyordu (2026-12-27, Claude penceresinde 15 düğme)."""
+    if len(elements) <= limit:
+        return elements
+    ranked = sorted(elements, key=lambda item: not (item.interactive or item.focused))
+    kept = {item.id for item in ranked[:limit]}
+    shown = [item for item in elements if item.id in kept]
+    return [replace(item, id=index) for index, item in enumerate(shown, 1)]
+
+
 def ui_elements(
     hwnd: int,
     timeout: float = 5.0,
@@ -1040,7 +1054,7 @@ def ui_elements(
     env = {
         **child_environment(),
         "ARTEMIS_UIA_HWND": str(int(hwnd)),
-        "ARTEMIS_UIA_MAX": str(int(max_items)),
+        "ARTEMIS_UIA_MAX": str(max(int(max_items), _UIA_SCAN_MAX)),
     }
     try:
         completed = (runner or subprocess.run)(
@@ -1068,8 +1082,6 @@ def ui_elements(
         return []
     result: list[UiElement] = []
     for item in parsed:
-        if len(result) >= max_items:
-            break
         if not isinstance(item, dict):
             continue
         kind = item.get("k")
@@ -1112,4 +1124,4 @@ def ui_elements(
                 toggle=state,
             )
         )
-    return result
+    return _first_needed(result, max_items)

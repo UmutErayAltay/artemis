@@ -422,7 +422,15 @@ def test_windows_ui_elements_parses_truncates_and_uses_env_not_argv(
     assert len(items[1].name) == 80 and "  " not in items[1].name
     assert items[1].focused is True
     assert seen["env"]["ARTEMIS_UIA_HWND"] == "123456"
-    assert seen["env"]["ARTEMIS_UIA_MAX"] == "50"
+    assert seen["env"]["ARTEMIS_UIA_MAX"] == "2000"
+    # Sınır dolunca metin düşer, sondaki düğme kalır; numaralar yeniden ardışık olur.
+    payload[:] = [
+        *({"k": "Text", "n": f"Satır {i}", "r": [0, i, 50, 9], "i": False, "f": False}
+          for i in range(10)),
+        {"k": "Button", "n": "Ben yaparım", "r": [0, 500, 90, 20], "i": True, "f": False},
+    ]
+    items = windows.ui_elements(123456, timeout=3.0, runner=runner, max_items=3)
+    assert [(e.id, e.name) for e in items] == [(1, "Satır 0"), (2, "Satır 1"), (3, "Ben yaparım")]
     assert "123456" not in " ".join(seen["command"])
 
 
