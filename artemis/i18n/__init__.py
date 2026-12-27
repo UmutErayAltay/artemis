@@ -236,7 +236,9 @@ def _known_message(text: str) -> str | None:
         literal = re.sub(r"\{[^}]*\}", "", raw_key)
         fixed = len(literal)
         # Neredeyse yalnız yer tutucu olan kalıp ("{ad}: {değer}") her metne uyardı.
-        if ctx is not None or sum(map(str.isalpha, literal)) < 8 or (best is not None and fixed <= best[0]):
+        if ctx is not None or sum(map(str.isalpha, literal)) < 8:
+            continue
+        if best is not None and fixed <= best[0]:
             continue
         if (match := tr_re.fullmatch(text)) is not None:
             best = (fixed, en_clean, match.groupdict())

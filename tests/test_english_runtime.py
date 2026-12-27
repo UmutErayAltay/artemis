@@ -91,3 +91,15 @@ def test_risky_english_words_ask_first(said: str) -> None:
 ])
 def test_harmless_english_words_do_not_ask(said: str) -> None:
     assert not needs_yes(said)
+
+
+def test_settings_tab_shows_ampersand() -> None:
+    from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
+
+    from artemis.channels.desktop.page_kit import SettingsTabWidget
+
+    app = QApplication.instance() or QApplication([])
+    tabs = SettingsTabWidget()
+    tabs.addTab(QWidget(), "Models & metrics")
+    assert QTabWidget.tabText(tabs, 0) == "Models && metrics"
+    assert tabs.tabText(0) == "Models & metrics" and app is not None
