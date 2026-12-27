@@ -56,7 +56,7 @@ from artemis.brain.providers import (
     provider_problem,
     stored_endpoint_key,
 )
-from artemis.channels.desktop import provider_staging, themes
+from artemis.channels.desktop import provider_layout, provider_staging, themes
 from artemis.channels.desktop.local_model_box import LocalModelBox
 from artemis.channels.desktop.provider_helpers import (
     CLI_NAME,
@@ -126,6 +126,7 @@ class ProviderSection(QWidget):
     model_sort: QComboBox
     sort_label: QLabel
     model_list: QListWidget
+    _listed: list[str]  # getirilen listenin tamamı; tür değişince yeniden süzülür
     model_empty: QLabel
     primary_button: QPushButton
     hard_button: QPushButton
@@ -527,8 +528,8 @@ class ProviderSection(QWidget):
             self._fill_models(models)
 
     def _fill_models(self, models: list[str]) -> None:
-        self.model_name.clear()
-        self.model_name.addItems(models)
+        self._listed = models
+        provider_layout.show_listed_models(self, refill=True)
 
     def _sync_model_field(self) -> None:
         """Bağlantı yokken model alanı soluk ve kapalı; neden boş olduğunu placeholder söyler."""
@@ -567,6 +568,7 @@ class ProviderSection(QWidget):
 
     def _sync_kind(self, *_args: object) -> None:
         kind = self.kind.currentData()
+        provider_layout.show_listed_models(self)
         image = kind == "image"
         speech = kind == "speech"
         paid = self.paid.isChecked()

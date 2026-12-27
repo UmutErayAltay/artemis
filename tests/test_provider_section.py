@@ -601,14 +601,69 @@ def test_fetch_models_works_for_image_kind(
     app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        section_module, "probe_models", lambda url, key: ("tamam", ["img-1", "img-2"])
+        section_module, "probe_models",
+        lambda url, key: ("tamam", ["flux-1", "gemma", "gpt-image-2"]),
     )
     section = _image_section(tmp_path)
     section._fetch_models()
     assert section._fetch is not None
     section._fetch.wait(3000)
     app.processEvents()
-    assert [section.model_name.itemText(i) for i in range(2)] == ["img-1", "img-2"]
+    assert [section.model_name.itemText(i) for i in range(2)] == ["flux-1", "gpt-image-2"]
+
+
+def test_model_list_follows_selected_kind(app: QApplication, tmp_path: Path) -> None:
+    section = _image_section(tmp_path)
+
+    def shown() -> list[str]:
+        return [section.model_name.itemText(i) for i in range(section.model_name.count())]
+
+    def pick(kind: str) -> None:
+        section.kind.setCurrentIndex(section.kind.findData(kind))
+
+    section._fetch_done("tamam", [
+        "models/gemini-3-pro-image", "models/gemini-3.8-flash", "models/gemini-3.8-flash-tts",
+        "models/gemini-decision-1", "models/gemini-live-1", "models/gemini-transcribe-1",
+    ])
+    assert shown() == ["models/gemini-3-pro-image"]
+    pick("speech")
+    assert shown() == ["models/gemini-3.8-flash-tts"]
+    assert section.alias.text() == "models-gemini-3-8-flash-tts"
+    pick("chat")
+    assert shown() == ["models/gemini-3.8-flash"]
+    assert section.status.text() == "1 sohbet modeli listelendi."
+    # Elle yazılan ad ne tür değişince ne fiyat yazılınca silinir.
+    section.model_name.setEditText("ozel-model")
+    section.input_price.setText("1")
+    pick("speech")
+    assert section.model_name.currentText() == "ozel-model"
+    section._fetch_done("tamam", ["gemma", "qwen3"])
+    assert shown() == [] and "elle yazabilirsin" in section.status.text()
+
+
+def test_openrouter_lists_every_kind_and_its_declared_type_wins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from artemis.channels.desktop.provider_helpers import model_kind
+
+    outputs = {
+        "t/muse": ["image"], "t/gemini-pic": ["image", "text"], "t/fish": ["speech"],
+        "t/scribe": ["transcription"], "t/image-talker": ["text"], "t/clip": ["video"],
+    }
+    urls: list[str] = []
+
+    def fake_get(url: str, **_kwargs: Any) -> _Response:
+        urls.append(url)
+        data = [{"id": k, "architecture": {"output_modalities": v}} for k, v in outputs.items()]
+        return _Response(200, {"data": [*data, {"id": "t/eksik-tts", "architecture": None}]})
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    _message, models = probe_models("https://openrouter.ai/api/v1", None)
+    assert urls == ["https://openrouter.ai/api/v1/models?output_modalities=all"]
+    assert {model: model_kind(model) for model in models} == {
+        "t/muse": "image", "t/gemini-pic": "image", "t/fish": "speech", "t/scribe": "stt",
+        "t/image-talker": "chat", "t/clip": "other", "t/eksik-tts": "speech",
+    }
 
 
 def test_adding_image_model_refreshes_pet_creator_combo(

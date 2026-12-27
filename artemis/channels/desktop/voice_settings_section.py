@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -14,6 +13,7 @@ from PySide6.QtWidgets import QWidget
 
 from artemis.brain.providers import stored_endpoint_key
 from artemis.channels.desktop import provider_section, voice_preview
+from artemis.channels.desktop.provider_helpers import model_kind
 from artemis.channels.desktop.provider_section import store_endpoint_key
 from artemis.channels.desktop.provider_workers import ConnectionTest
 from artemis.channels.desktop.settings_io import query_device_snapshot, refresh_device_combo
@@ -189,15 +189,9 @@ def selected_stt_name(panel: SettingsPanel, path: Path | None) -> str | None:
 GEMINI_STT_MODEL = "gemini-transcribe-1"
 
 
-_STT_NAME = re.compile(r"whisper|transcri|\b(?:stt|asr)\b", re.IGNORECASE)
-# Akış modelleri ayrı bir bağlantı ister; komut kaydını tek istekte yazamaz.
-_STREAM_NAME = re.compile(r"\b(?:live|realtime)\b", re.IGNORECASE)
-
-
 def recognition_models(models: list[str]) -> list[str]:
-    """Sunucu listesinden konuşma tanıma modelleri; ad ipucu vermiyorsa boş döner."""
-    names = [name.removeprefix("models/") for name in models]
-    return [name for name in names if _STT_NAME.search(name) and not _STREAM_NAME.search(name)]
+    """Sunucu listesinden konuşma tanıma modelleri; akış modelleri tek istekte yazamaz, elenir."""
+    return [name.removeprefix("models/") for name in models if model_kind(name) == "stt"]
 
 
 def _installed(panel: SettingsPanel, name: str) -> Path | None:
