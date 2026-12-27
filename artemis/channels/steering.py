@@ -824,7 +824,8 @@ class Steering:
             return await self._call("computer_use", {"goal": dictated(goal)[:500]}, goal, state)
         if opening.name is None:  # açıksa öne gelir, değilse bulunamadığı söylenir
             done = await self._call(
-                "computer_use", {"goal": f"{opening.said}'i öne getir"}, goal, state
+                "computer_use",
+                {"goal": t("{name}'i öne getir").format(name=opening.said)}, goal, state,
             )
         else:
             done = await self._call("open_application", {"name": opening.name}, goal, state)
@@ -833,7 +834,7 @@ class Steering:
         screen = self._screen()
         if opening.name and screen and await self._screens() >= max(screen, 2):
             # Yeni pencere çalışılan ekranda açılmayabilir.
-            place = f"{opening.name}'i {screen}. ekrana al"
+            place = t("{name}'i {screen}. ekrana al").format(name=opening.name, screen=screen)
             moved = await self._call("computer_use", {"goal": place}, goal, state)
             if (opening.rest or more) and self._previous != goal:
                 return moved  # kalan iş o ekrandaki başka pencerede yapılırdı
