@@ -1030,7 +1030,6 @@
   "Kurulum değiştirilemedi: {error}": "Could not replace the installation: {error}",
   "Yedek klasör silinemedi: {error}": "Could not delete the backup folder: {error}",
   "Çökme günlüğü kapatıldı.": "Crash log closed.",
-  "Demo belleği güncellendi": "Demo memory updated",
   "Pano işareti yazılamadı.": "Could not write the clipboard marker.",
   "Önceki komut (bitti): \"{previous}\"": "Previous command (finished): \"{previous}\"",
   "Telegram kanalı başlıyor": "Telegram channel starting",
