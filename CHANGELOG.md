@@ -3,7 +3,7 @@
 Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.txt` dosyasıyla doğrulayın. Ayrıntılı kayıtlar
 [GitHub Releases](https://github.com/UmutErayAltay/artemis/releases) sayfasındadır.
 
-## 0.3.0 (2026-12-26)
+## 0.3.0 (2026-12-27)
 
 - Çizim: "Paint'te kedi çiz" deyince Artemis Paint'i açıp fareyle çizer. Büyük bulut modeli resmi kendisi tasarlar, yerel küçük model hazır çizimleri kullanır. İnternetten resim arama Ayarlar'dan açılır, varsayılan kapalıdır; açıkken çizilecek konunun adı (ve istemci kimliği olarak projenin GitHub adresi) Wikimedia'ya gider.
 - Ayarlar: bilgisayar kullanımı kendi sayfasına taşındı ve aç/kapat düğmesi eklendi (önceden yalnız ayar dosyasından açılıyordu). Takvim, posta ve beceri ayrıntıları özellik kapalıyken gizlenir, "Model ve Bağlantılar" sayfasının adı "Modeller" oldu, açıklamalar kısaldı.
@@ -21,6 +21,14 @@ Kullanıcıya dönük özet. Kurucular imzasızdır; her sürümün `SHA256SUMS.
 - Ayarlar: "Kaydet" düğmesi kaydettikten sonra ekranda kalıyordu, düzeltildi. İç sekmeler, Projeler, Otomasyon ve Geçmiş gözden geçirildi: kapalı özelliklerin boş listeleri ve o an işe yaramayan düğmeler gizlenir, basılamayan kırmızı düğmeler soluk görünür, uzun açıklamalar "?" balonuna taşındı.
 - Yerel görsel model: `artemis-vlm-4b` (deneysel, ~3,3 GB) Ayarlar > Modeller > Model Ekle ve Bağlantılar sayfasından tek tıkla kurulur. Kendiliğinden role geçmez; listede seçip "Bilgisayar" düğmesine basın ve kaydedin. OpenAI uyumlu adresle eklenmişse de tıklama ölçeği artık doğru gider.
 - Geçmiş: saatler 3 saat geri (UTC) yazıyordu, artık yerel saatle "Bugün 00:40" gibi görünür. Hatırlatmalar sayfa açılınca kendiliğinden yüklenir. Projeler listesinde görevin adı da yazar.
+- Bilgisayar kullanımı: uzun ve kalabalık pencerelerde düğmeler gözden kaçmaz. Listede önce tıklanabilir öğeler yer alır; eskiden uzun bir sohbetin en altındaki düğme bulunamıyordu.
+- Bilgisayar kullanımı: uzun istek adımlara bölünür, basit devam adımı modele yeniden sorulmadan yapılır.
+- Ses: "Sesimi tanı" (varsayılan kapalı) açılıp sesiniz kaydedilince bilgisayar kipinde başka sesler yok sayılır. Ses izi yalnız bu bilgisayarda durur, ham ses saklanmaz.
+- Ses: bulut tanımada Gemini Transcribe seçilebilir (Google API anahtarı ister). Bilgisayar kipinde ses gönderilmez, Google'dan sesi saklamaması istenir. Varsayılan tanıma yereldir.
+- Bilgisayar kipi: yanlış duyulan bir uygulama adını düzeltirseniz Artemis bunu öğrenir; yalnız zararsız açma ve geçme sözlerinde.
+- Hafıza sayfası: Artemis'in hatırladığı notlar görülür, düzeltilir ve silinir.
+- Modeller: "Modelleri getir" yalnız seçtiğiniz türdeki modelleri listeler (sohbet, resim, ses).
+- İngilizce: hata ve sonuç iletileri, bilgisayar kullanımı yanıtları, hatırlatmalar, gün özeti ve onay metinleri İngilizce arayüzde İngilizce gelir. Telegram ve komut satırında `/new`, `/stop`, `/help` çalışır. "Publish", "order", "subscribe" gibi riskli İngilizce sözlerde de önce sorulur.
 - Bağımlılıklar güncellendi: Piper 1.9.2, EMA Lightning 1.2.0 (ses ilk açılışta bir kerelik birkaç saniyelik ölçüm yapar), ctranslate2 4.9.4, PyYAML 6.0.5, playwright 1.66.1 ve GitHub Actions sürümleri.
 
 ## 0.2.20 (2026-12-24)
