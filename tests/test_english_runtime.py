@@ -124,7 +124,9 @@ def test_risky_command_is_understood_and_asked(text: str) -> None:
      "deactivate my account", "cancel my subscription", "send money to Ali",
      "order toys", "order ink", "order office chairs", "cancel my Netflix premium subscription",
      "send Ali fifty dollars", "wire $50 to Ali", "look at the report and email Bob the numbers",
-     "then email Bob the file"],
+     "then email Bob the file", "open the report and email Bob the numbers",
+     "find the invoice then email Bob the file", "send 1,000 dollars to Ali",
+     "wire 12.50 euros to Ali", "send Ali's brother fifty dollars"],
 )
 def test_more_risky_commands_need_yes(text: str) -> None:
     assert needs_yes(text)
