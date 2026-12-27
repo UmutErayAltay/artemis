@@ -15,7 +15,6 @@ import pytest
 from pydantic import ValidationError
 
 from artemis.brain.agent_loop import RunResult
-from artemis.channels.desktop import window_events
 from artemis.channels.steering import needs_yes
 from artemis.channels.voice import factory
 from artemis.channels.voice import speaker as speaker_module
@@ -886,4 +885,7 @@ async def test_check_and_learn_failures_are_told_separately(tmp_path: Path) -> N
     assert [s for s in told if s.startswith("speaker:")] == [
         "speaker:unavailable:check:", "speaker:unavailable:learn:",
     ]
+    pytest.importorskip("PySide6")
+    from artemis.channels.desktop import window_events
+
     assert window_events._speaker_notice("check:") != window_events._speaker_notice("learn:")

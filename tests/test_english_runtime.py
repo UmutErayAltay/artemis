@@ -97,6 +97,7 @@ def test_harmless_english_words_do_not_ask(said: str) -> None:
 
 
 def test_settings_tab_shows_ampersand() -> None:
+    pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 
     from artemis.channels.desktop.page_kit import SettingsTabWidget

@@ -21,7 +21,6 @@ import artemis.i18n as i18n
 from artemis.brain.fake import ScriptedProvider
 from artemis.brain.models import Completion, ToolCall
 from artemis.channels import cli
-from artemis.channels.desktop.window_restart import adapt_voice_for_language_switch
 from artemis.channels.runtime import create_runtime
 from artemis.channels.telegram.channel import telegram_commands
 from artemis.config.settings import (
@@ -355,6 +354,9 @@ def _switch(cfg: Path, loaded: Settings, to: str, **changed: str) -> Any:
         ("voice", "piper_voice"): changed.get("piper", loaded.voice.piper_voice),
         ("voice", "stt_language"): changed.get("stt", loaded.voice.stt_language),
     }
+    pytest.importorskip("PySide6")
+    from artemis.channels.desktop.window_restart import adapt_voice_for_language_switch
+
     adjusted, model, _, notice = adapt_voice_for_language_switch(cfg, loaded, values, to)
     voice = ("voice", "piper_voice"), ("voice", "stt_language")
     return adjusted[voice[0]], adjusted[voice[1]], model, notice
