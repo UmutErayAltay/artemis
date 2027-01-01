@@ -35,7 +35,7 @@ dev = [
 voice = [
   "faster-whisper==1.2.1",
   "sounddevice==0.5.6",
-  "edge-tts==7.3.0",
+  "edge-tts==7.4.3",
   "piper-tts==1.9.2",
   "webrtcvad-wheels==2.0.14.post1",
   # ADR 0037: DeepFilterNet3 gürültü engelleme (torch yok; yalnız onnxruntime + numpy).
