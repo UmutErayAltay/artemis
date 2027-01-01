@@ -42,7 +42,7 @@ voice = [
   "onnxruntime==1.31.0",
   "numpy==2.5.3",
   # ADR 0038: WebRTC yankı giderici (AEC3), yalnız yerel ses işleme modülü kullanılır.
-  "livekit==1.1.20",
+  "livekit==1.4.0",
 ]
 # EMA Lightning yerel Türkçe TTS; torch'u CPU sürümüyle kur: --extra-index-url https://download.pytorch.org/whl/cpu
 ema = ["ema-lightning==1.2.0"]

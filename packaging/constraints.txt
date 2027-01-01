@@ -81,7 +81,7 @@ idna==3.22
     #   yarl
 iniconfig==2.3.1
     # via pytest
-livekit==1.1.20
+livekit==1.4.0
     # via artemis-tr (pyproject.toml)
 macholib==1.16.4 ; sys_platform == 'darwin'
     # via pyinstaller
